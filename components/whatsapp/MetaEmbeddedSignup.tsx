@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { CheckCircle2, AlertCircle, Loader2, ArrowRight, RefreshCw, ShieldCheck } from "lucide-react";
 import { AxiosError } from "axios";
 import { Button } from "../ui/button";
@@ -42,8 +42,30 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     wabaId?: string;
     phoneNumberId?: string;
     businessId?: string;
-    code?: string;
   }>({});
+
+  const sessionRef = useRef<{
+    wabaId?: string;
+    phoneNumberId?: string;
+    businessId?: string;
+    isCoexistence?: boolean;
+  }>({});
+  const codeRef = useRef<string | null>(null);
+  const isCompletingRef = useRef<boolean>(false);
+  const ttlTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const clearTtlTimer = () => {
+    if (ttlTimerRef.current) {
+      clearTimeout(ttlTimerRef.current);
+      ttlTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearTtlTimer();
+    };
+  }, []);
 
   // Initialize Facebook SDK
   useEffect(() => {
@@ -66,6 +88,24 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     document.body.appendChild(script);
   }, []);
 
+  const checkAndTriggerCompletion = () => {
+    if (isCompletingRef.current) return;
+    const code = codeRef.current;
+    const { wabaId, phoneNumberId, businessId, isCoexistence } = sessionRef.current;
+
+    if (wabaId && phoneNumberId && code) {
+      isCompletingRef.current = true;
+      clearTtlTimer();
+      triggerBackendCompletion({
+        wabaId,
+        phoneNumberId,
+        businessId,
+        code,
+        isCoexistence,
+      });
+    }
+  };
+
   // Listen for Meta Embedded Signup postMessage events
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
@@ -80,7 +120,14 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
       let payload: {
         type?: string;
         event?: string;
-        data?: { phone_number_id?: string; waba_id?: string; business_id?: string; error_message?: string };
+        data?: {
+          phone_number_id?: string;
+          waba_id?: string;
+          business_id?: string;
+          error_message?: string;
+          is_on_biz_app?: boolean;
+          messaging_account_ids?: string[];
+        };
       } | null = null;
       try {
         payload = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
@@ -89,27 +136,46 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
       }
 
       if (payload && payload.type === "WA_EMBEDDED_SIGNUP") {
-        if (payload.event === "FINISH") {
-          const { phone_number_id, waba_id, business_id } = payload.data || {};
-          setCapturedData((prev) => ({
-            ...prev,
-            wabaId: waba_id,
-            phoneNumberId: phone_number_id,
-            businessId: business_id,
-          }));
+        if (
+          payload.event === "FINISH" ||
+          payload.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" ||
+          payload.event === "FINISH_ONLY_WABA"
+        ) {
+          const waba_id =
+            payload.data?.waba_id ||
+            (Array.isArray(payload.data?.messaging_account_ids)
+              ? payload.data?.messaging_account_ids[0]
+              : undefined);
+          const phone_number_id = payload.data?.phone_number_id;
+          const business_id = payload.data?.business_id;
+          const isCoexistence = Boolean(
+            payload.data?.is_on_biz_app ||
+            payload.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"
+          );
 
-          // If code was also captured or available, trigger backend completion
-          triggerBackendCompletion({
+          sessionRef.current = {
             wabaId: waba_id,
             phoneNumberId: phone_number_id,
             businessId: business_id,
-            code: capturedData.code,
+            isCoexistence,
+          };
+
+          setCapturedData({
+            wabaId: waba_id,
+            phoneNumberId: phone_number_id,
+            businessId: business_id,
           });
+
+          checkAndTriggerCompletion();
         } else if (payload.event === "CANCEL") {
+          clearTtlTimer();
+          isCompletingRef.current = false;
           setStep("idle");
           setStatusMessage("");
           if (onCancel) onCancel();
         } else if (payload.event === "ERROR") {
+          clearTtlTimer();
+          isCompletingRef.current = false;
           const errMsg = payload.data?.error_message || "Meta Embedded Signup encountered an error.";
           setStep("failed");
           setErrorMessage(errMsg);
@@ -120,13 +186,14 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [capturedData.code, onCancel, onError]);
+  }, [onCancel, onError]);
 
   const triggerBackendCompletion = async (data: {
     wabaId?: string;
     phoneNumberId?: string;
     businessId?: string;
     code?: string;
+    isCoexistence?: boolean;
   }) => {
     setStep("exchanging");
     setStatusMessage("Exchanging Meta authorization credentials securely...");
@@ -140,6 +207,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
         wabaId: data.wabaId ?? "",
         phoneNumberId: data.phoneNumberId ?? "",
         businessId: data.businessId,
+        isCoexistence: data.isCoexistence,
       });
 
       setStep("subscribing");
@@ -170,6 +238,20 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     setErrorMessage(null);
     setStatusMessage("Opening Meta Embedded Signup...");
 
+    isCompletingRef.current = false;
+    sessionRef.current = {};
+    codeRef.current = null;
+    clearTtlTimer();
+
+    // 30-second watchdog timer for Meta authorization code TTL
+    ttlTimerRef.current = setTimeout(() => {
+      if (!isCompletingRef.current) {
+        setStep("failed");
+        setErrorMessage("Meta authorization timed out after 30 seconds. Please try again.");
+        if (onError) onError("Meta authorization timed out.");
+      }
+    }, 30000);
+
     if (window.FB) {
       setStep("authenticating");
       setStatusMessage("Authenticating with Meta...");
@@ -178,20 +260,11 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
         (response) => {
           const authCode = response?.authResponse?.code;
           if (authCode) {
-            setCapturedData((prev) => ({
-              ...prev,
-              code: authCode,
-            }));
-
-            if (capturedData.wabaId && capturedData.phoneNumberId) {
-              triggerBackendCompletion({
-                wabaId: capturedData.wabaId,
-                phoneNumberId: capturedData.phoneNumberId,
-                businessId: capturedData.businessId,
-                code: authCode,
-              });
-            }
+            codeRef.current = authCode;
+            checkAndTriggerCompletion();
           } else if (response.status === "not_authorized" || response.status === "unknown") {
+            clearTtlTimer();
+            isCompletingRef.current = false;
             setStep("idle");
           }
         },
@@ -200,14 +273,15 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
           response_type: "code",
           override_default_response_type: true,
           extras: {
-            setup: {
-              // Meta Embedded Signup extras
-            },
+            featureType: "whatsapp_business_app_onboarding",
+            sessionInfoVersion: "3",
+            setup: {},
           },
         },
       );
     } else {
       // Fallback: If FB SDK popup fails to launch, guide user to retry SDK initialization
+      clearTtlTimer();
       setStep("failed");
       setErrorMessage("Meta JavaScript SDK not loaded yet. Please check your internet connection and retry.");
     }

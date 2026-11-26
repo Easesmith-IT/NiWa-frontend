@@ -175,5 +175,13 @@ export interface DashboardSummaryResponse {
       open: number;
       overdue: number;
     };
+    commerce?: {
+      lowStockCount: number;
+      outOfStockCount: number;
+      todayOrdersCount: number;
+      pendingOrdersCount: number;
+      todayRevenue: number;
+      overdueInvoicesCount: number;
+    };
   };
 }

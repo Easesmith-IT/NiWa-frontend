@@ -2,6 +2,7 @@
 
 import { ReactNode, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Search } from "lucide-react";
 
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -60,6 +61,20 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
           <main className="flex flex-1 flex-col min-h-0 overflow-y-auto p-4 md:p-5 lg:p-6">
             {children}
           </main>
+          {/* Floating Universal Quick Search Widget for instant non-tech lookups */}
+          <button
+            aria-label="Quick Search and Stock Lookup"
+            className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full border border-border/80 bg-white/95 px-3.5 py-2 text-xs font-semibold text-[#176B4D] shadow-lg backdrop-blur-md transition-all hover:scale-105 hover:border-[#176B4D] hover:shadow-xl dark:border-[#292C2F] dark:bg-[#121416]/95 dark:text-[#359B76]"
+            onClick={() => setCommandPaletteOpen(true)}
+            title="Quick Search & Stock Lookup (Ctrl+K)"
+            type="button"
+          >
+            <Search className="h-4 w-4" />
+            <span className="hidden sm:inline">Quick Lookup</span>
+            <kbd className="hidden rounded bg-black/5 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground dark:bg-white/10 md:inline">
+              Ctrl+K
+            </kbd>
+          </button>
         </div>
       </div>
       <CommandPalette

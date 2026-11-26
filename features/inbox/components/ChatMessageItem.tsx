@@ -103,6 +103,12 @@ export function ChatMessageItem({ message, onImageClick }: ChatMessageItemProps)
             {message.replyTo.previewText || `[${message.replyTo.messageType}]`}
           </div>
         ) : null}
+        {message.messageType === "template" ? (
+          <div className="mb-1.5 inline-flex items-center gap-1 rounded bg-[#176B4D]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#176B4D] dark:bg-[#176B4D]/20 dark:text-[#34D399]">
+            <span>⚡</span>
+            <span>WhatsApp Template{message.templateName ? `: ${message.templateName}` : ""}</span>
+          </div>
+        ) : null}
         {message.textBody ? (
           <p className="whitespace-pre-wrap text-xs leading-5">
             {message.textBody}

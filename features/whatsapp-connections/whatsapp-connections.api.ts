@@ -26,6 +26,7 @@ export const completeEmbeddedSignup = async (payload: {
   phoneNumberId: string;
   businessId?: string;
   code?: string;
+  isCoexistence?: boolean;
 }) => {
   const { data } = await apiClient.post<EmbeddedSignupResponse>(
     "/whatsapp/connections/embedded-signup/complete",

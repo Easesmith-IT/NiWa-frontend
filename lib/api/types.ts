@@ -68,6 +68,7 @@ export interface CompleteEmbeddedSignupPayload {
   wabaId: string;
   phoneNumberId: string;
   businessId?: string;
+  isCoexistence?: boolean;
 }
 
 export interface EmbeddedSignupResponse {
