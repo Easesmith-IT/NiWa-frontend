@@ -11,6 +11,7 @@ import {
 } from "../../../features/settings";
 import { WhatsAppSettingsModule } from "../../../features/whatsapp-connections/WhatsAppSettingsModule";
 import { WorkspaceMembersCard } from "../../../features/workspace-members";
+import { BusinessSettingsCard } from "../../../features/onboarding/components/BusinessSettingsCard";
 
 export default function SettingsPage() {
   const { profile, security, meta } = useSettingsOrchestration();
@@ -19,6 +20,9 @@ export default function SettingsPage() {
     <div className="space-y-4">
       {/* Header Banner */}
       <SettingsHeader />
+
+      {/* Business Setup, Modules & Interface Language Card */}
+      <BusinessSettingsCard />
 
       {/* Workspace Team Member Management Card */}
       <WorkspaceMembersCard />

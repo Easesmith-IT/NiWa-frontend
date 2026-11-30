@@ -2,6 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import React, { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { clearOnboardingDraft } from "../../features/onboarding/onboarding.logic";
 import {
   clearActiveWorkspaceId,
   getActiveWorkspaceId,
@@ -65,7 +66,8 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
           setUserState(customEvent.detail.user);
         }
 
-        // Clear React Query cache so Workspace A data never leaks into Workspace B
+        // Clear React Query cache and any onboarding drafts so Workspace A data never leaks into Workspace B
+        clearOnboardingDraft();
         queryClient.clear();
       }
     };
@@ -98,6 +100,7 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     membership: ActiveMembershipState | null = null,
     userData: WorkspaceUserContext | null = null,
   ) => {
+    clearOnboardingDraft();
     setActiveWorkspaceId(id);
     setActiveWorkspaceIdState(getActiveWorkspaceId());
     setActiveMembershipState(membership);
@@ -106,6 +109,7 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   };
 
   const handleClearWorkspace = () => {
+    clearOnboardingDraft();
     clearActiveWorkspaceId();
     setActiveWorkspaceIdState(null);
     setActiveMembershipState(null);

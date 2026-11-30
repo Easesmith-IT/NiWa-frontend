@@ -37,7 +37,9 @@ export default function LeadsPage() {
   const highlightedLeadId = searchParams?.get("leadId") || null;
   const [search, setSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<"ALL" | LeadStatus>("ALL");
-  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [createModalOpen, setCreateModalOpen] = useState(
+    () => searchParams?.get("action") === "create",
+  );
 
   const { data: leads = [], isLoading, isError, error } = useLeadsQuery();
 

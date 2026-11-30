@@ -16,8 +16,8 @@ import { useRouter } from "next/navigation";
 import { useGlobalSearchQuery } from "../../features/search";
 import { cn } from "../../lib/utils";
 import { Input } from "../ui/input";
-import { navigationGroups } from "./navigation";
-import { useWorkspaceModules } from "../../lib/workspace/use-workspace-modules";
+import { filterNavigationForExperience, navigationGroups } from "./navigation";
+import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experience";
 
 interface CommandPaletteProps {
   onClose: () => void;
@@ -25,19 +25,27 @@ interface CommandPaletteProps {
   open: boolean;
 }
 
-const primaryActions = [
-  { href: "/inbox", label: "Open Inbox", keywords: ["conversation", "reply", "chat"] },
-  { href: "/contacts", label: "Open Contacts", keywords: ["customer", "directory", "people"] },
+const primaryActions: Array<{
+  href: string;
+  label: string;
+  keywords: string[];
+  moduleKey?: string;
+  requiresWhatsApp?: boolean;
+  requiresManage?: boolean;
+}> = [
+  { href: "/inbox", label: "Open Chats", keywords: ["conversation", "reply", "chat"] },
+  { href: "/contacts", label: "Open Customers", keywords: ["customer", "directory", "people"] },
   { href: "/crm/customer-360", label: "Customer 360", keywords: ["customer", "profile", "overview"] },
   { href: "/deals", label: "Open Deals Pipeline", keywords: ["sales", "pipeline", "deals", "opportunities"] },
   { href: "/leads", label: "Open Leads Management", keywords: ["prospects", "leads", "inbound"] },
-  { href: "/products", label: "Product Catalog", keywords: ["inventory", "skus", "items", "goods"] },
-  { href: "/sales/orders", label: "Sales Orders", keywords: ["orders", "sales", "invoicing"] },
-  { href: "/purchasing/orders", label: "Purchase Orders", keywords: ["procurement", "suppliers", "po"] },
-  { href: "/automations", label: "Create Automation", keywords: ["workflow", "automation"] },
-  { href: "/scheduled", label: "Schedule Message", keywords: ["queue", "follow-up"] },
-  { href: "/templates", label: "Open Templates", keywords: ["whatsapp", "meta"] },
-  { href: "/templates?action=create", label: "Create WhatsApp Template", keywords: ["template", "whatsapp", "meta", "create", "new"] },
+  { href: "/products", label: "Product Catalog", keywords: ["inventory", "skus", "items", "goods"], moduleKey: "products" },
+  { href: "/sales/orders", label: "Sales Orders", keywords: ["orders", "sales", "invoicing"], moduleKey: "sales" },
+  { href: "/purchasing/orders", label: "Purchase Orders", keywords: ["procurement", "suppliers", "po"], moduleKey: "purchasing" },
+  { href: "/automations", label: "Create Automation", keywords: ["workflow", "automation"], requiresManage: true },
+  { href: "/scheduled", label: "Schedule Message", keywords: ["queue", "follow-up"], requiresWhatsApp: true },
+  { href: "/templates", label: "Open Templates", keywords: ["whatsapp", "meta"], requiresWhatsApp: true },
+  { href: "/templates?action=create", label: "Create WhatsApp Template", keywords: ["template", "whatsapp", "meta", "create", "new"], requiresWhatsApp: true },
+  { href: "/settings/modules", label: "Business Tools", keywords: ["modules", "setup", "tools"], requiresManage: true },
   { href: "/settings", label: "Open Settings", keywords: ["configuration", "account"] },
 ];
 
@@ -47,7 +55,13 @@ export const CommandPalette = ({
   open,
 }: CommandPaletteProps) => {
   const router = useRouter();
-  const { isModuleEnabled } = useWorkspaceModules();
+  const {
+    isModuleEnabled,
+    enabledModuleKeys,
+    canManage,
+    hasConnectedWhatsApp,
+    isWhatsAppStatusKnown,
+  } = useWorkspaceExperience();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const searchQuery = useGlobalSearchQuery({ limit: 5, query });
@@ -64,29 +78,49 @@ export const CommandPalette = ({
   }, [query]);
 
   const quickCreateActions = useMemo(
-    () => [
-      {
-        action: () => {
-          onClose();
-          onOpenUniversalCreate?.();
+    () =>
+      [
+        {
+          action: () => {
+            onClose();
+            onOpenUniversalCreate?.();
+          },
+          href: "#create",
+          isSpecial: true,
+          keywords: ["new", "create", "lead", "deal", "task", "contact", "order", "product"],
+          label: "+ Create New Record…",
         },
-        href: "#create",
-        isSpecial: true,
-        keywords: ["new", "create", "lead", "deal", "task", "contact", "order", "product"],
-        label: "+ Create New Record…",
-      },
-      { href: "/products/new", label: "+ New Product", keywords: ["product", "sku", "create"] },
-      { href: "/purchasing/orders/new", label: "+ New Purchase Order", keywords: ["po", "procurement", "create"] },
-      { href: "/sales/quotes", label: "+ New Quotation", keywords: ["quote", "proposal", "estimate"] },
-    ],
-    [onClose, onOpenUniversalCreate],
+        ...(isModuleEnabled("products")
+          ? [{ href: "/products/new", label: "+ New Product", keywords: ["product", "sku", "create"] }]
+          : []),
+        ...(isModuleEnabled("purchasing")
+          ? [{ href: "/purchasing/orders/new", label: "+ New Purchase Order", keywords: ["po", "procurement", "create"] }]
+          : []),
+        ...(isModuleEnabled("sales")
+          ? [{ href: "/sales/quotes", label: "+ New Quotation", keywords: ["quote", "proposal", "estimate"] }]
+          : []),
+      ],
+    [onClose, onOpenUniversalCreate, isModuleEnabled],
   );
 
   const filteredActions = useMemo(() => {
+    const allowedPrimary = primaryActions.filter((item) => {
+      if (item.moduleKey && !isModuleEnabled(item.moduleKey)) return false;
+      if (item.requiresManage && !canManage) return false;
+      if (item.requiresWhatsApp && isWhatsAppStatusKnown && !hasConnectedWhatsApp) return false;
+      return true;
+    });
+    const allowedNavItems = filterNavigationForExperience(navigationGroups, {
+      enabledModuleKeys,
+      canManage,
+      hasConnectedWhatsApp,
+      isWhatsAppStatusKnown,
+    }).flatMap((group) => group.items);
+
     const source = [
       ...quickCreateActions,
-      ...primaryActions,
-      ...navigationGroups.flatMap((group) => group.items),
+      ...allowedPrimary,
+      ...allowedNavItems,
     ];
     if (!query.trim()) {
       return source.slice(0, 10);
@@ -97,7 +131,15 @@ export const CommandPalette = ({
       const haystack = [item.label, ...(item.keywords ?? []), item.href].join(" ").toLowerCase();
       return haystack.includes(needle);
     });
-  }, [query, quickCreateActions]);
+  }, [
+    query,
+    quickCreateActions,
+    isModuleEnabled,
+    canManage,
+    hasConnectedWhatsApp,
+    isWhatsAppStatusKnown,
+    enabledModuleKeys,
+  ]);
 
   const visibleConversations = searchQuery.data?.data.conversations ?? [];
   const visibleContacts = searchQuery.data?.data.contacts ?? [];

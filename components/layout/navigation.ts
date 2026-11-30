@@ -54,6 +54,8 @@ export interface NavigationItem {
   keywords?: string[];
   description: string;
   moduleKey?: string;
+  requiresWhatsApp?: boolean;
+  requiresManage?: boolean;
 }
 
 export interface NavigationGroup {
@@ -341,8 +343,9 @@ export const navigationGroups: NavigationGroup[] = [
       {
         href: "/ai-agent",
         icon: Sparkles,
-        label: "AI Agent",
+        label: "AI Settings",
         description: "AI auto-reply settings, testing playground, and activity logs.",
+        requiresManage: true,
       },
       {
         href: "/ai-calling",
@@ -350,30 +353,35 @@ export const navigationGroups: NavigationGroup[] = [
         label: "AI Calling",
         description: "AI voice call sessions, recordings, transcripts, and handoffs.",
         moduleKey: "ai_calling",
+        requiresManage: true,
       },
       {
         href: "/campaigns",
         icon: Megaphone,
         label: "Campaigns",
         description: "Bulk messaging operations.",
+        requiresWhatsApp: true,
       },
       {
         href: "/templates",
         icon: LayoutTemplate,
         label: "Templates",
         description: "Synced WhatsApp message templates.",
+        requiresWhatsApp: true,
       },
       {
         href: "/automations",
         icon: Bot,
         label: "Automations",
         description: "Automation registry and builders.",
+        requiresManage: true,
       },
       {
         href: "/scheduled",
         icon: CalendarClock,
         label: "Scheduled",
         description: "Queued, upcoming, and failed scheduled messages.",
+        requiresWhatsApp: true,
       },
       {
         href: "/quick-replies",
@@ -392,6 +400,14 @@ export const navigationGroups: NavigationGroup[] = [
         icon: Receipt,
         label: "WhatsApp Usage",
         description: "WhatsApp message pricing, allowance, and financial ledger.",
+        requiresWhatsApp: true,
+      },
+      {
+        href: "/settings/modules",
+        icon: Boxes,
+        label: "Business Tools",
+        description: "Enable or disable workspace tools and view setup status.",
+        requiresManage: true,
       },
       {
         href: "/settings",
@@ -404,24 +420,29 @@ export const navigationGroups: NavigationGroup[] = [
         icon: Webhook,
         label: "Webhooks",
         description: "Webhook status and event processing.",
+        requiresManage: true,
       },
       {
         href: "/logs/api",
         icon: ScrollText,
         label: "API Logs",
         description: "Outbound and backend API request logs.",
+        requiresManage: true,
       },
       {
         href: "/logs/webhooks",
         icon: FileJson,
         label: "Webhook Logs",
         description: "Inbound webhook payload and processing logs.",
+        requiresManage: true,
       },
       {
         href: "/message-studio",
         icon: MessageSquare,
         label: "Message Studio",
         description: "Developer-oriented message payload testing.",
+        requiresWhatsApp: true,
+        requiresManage: true,
       },
     ],
   },
@@ -512,6 +533,33 @@ export function filterNavigationByModules(
       ...group,
       items: group.items.filter((item) => {
         if (item.moduleKey && !enabledSet.has(item.moduleKey.toLowerCase())) {
+          return false;
+        }
+        return true;
+      }),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
+export function filterNavigationForExperience(
+  groups: NavigationGroup[],
+  options: {
+    enabledModuleKeys: string[];
+    canManage: boolean;
+    hasConnectedWhatsApp: boolean;
+    isWhatsAppStatusKnown: boolean;
+  },
+): NavigationGroup[] {
+  const byModules = filterNavigationByModules(groups, options.enabledModuleKeys);
+
+  return byModules
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        if (item.requiresManage && !options.canManage) {
+          return false;
+        }
+        if (item.requiresWhatsApp && options.isWhatsAppStatusKnown && !options.hasConnectedWhatsApp) {
           return false;
         }
         return true;

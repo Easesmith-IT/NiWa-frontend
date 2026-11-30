@@ -7,16 +7,16 @@ import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 
 import { cn } from "../../lib/utils";
-import { useWorkspace } from "../../lib/workspace/workspace-context";
 import { useWorkspaceDefaultCurrency } from "../../lib/workspace/use-workspace-currency";
-import { useWorkspaceModules } from "../../lib/workspace/use-workspace-modules";
+import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experience";
 import {
   Drawer,
   DrawerContent,
   DrawerHeader,
   DrawerTitle,
 } from "../ui/drawer";
-import { navigationGroups, filterNavigationByModules, secondaryActions } from "./navigation";
+import { navigationGroups, filterNavigationForExperience, secondaryActions } from "./navigation";
+import { WorkspaceSwitcher } from "./workspace-switcher";
 
 interface MobileNavProps {
   open: boolean;
@@ -25,14 +25,42 @@ interface MobileNavProps {
 
 export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
   const pathname = usePathname();
-  const { activeWorkspaceId } = useWorkspace();
   const { currency, symbol } = useWorkspaceDefaultCurrency();
-  const { enabledModuleKeys } = useWorkspaceModules();
+  const {
+    enabledModuleKeys,
+    canManage,
+    hasConnectedWhatsApp,
+    isWhatsAppStatusKnown,
+    thirdDestination,
+    copy,
+  } = useWorkspaceExperience();
 
-  const visibleGroups = useMemo(
-    () => filterNavigationByModules(navigationGroups, enabledModuleKeys),
-    [enabledModuleKeys],
-  );
+  const visibleGroups = useMemo(() => {
+    const filtered = filterNavigationForExperience(navigationGroups, {
+      enabledModuleKeys,
+      canManage,
+      hasConnectedWhatsApp,
+      isWhatsAppStatusKnown,
+    });
+    return filtered.map((group, idx) => {
+      if (idx !== 0) return group;
+      const items = group.items.map((item) => {
+        if (item.href === "/") return { ...item, label: copy.nav.today };
+        if (item.href === "/inbox") return { ...item, label: copy.nav.chats };
+        if (item.href === "/tasks") return { ...item, label: copy.nav.tasks };
+        return item;
+      });
+      if (thirdDestination && !items.some((i) => i.href === thirdDestination.href)) {
+        items.splice(2, 0, {
+          href: thirdDestination.href,
+          icon: thirdDestination.icon,
+          label: thirdDestination.label,
+          description: thirdDestination.primaryActionLabel,
+        });
+      }
+      return { ...group, items };
+    });
+  }, [enabledModuleKeys, canManage, hasConnectedWhatsApp, isWhatsAppStatusKnown, thirdDestination, copy]);
 
   const handleLinkClick = () => {
     onOpenChange(false);
@@ -154,20 +182,15 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
             ))}
           </div>
 
-          <div className="mt-3 rounded-md border border-[#E4E4E7] bg-[#FAFAFA] px-2.5 py-2 dark:border-[#24272A] dark:bg-[#17191B]">
-            <div className="flex items-center justify-between gap-1">
-              <p className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground">
-                Workspace
-              </p>
-              {currency ? (
+          <div className="mt-3 space-y-2">
+            <WorkspaceSwitcher compact />
+            {currency ? (
+              <div className="flex items-center justify-end px-1">
                 <span className="inline-flex items-center gap-1 rounded bg-[#EDF8F3] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:bg-[#15271F] dark:text-emerald-400">
                   {currency} ({symbol})
                 </span>
-              ) : null}
-            </div>
-            <p className="mt-0.5 truncate text-xs font-medium text-foreground">
-              {activeWorkspaceId ? activeWorkspaceId : "No Active Workspace"}
-            </p>
+              </div>
+            ) : null}
           </div>
         </div>
       </DrawerContent>
