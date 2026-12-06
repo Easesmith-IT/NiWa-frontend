@@ -113,5 +113,26 @@ export const queryKeys = {
     customerPricing: () => ["whatsapp-billing", "customer-pricing"] as const,
     profitability: (params?: unknown) => ["whatsapp-billing", "profitability", params] as const,
   },
+  attendance: {
+    today: ["attendance", "today"] as const,
+    history: (params?: unknown) => ["attendance", "history", params] as const,
+    locations: (params?: unknown) => ["attendance", "locations", params] as const,
+    notifications: ["attendance", "notifications"] as const,
+    register: (params?: unknown) => ["attendance", "register", params] as const,
+    teamOverview: (workDate?: string) => ["attendance", "team-overview", workDate] as const,
+    corrections: ["attendance", "corrections"] as const,
+    shifts: ["attendance", "shifts"] as const,
+    memberPolicies: ["attendance", "member-policies"] as const,
+    geofences: ["attendance", "geofences"] as const,
+    leaveTypes: ["attendance", "leave-types"] as const,
+    leaveBalances: (params?: unknown) => ["attendance", "leave-balances", params] as const,
+    leaveRequests: ["attendance", "leave-requests"] as const,
+    holidays: (year?: number) => ["attendance", "holidays", year] as const,
+    recommendedHolidays: (year?: number, stateCode?: string) =>
+      ["attendance", "recommended-holidays", year, stateCode] as const,
+    reports: (params?: unknown) => ["attendance", "reports", params] as const,
+    locationAudit: (params?: unknown) => ["attendance", "location-audit", params] as const,
+    settings: ["attendance", "settings"] as const,
+  },
 };
 

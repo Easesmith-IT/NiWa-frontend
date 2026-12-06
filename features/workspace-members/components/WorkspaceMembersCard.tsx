@@ -37,6 +37,7 @@ export const WorkspaceMembersCard: React.FC = () => {
   const [editingMember, setEditingMember] = useState<WorkspaceMemberItem | null>(null);
   const [editRole, setEditRole] = useState<WorkspaceRole>("member");
   const [editStatus, setEditStatus] = useState<MembershipStatus>("active");
+  const [editManageAttendance, setEditManageAttendance] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
   const [removingMember, setRemovingMember] = useState<WorkspaceMemberItem | null>(null);
@@ -99,6 +100,7 @@ export const WorkspaceMembersCard: React.FC = () => {
     setEditingMember(member);
     setEditRole(member.role);
     setEditStatus(member.status);
+    setEditManageAttendance(Boolean(member.manageAttendance));
     setEditError(null);
   };
 
@@ -124,7 +126,11 @@ export const WorkspaceMembersCard: React.FC = () => {
     try {
       await updateMutation.mutateAsync({
         memberUserId: editingMember.userId,
-        payload: { role: editRole, status: editStatus },
+        payload: {
+          role: editRole,
+          status: editStatus,
+          manageAttendance: editRole === "member" && editStatus === "active" ? editManageAttendance : false,
+        },
       });
       setEditingMember(null);
     } catch (err) {
@@ -280,13 +286,20 @@ export const WorkspaceMembersCard: React.FC = () => {
                       {member.user?.email || "—"}
                     </td>
                     <td className="py-2.5 pr-2">
-                      <span
-                        className={`inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold capitalize ${getRoleBadge(
-                          member.role,
-                        )}`}
-                      >
-                        {member.role}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span
+                          className={`inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold capitalize ${getRoleBadge(
+                            member.role,
+                          )}`}
+                        >
+                          {member.role}
+                        </span>
+                        {member.manageAttendance && member.role === "member" && (
+                          <span className="inline-flex items-center rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10px] font-medium text-teal-800 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300">
+                            Attendance Manager
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-2.5 pr-2">
                       <span
@@ -460,6 +473,23 @@ export const WorkspaceMembersCard: React.FC = () => {
                   <option value="suspended">Suspended</option>
                 </select>
               </div>
+
+              {editRole === "member" && editStatus === "active" && (
+                <label className="flex items-start gap-2 rounded-md border border-border bg-muted/30 p-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 rounded border-input"
+                    checked={editManageAttendance}
+                    onChange={(e) => setEditManageAttendance(e.target.checked)}
+                  />
+                  <div>
+                    <div className="font-medium text-foreground">Attendance Manager (manageAttendance)</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      Allows viewing team register &amp; reports, approving leave/corrections, and managing operational shifts.
+                    </div>
+                  </div>
+                </label>
+              )}
 
               {editError && (
                 <div className="rounded border border-rose-200 bg-rose-50 p-2 text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">

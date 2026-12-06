@@ -18,13 +18,13 @@ import {
   Users,
 } from "lucide-react";
 
-import { WorkspaceSwitcher } from "../../components/layout/workspace-switcher";
-import { Button } from "../../components/ui/button";
-import { Card } from "../../components/ui/card";
-import { useDashboardSummaryQuery } from "../../features/search";
-import { useWorkspaceDefaultCurrency } from "../../lib/workspace/use-workspace-currency";
-import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experience";
-import { useWorkspace } from "../../lib/workspace/workspace-context";
+import { WorkspaceSwitcher } from "../../../components/layout/workspace-switcher";
+import { Button } from "../../../components/ui/button";
+import { Card } from "../../../components/ui/card";
+import { useDashboardSummaryQuery } from "../../../features/search";
+import { useWorkspaceDefaultCurrency } from "../../../lib/workspace/use-workspace-currency";
+import { useWorkspaceExperience } from "../../../lib/workspace/use-workspace-experience";
+import { useWorkspace } from "../../../lib/workspace/workspace-context";
 
 export default function TodayPage() {
   const dashboardQuery = useDashboardSummaryQuery();

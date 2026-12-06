@@ -15,6 +15,7 @@ export interface WorkspaceMemberItem {
   workspaceId: string;
   role: WorkspaceRole;
   status: MembershipStatus;
+  manageAttendance?: boolean;
   invitedBy?: string | null;
   joinedAt?: string;
   user?: WorkspaceMemberUser | null;
@@ -33,4 +34,5 @@ export interface AddMemberPayload {
 export interface UpdateMemberPayload {
   role?: WorkspaceRole;
   status?: MembershipStatus;
+  manageAttendance?: boolean;
 }

@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
@@ -20,6 +21,7 @@ import { useUpdateModuleStatusMutation } from "../onboarding.queries";
 import type { WorkspaceModuleView } from "../onboarding.types";
 
 export const ModuleManagementView: React.FC = () => {
+  const router = useRouter();
   const {
     modules,
     modulesLoading,
@@ -61,6 +63,10 @@ export const ModuleManagementView: React.FC = () => {
     try {
       await toggleMutation.mutateAsync({ moduleKey: mod.key, status: nextStatus });
       setPendingConfirmKey(null);
+      if (mod.key.toLowerCase() === "attendance" && nextStatus === "ENABLED") {
+        router.push("/attendance");
+        return;
+      }
       setFeedback({
         type: "success",
         message:
