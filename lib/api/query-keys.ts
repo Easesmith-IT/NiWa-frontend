@@ -134,5 +134,16 @@ export const queryKeys = {
     locationAudit: (params?: unknown) => ["attendance", "location-audit", params] as const,
     settings: ["attendance", "settings"] as const,
   },
+  laundry: {
+    dashboard: (workspaceId: string | null) => ["laundry", workspaceId, "dashboard"] as const,
+    settings: (workspaceId: string | null) => ["laundry", workspaceId, "settings"] as const,
+    orders: (workspaceId: string | null, params?: unknown) => ["laundry", workspaceId, "orders", params] as const,
+    order: (workspaceId: string | null, id: string) => ["laundry", workspaceId, "orders", id] as const,
+    batches: (workspaceId: string | null, params?: unknown) => ["laundry", workspaceId, "batches", params] as const,
+    stations: (workspaceId: string | null) => ["laundry", workspaceId, "stations"] as const,
+  },
+  pickupDelivery: {
+    visits: (workspaceId: string | null, params?: unknown) => ["pickup-delivery", workspaceId, "visits", params] as const,
+  },
 };
 

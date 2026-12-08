@@ -43,8 +43,9 @@ test.describe("Live Business Onboarding, Today, Modules & AI Setup E2E", () => {
     await page.getByLabel(/business ka naam/i).fill("Meera Live Stores");
     await page.getByRole("button", { name: /aage badhein/i }).click();
 
-    // Step 2: 9 business types rendered, choose Shop / Retail
-    await expect(page.getByRole("radio")).toHaveCount(9);
+    // Step 2: Business types rendered, choose Shop / Retail
+    await expect(page.getByRole("radio")).toHaveCount(10);
+    await expect(page.getByRole("radio", { name: /laundry/i })).toBeVisible();
     await page.getByRole("radio", { name: /shop \/ retail/i }).click();
     await page.getByRole("button", { name: /aage badhein/i }).click();
 

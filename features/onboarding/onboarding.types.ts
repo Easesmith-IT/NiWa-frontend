@@ -4,6 +4,7 @@ export type BusinessTypeId =
   | "retail"
   | "wholesale_distribution"
   | "services_bookings"
+  | "laundry"
   | "real_estate"
   | "travel_agents"
   | "online_sellers"

@@ -22,6 +22,7 @@ import { WorkspaceSwitcher } from "../../../components/layout/workspace-switcher
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { useDashboardSummaryQuery } from "../../../features/search";
+import { useLaundryDashboard } from "../../../features/laundry/laundry.queries";
 import { useWorkspaceDefaultCurrency } from "../../../lib/workspace/use-workspace-currency";
 import { useWorkspaceExperience } from "../../../lib/workspace/use-workspace-experience";
 import { useWorkspace } from "../../../lib/workspace/workspace-context";
@@ -49,6 +50,8 @@ export default function TodayPage() {
     thirdDestination,
     unsupportedWorkflow,
   } = useWorkspaceExperience();
+  const laundryEnabled = isModuleEnabled("laundry");
+  const laundryDashboardQuery = useLaundryDashboard(laundryEnabled);
 
   const isLoading = modulesLoading || onboardingLoading || dashboardQuery.isPending;
 
@@ -282,6 +285,40 @@ export default function TodayPage() {
           </Link>
         ) : null}
       </div>
+
+      {/* Laundry Today summary when Laundry module is enabled */}
+      {laundryEnabled && laundryDashboardQuery.data?.counts ? (
+        <Card className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-foreground">Laundry Operations Today</h2>
+            <Link className="text-xs font-medium text-[#176B4D] hover:underline" href="/laundry/orders">
+              Open Laundry →
+            </Link>
+          </div>
+          <div className="mt-3 grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+            <div className="rounded border p-2.5">
+              <div className="text-muted-foreground">Pickups Scheduled</div>
+              <div className="text-lg font-semibold">{laundryDashboardQuery.data.counts.scheduledPickups}</div>
+            </div>
+            <div className="rounded border p-2.5">
+              <div className="text-muted-foreground">Deliveries Active</div>
+              <div className="text-lg font-semibold">{laundryDashboardQuery.data.counts.readyDeliveries}</div>
+            </div>
+            <div className="rounded border p-2.5">
+              <div className="text-muted-foreground">Urgent Open</div>
+              <div className="text-lg font-semibold text-amber-600">{laundryDashboardQuery.data.counts.urgentOpen}</div>
+            </div>
+            <div className="rounded border p-2.5">
+              <div className="text-muted-foreground">Overdue</div>
+              <div className="text-lg font-semibold text-red-600">{laundryDashboardQuery.data.counts.overdue}</div>
+            </div>
+            <div className="rounded border p-2.5">
+              <div className="text-muted-foreground">Exceptions</div>
+              <div className="text-lg font-semibold">{laundryDashboardQuery.data.counts.exceptions}</div>
+            </div>
+          </div>
+        </Card>
+      ) : null}
 
       {/* Waiting for human handoff queue */}
       {waitingForHumanThreads.length > 0 ? (

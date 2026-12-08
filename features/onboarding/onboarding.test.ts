@@ -234,6 +234,15 @@ describe("Business type third destination & primary action mapping", () => {
     expect(realEstate.thirdDestination?.href).toBe("/leads");
     expect(realEstate.primaryActionHref).toBe("/leads?action=create");
     expect(realEstate.unsupportedWorkflow).toBeNull();
+    const laundryRes = resolveBusinessExperience({
+      businessTypeId: "laundry",
+      enabledModuleKeys: ["crm", "sales", "laundry"],
+      isConfirmed: true,
+      copy,
+    });
+    expect(laundryRes.thirdDestination?.href).toBe("/laundry/orders");
+    expect(laundryRes.primaryActionHref).toBe("/laundry/orders?action=create");
+    expect(laundryRes.unsupportedWorkflow).toBeNull();
   });
 
   it("does not invent fake industry destinations when backend contracts are missing", () => {

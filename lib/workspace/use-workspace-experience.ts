@@ -88,6 +88,21 @@ export function resolveBusinessExperience(params: {
     };
   }
 
+  if (businessTypeId === "laundry" && enabledSet.has("laundry")) {
+    return {
+      thirdDestination: {
+        href: "/laundry/orders",
+        label: "Laundry",
+        icon: ShoppingBag,
+        primaryActionLabel: "New laundry order",
+        primaryActionHref: "/laundry/orders?action=create",
+      },
+      primaryActionLabel: "New laundry order",
+      primaryActionHref: "/laundry/orders?action=create",
+      unsupportedWorkflow: null,
+    };
+  }
+
   if (
     businessTypeId === "services_bookings" ||
     businessTypeId === "travel_agents"

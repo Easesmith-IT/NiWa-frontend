@@ -101,13 +101,15 @@ describe("Frontend Navigation Module Filtering", () => {
     expect(withoutInventory.map((g) => g.label)).not.toContain("Operations");
   });
 
-  it("consolidates production navigationGroups into 6 task-oriented groups", () => {
+  it("consolidates production navigationGroups into task-oriented groups", () => {
     expect(navigationGroups.map((g) => g.label)).toEqual([
       "Workspace",
       "CRM & Customers",
+      "Laundry",
       "Sales",
       "Catalog & Stock",
       "Finance",
+      "Attendance",
       "Automate & System",
     ]);
   });
