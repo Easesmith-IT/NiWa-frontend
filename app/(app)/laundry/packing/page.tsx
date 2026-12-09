@@ -1,18 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Package, ScanLine, CheckCircle2, HandHeart } from "lucide-react";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Package, ScanLine, CheckCircle2, HandHeart, Receipt, CreditCard } from "lucide-react";
 import {
   useLaundryOrders,
   useLaundryOrder,
+  useLaundrySettings,
 } from "../../../../features/laundry/laundry.queries";
 import {
   createLaundryPackage,
   scanPackageGarment,
   markLaundryOrderReady,
   counterHandover,
+  confirmLaundryPrice,
 } from "../../../../features/laundry/laundry-api";
+import {
+  getInvoices,
+  createInvoiceFromSalesOrder,
+  issueInvoice,
+  recordInvoicePayment,
+  type PaymentMethod,
+} from "../../../../lib/api/sales-api";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 
 export default function LaundryPackingPage() {
@@ -22,12 +32,26 @@ export default function LaundryPackingPage() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [scanToken, setScanToken] = useState("");
   const [activePackageId, setActivePackageId] = useState<string | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const { data: ordersData } = useLaundryOrders({ limit: 50 });
   const { data: detail } = useLaundryOrder(selectedOrderId);
+  const { data: settings } = useLaundrySettings();
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
+  const salesOrderId = detail?.order?.salesOrderId || null;
+  const { data: orderInvoicesData } = useQuery({
+    queryKey: ["laundry", workspaceId, "order-invoice", salesOrderId],
+    queryFn: () => getInvoices({ salesOrderId: salesOrderId!, limit: 5 }),
+    enabled: Boolean(workspaceId && salesOrderId),
+  });
+  const activeInvoice =
+    (orderInvoicesData?.data || []).find((inv) => inv.status === "ISSUED" || inv.status === "DRAFT") || null;
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
+    qc.invalidateQueries({ queryKey: ["invoices"] });
+  };
 
   const createPkgMutation = useMutation({
     mutationFn: () => {
@@ -86,6 +110,58 @@ export default function LaundryPackingPage() {
     },
     onError: (err: any) => setFeedback(err?.response?.data?.message || err?.message || "Handover failed"),
   });
+
+  const generateAndIssueMutation = useMutation({
+    mutationFn: async () => {
+      let soId = detail!.order.salesOrderId;
+      if (detail!.order.pricingStatus !== "CONFIRMED" || !soId) {
+        const res = await confirmLaundryPrice(detail!.order._id, {
+          commandId: crypto.randomUUID(),
+          expectedRevision: detail!.order.revision,
+        });
+        soId = res?.order?.salesOrderId || res?.salesOrder?._id;
+      }
+      if (!soId) throw new Error("Failed to create Sales Order for invoice");
+
+      let inv = activeInvoice;
+      if (!inv) {
+        inv = await createInvoiceFromSalesOrder(soId);
+      }
+      if (inv.status === "DRAFT") {
+        inv = await issueInvoice(inv._id);
+      }
+      return inv;
+    },
+    onSuccess: (inv) => {
+      setFeedback(`Invoice ${inv.invoiceId} issued (₹${inv.grandTotal.toFixed(2)}).`);
+      invalidate();
+    },
+    onError: (err: any) =>
+      setFeedback(err?.response?.data?.message || err?.message || "Failed to generate/issue invoice"),
+  });
+
+  const payInvoiceMutation = useMutation({
+    mutationFn: async () => {
+      if (!activeInvoice) throw new Error("No invoice found");
+      return recordInvoicePayment(activeInvoice._id, {
+        amount: activeInvoice.balanceDue,
+        paymentMethod,
+        idempotencyKey: crypto.randomUUID(),
+        notes: `Laundry Order ${detail!.order.orderNumber}`,
+      });
+    },
+    onSuccess: () => {
+      setFeedback("Payment recorded. Ready for Counter Handover!");
+      invalidate();
+    },
+    onError: (err: any) =>
+      setFeedback(err?.response?.data?.message || err?.message || "Failed to record payment"),
+  });
+
+  const allowUnpaidHandover = Boolean(settings?.policies?.allowUnpaidHandover);
+  const canHandover =
+    allowUnpaidHandover ||
+    (activeInvoice?.status === "ISSUED" && (activeInvoice?.balanceDue ?? 0) <= 0);
 
   return (
     <div className="p-6 space-y-6">
@@ -178,6 +254,89 @@ export default function LaundryPackingPage() {
                 </button>
               </div>
 
+              {/* Billing & Invoice Step */}
+              <div className="rounded-lg border bg-muted/30 p-3 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <Receipt className="h-4 w-4 text-muted-foreground" />
+                    <span>Billing &amp; Invoice</span>
+                    {activeInvoice ? (
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                          activeInvoice.status === "ISSUED" && activeInvoice.balanceDue <= 0
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : "border-amber-200 bg-amber-50 text-amber-700"
+                        }`}
+                      >
+                        {activeInvoice.invoiceId} · {activeInvoice.status} ·{" "}
+                        {activeInvoice.balanceDue <= 0
+                          ? "PAID"
+                          : `Due ₹${activeInvoice.balanceDue.toFixed(2)}`}
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                        Not invoiced yet
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(!activeInvoice || activeInvoice.status === "DRAFT") && (
+                      <button
+                        type="button"
+                        onClick={() => generateAndIssueMutation.mutate()}
+                        disabled={generateAndIssueMutation.isPending}
+                        className="inline-flex items-center gap-1 rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                      >
+                        <Receipt className="h-3.5 w-3.5" />
+                        {generateAndIssueMutation.isPending
+                          ? "Issuing..."
+                          : activeInvoice?.status === "DRAFT"
+                          ? "Issue Invoice"
+                          : "Generate & Issue Invoice"}
+                      </button>
+                    )}
+
+                    {activeInvoice?.status === "ISSUED" && activeInvoice.balanceDue > 0 && (
+                      <>
+                        <select
+                          value={paymentMethod}
+                          onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                          className="rounded border px-2 py-1 text-xs bg-background"
+                        >
+                          <option value="CASH">Cash</option>
+                          <option value="UPI">UPI</option>
+                          <option value="CARD">Card</option>
+                          <option value="BANK_TRANSFER">Bank Transfer</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => payInvoiceMutation.mutate()}
+                          disabled={payInvoiceMutation.isPending}
+                          className="inline-flex items-center gap-1 rounded bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          <CreditCard className="h-3.5 w-3.5" />
+                          {payInvoiceMutation.isPending
+                            ? "Recording..."
+                            : `Record Payment (₹${activeInvoice.balanceDue.toFixed(2)})`}
+                        </button>
+                      </>
+                    )}
+
+                    {activeInvoice && (
+                      <Link href="/sales/invoices" className="underline text-muted-foreground">
+                        View Invoices
+                      </Link>
+                    )}
+                  </div>
+                </div>
+                {!canHandover && (
+                  <div className="text-[11px] text-amber-700">
+                    Issue the invoice and record payment above before Counter Handover (or enable Allow Unpaid Handover in Laundry Settings).
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-2 border-t pt-3">
                 <div className="text-xs font-semibold uppercase text-muted-foreground">Packages</div>
                 {detail.packages.map((p: any) => (
@@ -200,7 +359,9 @@ export default function LaundryPackingPage() {
                           e.stopPropagation();
                           handoverMutation.mutate([p._id]);
                         }}
-                        className="inline-flex items-center gap-1 rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
+                        disabled={!canHandover || handoverMutation.isPending}
+                        title={!canHandover ? "Issue and pay invoice before handover" : undefined}
+                        className="inline-flex items-center gap-1 rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
                       >
                         <HandHeart className="h-3.5 w-3.5" /> Counter Handover
                       </button>
