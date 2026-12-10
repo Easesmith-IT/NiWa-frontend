@@ -422,9 +422,9 @@ export function CreateLaundryOrderModal({
   const isWalkIn = arrivalMethod === "COUNTER_DROP_OFF" && returnMethod === "COUNTER_COLLECTION";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
-      <div className="w-full max-w-xl rounded-2xl bg-card border p-6 space-y-5 my-8 shadow-xl">
-        <div className="flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6">
+      <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-card border shadow-xl overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b shrink-0">
           <div>
             <h2 className="text-xl font-bold tracking-tight">New Laundry Order</h2>
             <p className="text-xs text-muted-foreground mt-0.5">Tap each step below, then tap Save Order.</p>
@@ -439,13 +439,15 @@ export function CreateLaundryOrderModal({
           </button>
         </div>
 
-        {formError && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm font-medium text-rose-700">
-            {formError}
-          </div>
-        )}
+        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {formError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm font-medium text-rose-700">
+              {formError}
+            </div>
+          )}
 
-        <div className="space-y-6 text-sm">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-sm items-start">
+            <div className="lg:col-span-5 space-y-5">
           {/* STEP 1: Customer */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -867,7 +869,9 @@ export function CreateLaundryOrderModal({
           </div>
 
           {/* STEP 3: What Clothes? */}
-          <div className="space-y-3 border-t pt-5">
+            </div>
+            <div className="lg:col-span-7 space-y-5">
+          <div className="space-y-3 border-t pt-5 lg:border-t-0 lg:pt-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-foreground">
                 3. What Clothes?
@@ -1316,9 +1320,11 @@ export function CreateLaundryOrderModal({
               </div>
             </div>
           )}
+          </div>
+        </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-t bg-card shrink-0">
           <div className="text-xs font-medium text-muted-foreground">
             {missingRequirements.length > 0 ? `👆 ${missingRequirements[0]}` : "✅ Ready to save"}
           </div>

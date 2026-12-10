@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Package, ScanLine, CheckCircle2, HandHeart, Receipt, CreditCard, Printer, Banknote, Smartphone, Landmark } from "lucide-react";
+import { Package, ScanLine, CheckCircle2, HandHeart, Receipt, CreditCard, Printer, Banknote, Smartphone, Landmark, Calendar, Phone } from "lucide-react";
 import {
   useLaundryOrders,
   useLaundryOrder,
@@ -18,7 +17,7 @@ import {
   confirmLaundryPrice,
 } from "../../../../features/laundry/laundry-api";
 import { LaundryStageNav } from "../../../../features/laundry/LaundryStageNav";
-import { LIFECYCLE_UI } from "../../../../features/laundry/laundry-labels";
+import { getLocalDayRange, LIFECYCLE_UI } from "../../../../features/laundry/laundry-labels";
 import {
   getInvoices,
   getInvoiceSettings,
@@ -32,12 +31,33 @@ import { InvoicePrintPreviewModal } from "../../../../components/sales/InvoicePr
 import { mapInvoiceSettingsToDocumentProps } from "../../../../lib/utils/invoice-settings-mapper";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 
+function toSimpleErrorMessage(err: any, fallback: string): string {
+  const raw = String(err?.response?.data?.message || err?.message || fallback);
+  const lower = raw.toLowerCase();
+  if (lower.includes("cost layer") || lower.includes("insufficient inventory")) {
+    return "Not enough stock added for this item. Please add stock first or ask the shop owner.";
+  }
+  if (lower.includes("revision") || lower.includes("conflict")) {
+    return "This order was just updated. Please tap it again.";
+  }
+  return raw.replace(/\s+at location\s+[a-f0-9]{24}/gi, "");
+}
+
+function todayYmd(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export default function LaundryPackingPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   const searchParams = useSearchParams();
   const qc = useQueryClient();
 
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [dateFilter, setDateFilter] = useState<"TODAY" | "YESTERDAY" | "CUSTOM" | "ALL">("TODAY");
+  const [customDate, setCustomDate] = useState<string>(() => todayYmd());
+  const [statusTab, setStatusTab] = useState<"ACTIVE" | "DONE">("ACTIVE");
   const [scanToken, setScanToken] = useState("");
   const [useScanner, setUseScanner] = useState(false);
   const [activePackageId, setActivePackageId] = useState<string | null>(null);
@@ -50,18 +70,54 @@ export default function LaundryPackingPage() {
     if (orderId) setSelectedOrderId(orderId);
   }, [searchParams]);
 
-  const { data: ordersData } = useLaundryOrders({ limit: 50 });
+  const { data: ordersData } = useLaundryOrders({ limit: 100 });
   const { data: detail } = useLaundryOrder(selectedOrderId);
   const { data: settings } = useLaundrySettings();
 
   const orders = ordersData?.items || [];
 
+  const dateRange = useMemo(() => {
+    if (dateFilter === "TODAY") return getLocalDayRange(0);
+    if (dateFilter === "YESTERDAY") return getLocalDayRange(-1);
+    if (dateFilter === "CUSTOM" && customDate) return getLocalDayRange(customDate);
+    return null;
+  }, [dateFilter, customDate]);
+
+  const { activeOrders, doneOrders } = useMemo(() => {
+    const inRange = (iso?: string | null) => {
+      if (!dateRange) return true;
+      if (!iso) return false;
+      const t = new Date(iso).getTime();
+      return t >= new Date(dateRange.from).getTime() && t <= new Date(dateRange.to).getTime();
+    };
+
+    const active = orders.filter((o) => {
+      if (["COMPLETED", "CANCELLED"].includes(o.lifecycle)) return false;
+      if (!dateRange) return true;
+      // Always keep Ready / Partly Given orders visible on Today so nothing is missed
+      if (dateFilter === "TODAY" && ["READY", "PARTIALLY_HANDED_OVER"].includes(o.lifecycle)) {
+        return true;
+      }
+      return inRange(o.createdAt) || inRange(o.promisedReturnAt);
+    });
+
+    const done = orders.filter((o) => {
+      if (o.lifecycle !== "COMPLETED") return false;
+      if (!dateRange) return true;
+      return inRange(o.updatedAt || o.createdAt);
+    });
+
+    return { activeOrders: active, doneOrders: done };
+  }, [orders, dateRange, dateFilter]);
+
+  const visibleOrders = statusTab === "ACTIVE" ? activeOrders : doneOrders;
+
   useEffect(() => {
-    if (!selectedOrderId && orders.length > 0) {
-      const next = orders.find((o) => ["PROCESSING", "READY", "PARTIALLY_HANDED_OVER"].includes(o.lifecycle));
-      setSelectedOrderId((next || orders[0])._id);
+    if (!selectedOrderId && visibleOrders.length > 0) {
+      const next = visibleOrders.find((o) => ["READY", "PARTIALLY_HANDED_OVER", "PROCESSING"].includes(o.lifecycle));
+      setSelectedOrderId((next || visibleOrders[0])._id);
     }
-  }, [orders, selectedOrderId]);
+  }, [visibleOrders, selectedOrderId]);
 
   const salesOrderId = detail?.order?.salesOrderId || null;
   const { data: orderInvoicesData } = useQuery({
@@ -98,7 +154,7 @@ export default function LaundryPackingPage() {
       invalidate();
     },
     onError: (err: any) =>
-      setFeedback({ text: err?.response?.data?.message || err?.message || "Failed to pack clothes", isError: true }),
+      setFeedback({ text: toSimpleErrorMessage(err, "Could not pack clothes. Please try again."), isError: true }),
   });
 
   const scanMutation = useMutation({
@@ -117,7 +173,7 @@ export default function LaundryPackingPage() {
       invalidate();
     },
     onError: (err: any) =>
-      setFeedback({ text: err?.response?.data?.message || err?.message || "Scan failed", isError: true }),
+      setFeedback({ text: toSimpleErrorMessage(err, "Scan failed. Please try again."), isError: true }),
   });
 
   const readyMutation = useMutation({
@@ -128,7 +184,7 @@ export default function LaundryPackingPage() {
       invalidate();
     },
     onError: (err: any) =>
-      setFeedback({ text: err?.response?.data?.message || err?.message || "Could not mark ready", isError: true }),
+      setFeedback({ text: toSimpleErrorMessage(err, "Could not mark ready. Please try again."), isError: true }),
   });
 
   const handoverMutation = useMutation({
@@ -143,7 +199,7 @@ export default function LaundryPackingPage() {
       invalidate();
     },
     onError: (err: any) =>
-      setFeedback({ text: err?.response?.data?.message || err?.message || "Handover failed", isError: true }),
+      setFeedback({ text: toSimpleErrorMessage(err, "Could not complete handover. Please try again."), isError: true }),
   });
 
   const generateAndIssueMutation = useMutation({
@@ -172,7 +228,7 @@ export default function LaundryPackingPage() {
       invalidate();
     },
     onError: (err: any) =>
-      setFeedback({ text: err?.response?.data?.message || err?.message || "Failed to create bill", isError: true }),
+      setFeedback({ text: toSimpleErrorMessage(err, "Could not create bill. Please try again."), isError: true }),
   });
 
   const payInvoiceMutation = useMutation({
@@ -190,7 +246,7 @@ export default function LaundryPackingPage() {
       invalidate();
     },
     onError: (err: any) =>
-      setFeedback({ text: err?.response?.data?.message || err?.message || "Failed to record payment", isError: true }),
+      setFeedback({ text: toSimpleErrorMessage(err, "Could not save payment. Please try again."), isError: true }),
   });
 
   const allowUnpaidHandover = Boolean(settings?.policies?.allowUnpaidHandover);
@@ -210,20 +266,23 @@ export default function LaundryPackingPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Packing, Billing &amp; Handover</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Ready &amp; Bill</h1>
           <p className="text-sm text-muted-foreground">
-            Pack washed clothes into bags, collect payment, and hand over to the customer.
+            Take payment and give clothes to the customer.
           </p>
         </div>
         {!isFinished && order && (
-          <label className="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs text-muted-foreground cursor-pointer hover:text-foreground">
-            <input
-              type="checkbox"
-              checked={useScanner}
-              onChange={(e) => setUseScanner(e.target.checked)}
-            />
-            <ScanLine className="h-3.5 w-3.5" /> I have a barcode scanner
-          </label>
+          <button
+            type="button"
+            onClick={() => setUseScanner((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
+              useScanner
+                ? "border-primary bg-primary/10 text-primary"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted"
+            }`}
+          >
+            <ScanLine className="h-4 w-4" /> {useScanner ? "Hide Scanner" : "Scan Bag"}
+          </button>
         )}
       </div>
 
@@ -243,34 +302,117 @@ export default function LaundryPackingPage() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-4 rounded-xl border bg-card p-3 space-y-2">
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground px-1">
-            Orders
-          </div>
-          {orders.map((o) => {
-            const ui = LIFECYCLE_UI[o.lifecycle];
-            return (
+        <div className="lg:col-span-4 rounded-2xl border bg-card p-3.5 space-y-3">
+          {/* Date Filter Chips */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { key: "TODAY", label: "Today" },
+                  { key: "YESTERDAY", label: "Yesterday" },
+                  { key: "ALL", label: "All" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setDateFilter(opt.key)}
+                  className={`rounded-xl border px-2 py-2 text-xs font-semibold transition-colors ${
+                    dateFilter === opt.key
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "bg-background hover:bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
               <button
-                key={o._id}
-                onClick={() => {
-                  setSelectedOrderId(o._id);
-                  setActivePackageId(null);
-                  setFeedback(null);
-                }}
-                className={`w-full text-left rounded-lg border p-3 text-sm transition-colors ${
-                  selectedOrderId === o._id ? "border-primary bg-muted/60" : "hover:bg-muted/30"
+                type="button"
+                onClick={() => setDateFilter("CUSTOM")}
+                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-semibold transition-colors ${
+                  dateFilter === "CUSTOM"
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "bg-background hover:bg-muted text-muted-foreground"
                 }`}
               >
-                <div className="flex justify-between items-center gap-2">
-                  <span className="font-semibold">{o.customer.displayName}</span>
-                  <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${ui.badgeClass}`}>
-                    {ui.label}
-                  </span>
-                </div>
-                <div className="text-xs text-muted-foreground mt-0.5">{o.orderNumber}</div>
+                <Calendar className="h-3.5 w-3.5" /> Date
               </button>
-            );
-          })}
+            </div>
+            {dateFilter === "CUSTOM" && (
+              <input
+                type="date"
+                value={customDate}
+                onChange={(e) => setCustomDate(e.target.value)}
+                className="w-full rounded-xl border px-3 py-2 text-xs bg-background font-medium"
+              />
+            )}
+          </div>
+
+          {/* Active vs Completed Tabs */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted/50 p-1">
+            <button
+              type="button"
+              onClick={() => setStatusTab("ACTIVE")}
+              className={`rounded-lg py-2 text-xs font-bold transition-colors ${
+                statusTab === "ACTIVE"
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Active ({activeOrders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusTab("DONE")}
+              className={`rounded-lg py-2 text-xs font-bold transition-colors ${
+                statusTab === "DONE"
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Completed ({doneOrders.length})
+            </button>
+          </div>
+
+          {visibleOrders.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground">
+              {statusTab === "ACTIVE"
+                ? "No active orders for this date."
+                : "No completed orders for this date."}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {visibleOrders.map((o) => {
+                const ui = LIFECYCLE_UI[o.lifecycle];
+                return (
+                  <button
+                    key={o._id}
+                    onClick={() => {
+                      setSelectedOrderId(o._id);
+                      setActivePackageId(null);
+                      setFeedback(null);
+                    }}
+                    className={`w-full text-left rounded-xl border p-3.5 text-sm transition-colors ${
+                      selectedOrderId === o._id
+                        ? "border-primary bg-primary/5 ring-1 ring-primary"
+                        : "hover:bg-muted/40"
+                    }`}
+                  >
+                    <div className="flex justify-between items-start gap-2">
+                      <span className="font-bold text-foreground">{o.customer.displayName}</span>
+                      <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${ui.badgeClass}`}>
+                        {ui.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground mt-1">
+                      <span>{o.customer.phone ? `📞 ${o.customer.phone}` : o.orderNumber}</span>
+                      <span className="text-[11px]">{o.orderNumber}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-8 rounded-xl border bg-card p-5 space-y-5">
@@ -282,19 +424,25 @@ export default function LaundryPackingPage() {
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-semibold">{order.customer.displayName}</h2>
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-xl font-bold">{order.customer.displayName}</h2>
                     <span
-                      className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
                         LIFECYCLE_UI[order.lifecycle].badgeClass
                       }`}
                     >
                       {LIFECYCLE_UI[order.lifecycle].label}
                     </span>
                   </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {order.orderNumber} · {detail.garments.length} clothes · {detail.packages.length} bag(s)
-                  </p>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground mt-1">
+                    {order.customer.phone && (
+                      <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                        <Phone className="h-3.5 w-3.5 text-primary" /> {order.customer.phone}
+                      </span>
+                    )}
+                    <span>{order.orderNumber}</span>
+                    <span>{detail.garments.length} clothes · {detail.packages.length} bag(s)</span>
+                  </div>
                 </div>
 
                 {/* Only show Pack / Mark Ready when the order is NOT already finished or ready */}
@@ -433,25 +581,20 @@ export default function LaundryPackingPage() {
                     )}
 
                     {activeInvoice && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setPreviewInvoice(activeInvoice)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-muted"
-                        >
-                          <Printer className="h-3.5 w-3.5" />
-                          View &amp; Print Invoice
-                        </button>
-                        <Link href="/sales/invoices" className="underline text-muted-foreground hover:text-foreground">
-                          All Invoices
-                        </Link>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewInvoice(activeInvoice)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold hover:bg-muted"
+                      >
+                        <Printer className="h-4 w-4" />
+                        Print Bill
+                      </button>
                     )}
                   </div>
                 </div>
                 {!canHandover && !isFinished && (
-                  <div className="text-[11px] text-amber-700">
-                    Collect payment above before handing over the clothes to the customer.
+                  <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800">
+                    👆 First collect payment above before giving clothes to the customer.
                   </div>
                 )}
               </div>
@@ -495,9 +638,13 @@ export default function LaundryPackingPage() {
                           }}
                           disabled={!canHandover || handoverMutation.isPending}
                           title={!canHandover ? "Collect payment first" : undefined}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors disabled:opacity-45 ${
+                            canHandover
+                              ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                              : "bg-primary text-primary-foreground"
+                          }`}
                         >
-                          <HandHeart className="h-3.5 w-3.5" /> Give to Customer
+                          <HandHeart className="h-4 w-4" /> Give to Customer
                         </button>
                       )}
                     </div>
