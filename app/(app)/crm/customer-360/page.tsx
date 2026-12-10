@@ -885,6 +885,7 @@ function Customer360Content() {
       {editingPerson && (
         <EditCustomerModal
           person={editingPerson}
+          fallbackLastConnectedAt={communication?.lastContactedAt}
           onClose={() => setEditingPerson(null)}
           onUpdated={() => {
             queryClient.invalidateQueries({ queryKey: ["customer-360", "Person", recordIdParam] });
@@ -1070,22 +1071,31 @@ function AddCustomerModal({
 
 function EditCustomerModal({
   person,
+  fallbackLastConnectedAt,
   onClose,
   onUpdated,
   onArchived,
 }: {
   person: any;
+  fallbackLastConnectedAt?: string | null;
   onClose: () => void;
   onUpdated: () => void;
   onArchived?: () => void;
 }) {
-  const [firstName, setFirstName] = useState(person.firstName || "");
-  const [lastName, setLastName] = useState(person.lastName || "");
+  const nameParts = (person.displayName || "").trim().split(/\s+/).filter(Boolean);
+  const initialFirst = person.firstName?.trim() || nameParts[0] || "";
+  const initialLast = person.lastName?.trim() || (nameParts.length > 1 ? nameParts.slice(1).join(" ") : "");
+  const initialSource = person.source === "contact_conversion" ? "WhatsApp" : person.source || "";
+
+  const [firstName, setFirstName] = useState(initialFirst);
+  const [lastName, setLastName] = useState(initialLast);
   const [phone, setPhone] = useState(person.phones?.[0]?.phone || "");
   const [email, setEmail] = useState(person.emails?.[0]?.email || "");
-  const [source, setSource] = useState(person.source || "");
+  const [source, setSource] = useState(initialSource);
   const [lastVisitAt, setLastVisitAt] = useState(toDateInput(person.lastVisitAt));
-  const [lastConnectedAt, setLastConnectedAt] = useState(toDateInput(person.lastConnectedAt));
+  const [lastConnectedAt, setLastConnectedAt] = useState(
+    toDateInput(person.lastConnectedAt || fallbackLastConnectedAt),
+  );
   const [notes, setNotes] = useState(person.notes || "");
   const [error, setError] = useState("");
 
@@ -1148,67 +1158,74 @@ function EditCustomerModal({
               {error}
             </div>
           )}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">First Name</label>
-              <Input value={firstName} onChange={(e) => setFirstName(e.target.value)} className="h-9 text-xs" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">Last Name</label>
-              <Input value={lastName} onChange={(e) => setLastName(e.target.value)} className="h-9 text-xs" />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">Phone / WhatsApp</label>
-              <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" className="h-9 text-xs" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">Email</label>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className="h-9 text-xs" />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-foreground">How did they reach us? (Source)</label>
-            <select
-              value={sourceSelectVal}
-              onChange={(e) => {
-                const next = e.target.value;
-                setSource(next === "Other" ? (isPresetSource ? "" : source) : next);
-              }}
-              className="h-9 w-full rounded-md border border-[#E4E4E7] bg-white px-2.5 text-xs text-foreground dark:border-[#303438] dark:bg-[#121416]"
-            >
-              <option value="">Select source...</option>
-              {CUSTOMER_SOURCES.map((opt) => (
-                <option key={opt} value={opt}>{opt}</option>
-              ))}
-            </select>
-            {(sourceSelectVal === "Other" || (source && !isPresetSource)) && (
-              <Input value={source} onChange={(e) => setSource(e.target.value)} placeholder="Type custom source..." className="h-9 text-xs" />
-            )}
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-medium text-foreground">Last Visit</label>
-                <div className="flex items-center gap-1.5 text-[10px]">
-                  <button type="button" onClick={() => setLastVisitAt(todayStr())} className="rounded bg-[#EDF8F3] px-1.5 py-0.5 font-semibold text-[#176B4D]">Today</button>
-                  <button type="button" onClick={() => setLastVisitAt(yesterdayStr())} className="rounded bg-[#F4F4F5] px-1.5 py-0.5 font-medium text-muted-foreground">Yesterday</button>
-                  {lastVisitAt && <button type="button" onClick={() => setLastVisitAt("")} className="text-muted-foreground hover:text-foreground">Clear</button>}
-                </div>
+          <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] p-3.5 space-y-3 dark:border-[#282B2E] dark:bg-[#121416]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">1. Basic Details</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-foreground">First Name</label>
+                <Input value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="e.g. Kunal" className="h-9 bg-white text-xs dark:bg-[#17191B]" />
               </div>
-              <Input type="date" value={lastVisitAt} onChange={(e) => setLastVisitAt(e.target.value)} className="h-9 text-xs" />
-            </div>
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-medium text-foreground">Last Message / Call</label>
-                <div className="flex items-center gap-1.5 text-[10px]">
-                  <button type="button" onClick={() => setLastConnectedAt(todayStr())} className="rounded bg-[#EDF8F3] px-1.5 py-0.5 font-semibold text-[#176B4D]">Today</button>
-                  <button type="button" onClick={() => setLastConnectedAt(yesterdayStr())} className="rounded bg-[#F4F4F5] px-1.5 py-0.5 font-medium text-muted-foreground">Yesterday</button>
-                  {lastConnectedAt && <button type="button" onClick={() => setLastConnectedAt("")} className="text-muted-foreground hover:text-foreground">Clear</button>}
-                </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-foreground">Last Name</label>
+                <Input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="e.g. Singh" className="h-9 bg-white text-xs dark:bg-[#17191B]" />
               </div>
-              <Input type="date" value={lastConnectedAt} onChange={(e) => setLastConnectedAt(e.target.value)} className="h-9 text-xs" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-foreground">Phone / WhatsApp</label>
+                <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" className="h-9 bg-white text-xs dark:bg-[#17191B]" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-foreground">Email</label>
+                <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className="h-9 bg-white text-xs dark:bg-[#17191B]" />
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] p-3.5 space-y-3 dark:border-[#282B2E] dark:bg-[#121416]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">2. Source &amp; Recent Activity</p>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-foreground">How did they reach us?</label>
+              <select
+                value={sourceSelectVal}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setSource(next === "Other" ? (isPresetSource ? "" : source) : next);
+                }}
+                className="h-9 w-full rounded-md border border-[#E4E4E7] bg-white px-2.5 text-xs text-foreground dark:border-[#303438] dark:bg-[#17191B]"
+              >
+                <option value="">Select source...</option>
+                {CUSTOMER_SOURCES.map((opt) => (
+                  <option key={opt} value={opt}>{opt}</option>
+                ))}
+              </select>
+              {(sourceSelectVal === "Other" || (source && !isPresetSource)) && (
+                <Input value={source} onChange={(e) => setSource(e.target.value)} placeholder="Type custom source..." className="h-9 bg-white text-xs dark:bg-[#17191B]" />
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs font-medium text-foreground">Last Visit</label>
+                  <div className="flex items-center gap-1.5 text-[10px]">
+                    <button type="button" onClick={() => setLastVisitAt(todayStr())} className="rounded bg-[#EDF8F3] px-1.5 py-0.5 font-semibold text-[#176B4D]">Today</button>
+                    <button type="button" onClick={() => setLastVisitAt(yesterdayStr())} className="rounded bg-white px-1.5 py-0.5 font-medium text-muted-foreground border border-[#E4E4E7] dark:bg-[#17191B] dark:border-[#303438]">Yesterday</button>
+                    {lastVisitAt && <button type="button" onClick={() => setLastVisitAt("")} className="text-muted-foreground hover:text-foreground">Clear</button>}
+                  </div>
+                </div>
+                <Input type="date" value={lastVisitAt} onChange={(e) => setLastVisitAt(e.target.value)} className="h-9 bg-white text-xs dark:bg-[#17191B]" />
+              </div>
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs font-medium text-foreground">Last Message / Call</label>
+                  <div className="flex items-center gap-1.5 text-[10px]">
+                    <button type="button" onClick={() => setLastConnectedAt(todayStr())} className="rounded bg-[#EDF8F3] px-1.5 py-0.5 font-semibold text-[#176B4D]">Today</button>
+                    <button type="button" onClick={() => setLastConnectedAt(yesterdayStr())} className="rounded bg-white px-1.5 py-0.5 font-medium text-muted-foreground border border-[#E4E4E7] dark:bg-[#17191B] dark:border-[#303438]">Yesterday</button>
+                    {lastConnectedAt && <button type="button" onClick={() => setLastConnectedAt("")} className="text-muted-foreground hover:text-foreground">Clear</button>}
+                  </div>
+                </div>
+                <Input type="date" value={lastConnectedAt} onChange={(e) => setLastConnectedAt(e.target.value)} className="h-9 bg-white text-xs dark:bg-[#17191B]" />
+              </div>
             </div>
           </div>
           <div>
