@@ -70,12 +70,46 @@ export interface CrmPhone {
   primary?: boolean;
 }
 
+export interface CrmAddressLocation {
+  latitude?: number | null;
+  longitude?: number | null;
+  placeName?: string | null;
+}
+
+export interface CrmAddress {
+  _id?: string;
+  label?: string;
+  line1?: string;
+  line2?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+  formattedAddress?: string;
+  location?: CrmAddressLocation | null;
+  isDefault?: boolean;
+}
+
+export interface CrmAddressInput {
+  label?: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  city?: string | null;
+  state?: string | null;
+  postalCode?: string | null;
+  country?: string | null;
+  formattedAddress?: string | null;
+  location?: CrmAddressLocation | null;
+  isDefault?: boolean;
+}
+
 export interface CrmPerson extends RecordBase {
   firstName?: string;
   lastName?: string;
   displayName: string;
   emails?: CrmEmail[];
   phones?: CrmPhone[];
+  addresses?: CrmAddress[];
   companyIds?: Array<string | CrmCompany>;
   companies?: CrmCompany[];
   contacts?: ContactRecord[];
@@ -86,6 +120,9 @@ export interface CrmPerson extends RecordBase {
   tags?: string[];
   status?: "ACTIVE" | "INACTIVE" | "LEAD";
   source?: string;
+  lastVisitAt?: string | null;
+  lastConnectedAt?: string | null;
+  lastOrderAt?: string | null;
   isArchived?: boolean;
 }
 

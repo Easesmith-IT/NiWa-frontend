@@ -43,7 +43,7 @@ import { productsApi, ProductItem } from "lib/api/products-api";
 import { apiClient } from "lib/api/api-client";
 import { queryKeys } from "lib/api/query-keys";
 import { InvoicePrintPreviewModal } from "components/sales/InvoicePrintPreviewModal";
-import { BusinessInfo, PaymentInstructions } from "components/sales/InvoiceDocumentView";
+import { mapInvoiceSettingsToDocumentProps } from "lib/utils/invoice-settings-mapper";
 import { getDueDateStatus } from "features/sales/utils/due-date-helper";
 import { formatCurrency, getCurrencySymbol, COMMON_CURRENCIES } from "features/sales/utils/currency-formatter";
 
@@ -197,24 +197,7 @@ export default function InvoicesPage() {
     queryFn: getCurrencies,
   });
 
-  const businessInfo: BusinessInfo | undefined = invoiceSettings ? {
-    name: invoiceSettings.businessName ?? undefined,
-    address: invoiceSettings.address ?? undefined,
-    email: invoiceSettings.email ?? undefined,
-    phone: invoiceSettings.phone ?? undefined,
-    taxId: invoiceSettings.taxId ?? undefined,
-    website: invoiceSettings.website ?? undefined,
-  } : undefined;
-
-  const paymentInstructions: PaymentInstructions | undefined = invoiceSettings ? {
-    bankName: invoiceSettings.bankName ?? undefined,
-    accountHolder: invoiceSettings.accountHolderName ?? undefined,
-    accountNumber: invoiceSettings.accountNumber ?? undefined,
-    routingOrIfsc: invoiceSettings.ifscOrRoutingCode ?? undefined,
-    swiftBic: invoiceSettings.swiftCode ?? undefined,
-    upiId: invoiceSettings.upiId ?? undefined,
-    notes: invoiceSettings.paymentNotes ?? invoiceSettings.paymentTerms ?? undefined,
-  } : undefined;
+  const { businessInfo, paymentInstructions, design } = mapInvoiceSettingsToDocumentProps(invoiceSettings);
 
   // Mutations
   const createInvoiceMutation = useMutation({
@@ -1463,6 +1446,7 @@ export default function InvoicesPage() {
                   <option value="CASH">Cash</option>
                   <option value="BANK_TRANSFER">Bank Transfer</option>
                   <option value="CREDIT_CARD">Credit Card</option>
+                  <option value="DEBIT_CARD">Debit Card</option>
                   <option value="UPI">UPI / Instant</option>
                   <option value="OTHER">Other</option>
                 </select>
@@ -1547,6 +1531,7 @@ export default function InvoicesPage() {
         onClose={() => setPreviewInvoice(null)}
         businessInfo={businessInfo}
         paymentInstructions={paymentInstructions}
+        design={design}
         onIssueInvoice={
           previewInvoice?.status === "DRAFT"
             ? (id) => {

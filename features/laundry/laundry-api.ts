@@ -93,6 +93,7 @@ export interface LaundryOrder {
     dcItems: Array<{ productVariantId: string; label: string; pieces: number; agreedRate?: number | null }>;
   }>;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface LaundryGarment {
@@ -120,7 +121,14 @@ export interface PickupDeliveryVisit {
   visitNumber: string;
   type: "PICKUP" | "DELIVERY";
   subjectType: "LAUNDRY_ORDER";
-  subjectId: string;
+  subjectId?: string | null;
+  customer?: {
+    customerType: "PERSON" | "COMPANY";
+    customerId: string;
+    displayName: string;
+    phone?: string | null;
+  } | null;
+  notes?: string | null;
   assignedUserId?: string | null;
   scheduledStart?: string | null;
   addressSnapshot: string;
@@ -303,4 +311,9 @@ export async function recordVisitAttempt(visitId: string, payload: Record<string
 export async function reschedulePickupDeliveryVisit(visitId: string, payload: Record<string, unknown>) {
   const res = await apiClient.post(`/pickup-delivery/visits/${visitId}/reschedule`, payload);
   return res.data.data;
+}
+
+export async function collectVisitAndCreateOrder(visitId: string, payload: Record<string, unknown>) {
+  const res = await apiClient.post(`/pickup-delivery/visits/${visitId}/collect-and-create-order`, payload);
+  return res.data.data as { visit: PickupDeliveryVisit; order: LaundryOrder };
 }

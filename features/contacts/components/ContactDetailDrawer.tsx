@@ -13,12 +13,17 @@ import {
 } from "../contact.queries";
 import type { ContactRecord } from "../contact.types";
 import {
-  linkContactPerson,
-  unlinkContactPerson,
-  linkContactCompany,
-  unlinkContactCompany,
+  addContactAddress,
   createPersonFromContact,
+  deleteContactAddress,
+  linkContactCompany,
+  linkContactPerson,
+  setDefaultContactAddress,
+  unlinkContactCompany,
+  unlinkContactPerson,
+  updateContactAddress,
 } from "../contact.api";
+import { CustomerAddressesSection } from "../../../components/crm/CustomerAddressesSection";
 import { listPeople } from "../../people/people.api";
 import { listCompanies } from "../../companies/company.api";
 import type { CrmPerson, CrmCompany } from "../../../lib/api/api-types";
@@ -585,6 +590,19 @@ export function ContactDetailDrawer({
               )
             )}
           </div>
+
+          <CustomerAddressesSection
+            addresses={
+              typeof contact.personId === "object" && contact.personId !== null
+                ? contact.personId.addresses ?? []
+                : []
+            }
+            onAdd={(payload) => addContactAddress(contact._id, payload)}
+            onUpdate={(addressId, payload) => updateContactAddress(contact._id, addressId, payload)}
+            onSetDefault={(addressId) => setDefaultContactAddress(contact._id, addressId)}
+            onDelete={(addressId) => deleteContactAddress(contact._id, addressId)}
+            invalidateKeys={[["contacts"], ["crm-people"]]}
+          />
         </div>
 
         {/* Labels Section */}

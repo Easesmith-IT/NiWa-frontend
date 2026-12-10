@@ -1,4 +1,4 @@
-import type { ListResponse } from "../../lib/api/api-types";
+import type { CrmAddressInput, ListResponse } from "../../lib/api/api-types";
 import { apiClient } from "../../lib/api/api-client";
 import type { ContactRecord, ContactImportRecord } from "./contact.types";
 
@@ -171,4 +171,35 @@ export const getContactImport = async (importId: string) => {
 export const listContactImports = async () => {
   const response = await apiClient.get<{ data: ContactImportRecord[] }>("/contact-imports");
   return response.data;
+};
+
+export const addContactAddress = async (contactId: string, payload: CrmAddressInput) => {
+  const response = await apiClient.post<{ data: ContactRecord }>(`/contacts/${contactId}/addresses`, payload);
+  return response.data.data;
+};
+
+export const updateContactAddress = async (
+  contactId: string,
+  addressId: string,
+  payload: Partial<CrmAddressInput>,
+) => {
+  const response = await apiClient.patch<{ data: ContactRecord }>(
+    `/contacts/${contactId}/addresses/${addressId}`,
+    payload,
+  );
+  return response.data.data;
+};
+
+export const setDefaultContactAddress = async (contactId: string, addressId: string) => {
+  const response = await apiClient.patch<{ data: ContactRecord }>(
+    `/contacts/${contactId}/addresses/${addressId}/default`,
+  );
+  return response.data.data;
+};
+
+export const deleteContactAddress = async (contactId: string, addressId: string) => {
+  const response = await apiClient.delete<{ data: ContactRecord }>(
+    `/contacts/${contactId}/addresses/${addressId}`,
+  );
+  return response.data.data;
 };

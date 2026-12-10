@@ -1,5 +1,8 @@
-import { Check, CheckCheck, Clock3, X } from "lucide-react";
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { BookmarkPlus, Check, CheckCheck, Clock3, MapPin, X } from "lucide-react";
 import { cn } from "../../../lib/utils";
+import { addContactAddress } from "../../contacts/contact.api";
 import type { MessageRecord } from "../inbox.types";
 import { formatConversationTime, formatDateTime } from "../utils/formatters";
 import { MessageMedia } from "./MessageMedia";
@@ -66,11 +69,37 @@ const buildMessageStatusDetails = (message: MessageRecord) => {
 };
 
 export interface ChatMessageItemProps {
+  contactId?: string;
   message: MessageRecord;
   onImageClick: (messageId: string) => void;
 }
 
-export function ChatMessageItem({ message, onImageClick }: ChatMessageItemProps) {
+export function ChatMessageItem({ contactId, message, onImageClick }: ChatMessageItemProps) {
+  const queryClient = useQueryClient();
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveLabel, setSaveLabel] = useState("Home");
+  const [savedOk, setSavedOk] = useState(false);
+
+  const saveLocationMutation = useMutation({
+    mutationFn: () => {
+      if (!contactId) throw new Error("Contact not found");
+      return addContactAddress(contactId, {
+        label: saveLabel.trim() || "Location",
+        formattedAddress: locationData.address || locationData.name || "",
+        location: {
+          latitude: locationData.latitude!,
+          longitude: locationData.longitude!,
+          placeName: locationData.name || null,
+        },
+      });
+    },
+    onSuccess: () => {
+      setSavedOk(true);
+      setSaveOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["contacts"] });
+      queryClient.invalidateQueries({ queryKey: ["crm-people"] });
+    },
+  });
   const outgoing = message.direction === "outgoing";
   const mediaMimeType = message.media?.mimeType ?? null;
   const messageTime = message.metaTimestamp || message.createdAt || "";
@@ -131,14 +160,64 @@ export function ChatMessageItem({ message, onImageClick }: ChatMessageItemProps)
           </p>
         ) : null}
         {hasLocation ? (
-          <a
-            className="mt-1.5 block rounded-md bg-black/5 px-2.5 py-1.5 text-xs underline-offset-2 hover:underline"
-            href={`https://maps.google.com/?q=${locationData.latitude},${locationData.longitude}`}
-            rel="noreferrer"
-            target="_blank"
-          >
-            {locationData.name || locationData.address || "Open location"}
-          </a>
+          <div className="mt-1.5 space-y-1.5 rounded-md bg-black/5 px-2.5 py-1.5 text-xs">
+            <a
+              className="flex items-center gap-1.5 underline-offset-2 hover:underline font-medium"
+              href={`https://maps.google.com/?q=${locationData.latitude},${locationData.longitude}`}
+              rel="noreferrer"
+              target="_blank"
+            >
+              <MapPin className="h-3.5 w-3.5 shrink-0" />
+              <span>{locationData.name || locationData.address || "Open location"}</span>
+            </a>
+            {contactId && !outgoing ? (
+              <div className="flex items-center gap-1.5">
+                {savedOk ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                    <Check className="h-3 w-3" />
+                    Saved to customer
+                  </span>
+                ) : saveOpen ? (
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <select
+                      value={saveLabel}
+                      onChange={(e) => setSaveLabel(e.target.value)}
+                      className="h-6 rounded border border-border bg-background px-1.5 text-[11px]"
+                    >
+                      <option value="Home">Home</option>
+                      <option value="Office">Office</option>
+                      <option value="Warehouse">Warehouse</option>
+                      <option value="Other">Other</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => saveLocationMutation.mutate()}
+                      disabled={saveLocationMutation.isPending}
+                      className="rounded bg-primary px-2 py-0.5 text-[11px] text-primary-foreground hover:opacity-90"
+                    >
+                      {saveLocationMutation.isPending ? "Saving..." : "Save"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSaveOpen(false)}
+                      className="text-[11px] text-muted-foreground hover:text-foreground px-1"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSaveOpen(true)}
+                    className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
+                  >
+                    <BookmarkPlus className="h-3 w-3" />
+                    Save to Customer
+                  </button>
+                )}
+              </div>
+            ) : null}
+          </div>
         ) : null}
         <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-muted-foreground opacity-80">
           {message.generatedByAI || message.source === "ai" ? (

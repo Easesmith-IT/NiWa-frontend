@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Plus, LayoutGrid, List, Search, Briefcase } from "lucide-react";
+import Link from "next/link";
+import { Plus, LayoutGrid, List, Search, Briefcase, Settings } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { usePipelinesQuery, useStagesQuery } from "../../pipelines/pipeline.queries";
@@ -140,9 +141,17 @@ export const DealsShell: React.FC<DealsShellProps> = ({ initialDealId }) => {
       description="Track sales opportunities across pipelines and progress stages toward Won/Lost."
       breadcrumb="CRM / Deals"
       primaryAction={
-        <Button onClick={handleOpenCreateDeal} className="flex items-center gap-1 text-xs">
-          <Plus className="h-4 w-4" /> Create Deal
-        </Button>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/pipelines"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            <Settings className="h-3.5 w-3.5" /> Edit Stages
+          </Link>
+          <Button onClick={handleOpenCreateDeal} className="flex items-center gap-1 text-xs">
+            <Plus className="h-4 w-4" /> Create Deal
+          </Button>
+        </div>
       }
       viewContext={
         <SavedViewsManager

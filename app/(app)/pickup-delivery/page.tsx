@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Truck, UserCheck, AlertTriangle, CheckCircle2, XCircle, Plus, CalendarClock } from "lucide-react";
+import { Truck, UserCheck, AlertTriangle, CheckCircle2, XCircle, Plus, CalendarClock, MapPin, Clock, Package } from "lucide-react";
 import {
   useLaundryOrders,
+  useLaundrySettings,
   usePickupDeliveryVisits,
 } from "../../../features/laundry/laundry.queries";
 import {
@@ -13,16 +14,88 @@ import {
   dispatchPickupDeliveryVisit,
   recordVisitAttempt,
   reschedulePickupDeliveryVisit,
+  collectVisitAndCreateOrder,
+  type LaundryServiceCode,
 } from "../../../features/laundry/laundry-api";
+import { listPeople } from "../../../features/people/people.api";
+import { formatCustomerAddress } from "../../../lib/utils/google-maps-link";
+import { LaundryStageNav } from "../../../features/laundry/LaundryStageNav";
+import { defaultReadyByInput, formatHumanDate, getServiceLabel } from "../../../features/laundry/laundry-labels";
 import { useWorkspace } from "../../../lib/workspace/workspace-context";
 import { apiClient } from "../../../lib/api/api-client";
+import { getInvoiceSettings } from "../../../lib/api/sales-api";
+import { queryKeys } from "../../../lib/api/query-keys";
+
+const VISIT_STATUS_LABELS: Record<string, string> = {
+  SCHEDULED: "Scheduled",
+  ASSIGNED: "Driver Assigned",
+  DISPATCHED: "On the Way",
+  ATTEMPTED: "Could Not Complete",
+  RESCHEDULED: "Rescheduled",
+  COMPLETED: "Completed",
+};
+
+function formatRupees(amount: number): string {
+  return Number.isInteger(amount) ? amount.toFixed(0) : amount.toFixed(2);
+}
+
+function computeOrderEstimate(
+  groups: Array<{
+    code: LaundryServiceCode;
+    collectedQuantity?: number | null;
+    receivedQuantity?: number | null;
+    billableQuantity?: number | null;
+    dcItems?: Array<{ productVariantId: string; pieces: number }>;
+  }>,
+  settings: any,
+  isUrgent: boolean,
+  taxRatePercent: number = 0,
+): { subtotal: number; urgentFee: number; taxAmount: number; total: number } {
+  if (!settings || !groups?.length) return { subtotal: 0, urgentFee: 0, taxAmount: 0, total: 0 };
+  let base = 0;
+  let units = 0;
+  for (const g of groups) {
+    if (g.code === "DC") {
+      for (const item of g.dcItems || []) {
+        const dcRate = settings.dcItemRates?.find(
+          (r: any) => r.productVariantId === item.productVariantId,
+        );
+        if (dcRate && item.pieces > 0) {
+          base += item.pieces * dcRate.ratePerPiece;
+          units += item.pieces;
+        }
+      }
+    } else {
+      const mapping = settings.serviceMappings?.find((m: any) => m.code === g.code);
+      const rawQty = g.billableQuantity ?? g.receivedQuantity ?? g.collectedQuantity ?? 0;
+      if (mapping?.ratePerUnit != null && rawQty > 0) {
+        const billable =
+          mapping.minimumBillingWeightKg && rawQty < mapping.minimumBillingWeightKg
+            ? mapping.minimumBillingWeightKg
+            : rawQty;
+        base += billable * mapping.ratePerUnit;
+        units += billable;
+      }
+    }
+  }
+  let urgentFee = 0;
+  const policy = settings.urgentFeePolicy;
+  if (isUrgent && base > 0 && policy && policy.value > 0) {
+    if (policy.mode === "FLAT") urgentFee = policy.value;
+    else if (policy.mode === "PERCENT") urgentFee = Number(((base * policy.value) / 100).toFixed(2));
+    else if (policy.mode === "PER_UNIT") urgentFee = Number((units * policy.value).toFixed(2));
+  }
+  const subtotal = Number((base + urgentFee).toFixed(2));
+  const taxAmount = taxRatePercent > 0 ? Number(((subtotal * taxRatePercent) / 100).toFixed(2)) : 0;
+  const total = Number((subtotal + taxAmount).toFixed(2));
+  return { subtotal, urgentFee, taxAmount, total };
+}
 
 export default function PickupDeliveryPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   const qc = useQueryClient();
 
   const [typeFilter, setTypeFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
   const [assigneeByVisit, setAssigneeByVisit] = useState<Record<string, string>>({});
   const [warnings, setWarnings] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -30,19 +103,50 @@ export default function PickupDeliveryPage() {
   // Create visit state
   const [showCreate, setShowCreate] = useState(false);
   const [visitType, setVisitType] = useState<"PICKUP" | "DELIVERY">("PICKUP");
+  const [requestMode, setRequestMode] = useState<"CUSTOMER" | "ORDER">("CUSTOMER");
+  const [customerId, setCustomerId] = useState("");
   const [subjectId, setSubjectId] = useState("");
   const [addressSnapshot, setAddressSnapshot] = useState("");
-  const [scheduledStart, setScheduledStart] = useState("");
+  const [scheduledStart, setScheduledStart] = useState(() => defaultReadyByInput(2));
 
-  // Failed / reschedule state
-  const [failReason, setFailReason] = useState("Customer unavailable");
+  // Doorstep Collect & Create Order state (for standalone PICKUP visits)
+  const [collectVisit, setCollectVisit] = useState<{ id: string; revision: number } | null>(null);
+  const [collectService, setCollectService] = useState<LaundryServiceCode>("WI");
+  const [collectWeight, setCollectWeight] = useState("");
+  const [collectClothes, setCollectClothes] = useState("");
+  const [collectDcVariantId, setCollectDcVariantId] = useState("");
+  const [collectDcPieces, setCollectDcPieces] = useState("1");
+  const [collectUrgent, setCollectUrgent] = useState(false);
+  const [collectReadyBy, setCollectReadyBy] = useState(() => defaultReadyByInput(24));
+
+  // Inline modal state for Failed or Reschedule (only shown when clicked!)
+  const [activeActionVisit, setActiveActionVisit] = useState<{
+    id: string;
+    revision: number;
+    mode: "FAIL" | "RESCHEDULE";
+  } | null>(null);
+  const [failReason, setFailReason] = useState("Customer not available");
   const [failCustody, setFailCustody] = useState<"WITH_DRIVER" | "RETURNED_TO_LAUNDRY">("WITH_DRIVER");
-  const [rescheduleDate, setRescheduleDate] = useState("");
+  const [rescheduleDate, setRescheduleDate] = useState(() => defaultReadyByInput(24));
 
+  const { data: settings } = useLaundrySettings();
+  const { data: invoiceSettings } = useQuery({
+    queryKey: queryKeys.invoiceSettings,
+    queryFn: getInvoiceSettings,
+    enabled: Boolean(workspaceId),
+  });
+  const taxRatePercent =
+    invoiceSettings?.defaultTax?.enabled && (invoiceSettings.defaultTax.ratePercent ?? 0) > 0
+      ? Number(invoiceSettings.defaultTax.ratePercent)
+      : 0;
+  const { data: peopleList = [] } = useQuery({
+    queryKey: ["crm-people"],
+    queryFn: () => listPeople(),
+    enabled: Boolean(workspaceId && showCreate),
+  });
   const { data: ordersData } = useLaundryOrders({ limit: 50 });
   const { data: visitsData, isLoading } = usePickupDeliveryVisits({
     type: typeFilter || undefined,
-    status: statusFilter || undefined,
   });
 
   const { data: membersData } = useQuery({
@@ -61,16 +165,60 @@ export default function PickupDeliveryPage() {
       createPickupDeliveryVisit({
         type: visitType,
         subjectType: "LAUNDRY_ORDER",
-        subjectId,
+        ...(requestMode === "ORDER" || visitType === "DELIVERY"
+          ? { subjectId }
+          : { customerType: "PERSON", customerId }),
         addressSnapshot: addressSnapshot || undefined,
         scheduledStart: scheduledStart ? new Date(scheduledStart).toISOString() : undefined,
       }),
     onSuccess: () => {
       setShowCreate(false);
+      setSubjectId("");
+      setCustomerId("");
+      setAddressSnapshot("");
       setErrorMsg(null);
       invalidate();
     },
-    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Create failed"),
+    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Could not create visit"),
+  });
+
+  const collectAndCreateMutation = useMutation({
+    mutationFn: () => {
+      if (!collectVisit) throw new Error("No visit selected");
+      const group: Record<string, unknown> =
+        collectService === "DC"
+          ? {
+              code: "DC",
+              dcItems: [
+                {
+                  productVariantId: collectDcVariantId || settings?.dcItemRates?.[0]?.productVariantId,
+                  pieces: Number(collectDcPieces || 1),
+                },
+              ],
+            }
+          : {
+              code: collectService,
+              collectedQuantity: Number(collectWeight || 0),
+              garmentCount: collectClothes ? Number(collectClothes) : undefined,
+            };
+      return collectVisitAndCreateOrder(collectVisit.id, {
+        commandId: crypto.randomUUID(),
+        expectedRevision: collectVisit.revision,
+        priority: collectUrgent ? "URGENT" : "NORMAL",
+        promisedReturnAt: collectReadyBy ? new Date(collectReadyBy).toISOString() : undefined,
+        serviceGroups: [group],
+      });
+    },
+    onSuccess: () => {
+      setCollectVisit(null);
+      setCollectWeight("");
+      setCollectClothes("");
+      setErrorMsg(null);
+      qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
+      invalidate();
+    },
+    onError: (err: any) =>
+      setErrorMsg(err?.response?.data?.message || err?.message || "Could not create order at pickup"),
   });
 
   const assignMutation = useMutation({
@@ -81,7 +229,7 @@ export default function PickupDeliveryPage() {
       setErrorMsg(null);
       invalidate();
     },
-    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Assignment failed"),
+    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Could not assign driver"),
   });
 
   const dispatchMutation = useMutation({
@@ -91,7 +239,7 @@ export default function PickupDeliveryPage() {
       setErrorMsg(null);
       invalidate();
     },
-    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Dispatch failed"),
+    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Could not start trip"),
   });
 
   const attemptMutation = useMutation({
@@ -111,6 +259,7 @@ export default function PickupDeliveryPage() {
         custodyResult: outcome === "FAILED" ? failCustody : undefined,
       }),
     onSuccess: () => {
+      setActiveActionVisit(null);
       setErrorMsg(null);
       invalidate();
     },
@@ -125,98 +274,235 @@ export default function PickupDeliveryPage() {
         reason: failReason || "Rescheduled by staff",
       }),
     onSuccess: () => {
-      setRescheduleDate("");
+      setActiveActionVisit(null);
       setErrorMsg(null);
       invalidate();
     },
     onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Reschedule failed"),
   });
 
+  const visits = visitsData?.items || [];
+  const ordersById = new Map((ordersData?.items || []).map((o) => [o._id, o]));
+
+  const hasVisitForOrder = (orderId: string, type: "PICKUP" | "DELIVERY") =>
+    visits.some((v) => v.subjectId === orderId && v.type === type);
+
+  const unscheduledItems = (ordersData?.items || []).flatMap((o) => {
+    const items: Array<{ order: typeof o; visitType: "PICKUP" | "DELIVERY"; address: string }> = [];
+    if (
+      o.arrivalMethod === "HOME_PICKUP" &&
+      o.lifecycle === "REQUESTED" &&
+      !hasVisitForOrder(o._id, "PICKUP") &&
+      (!typeFilter || typeFilter === "PICKUP")
+    ) {
+      items.push({
+        order: o,
+        visitType: "PICKUP",
+        address: o.pickupAddress || o.returnAddress || "",
+      });
+    }
+    if (
+      o.returnMethod === "HOME_DELIVERY" &&
+      (o.lifecycle === "READY" || o.lifecycle === "PARTIALLY_HANDED_OVER") &&
+      !hasVisitForOrder(o._id, "DELIVERY") &&
+      (!typeFilter || typeFilter === "DELIVERY")
+    ) {
+      items.push({
+        order: o,
+        visitType: "DELIVERY",
+        address: o.returnAddress || o.pickupAddress || "",
+      });
+    }
+    return items;
+  });
+
+  const quickScheduleMutation = useMutation({
+    mutationFn: (item: { orderId: string; visitType: "PICKUP" | "DELIVERY"; address: string }) =>
+      createPickupDeliveryVisit({
+        type: item.visitType,
+        subjectType: "LAUNDRY_ORDER",
+        subjectId: item.orderId,
+        addressSnapshot: item.address || "Address on file",
+      }),
+    onSuccess: () => {
+      setErrorMsg(null);
+      invalidate();
+    },
+    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Could not schedule visit"),
+  });
+
+  const statusBadgeClass = (status: string) => {
+    switch (status) {
+      case "COMPLETED":
+        return "bg-emerald-50 text-emerald-800 border-emerald-200";
+      case "DISPATCHED":
+        return "bg-[#85f8c4]/40 text-[#005137] border-[#006948]/30";
+      case "ATTEMPTED":
+        return "bg-rose-50 text-rose-700 border-rose-200";
+      case "ASSIGNED":
+        return "bg-blue-50 text-blue-700 border-blue-200";
+      default:
+        return "bg-[#eff4ff] text-foreground border-border";
+    }
+  };
+
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      <LaundryStageNav />
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold flex items-center gap-2">
-            <Truck className="h-6 w-6" /> Pickup & Delivery Visits
+          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2.5">
+            <Truck className="h-7 w-7 text-[#006948]" />
+            Pickup &amp; delivery
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Create visits, assign staff with Attendance warnings, dispatch ready packages, and record outcomes or reschedules.
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Schedule home pickups or deliveries, assign a rider, and mark them done.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setShowCreate((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-          >
-            <Plus className="h-4 w-4" /> New Visit
-          </button>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="rounded border px-3 py-1.5 text-sm bg-background"
-          >
-            <option value="">All types</option>
-            <option value="PICKUP">Pickup</option>
-            <option value="DELIVERY">Delivery</option>
-          </select>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded border px-3 py-1.5 text-sm bg-background"
-          >
-            <option value="">All statuses</option>
-            <option value="SCHEDULED">Scheduled</option>
-            <option value="ASSIGNED">Assigned</option>
-            <option value="DISPATCHED">Dispatched</option>
-            <option value="ATTEMPTED">Attempted</option>
-            <option value="RESCHEDULED">Rescheduled</option>
-            <option value="COMPLETED">Completed</option>
-          </select>
+        <button
+          onClick={() => setShowCreate((v) => !v)}
+          className="inline-flex items-center gap-2 rounded-lg bg-[#006948] hover:bg-[#00855d] px-5 py-3 text-sm font-semibold text-white shadow-sm transition-colors"
+        >
+          <Plus className="h-4 w-4" /> Schedule visit
+        </button>
+      </div>
+
+      {/* Filter Pills */}
+      <div className="bg-card border rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { value: "", label: "All visits" },
+            { value: "PICKUP", label: "Home Pickups" },
+            { value: "DELIVERY", label: "Home Deliveries" },
+          ].map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              onClick={() => setTypeFilter(t.value)}
+              className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
+                typeFilter === t.value
+                  ? "bg-[#006948] text-white"
+                  : "bg-[#eff4ff] dark:bg-muted text-foreground hover:bg-[#dce9ff] dark:hover:bg-muted/80"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
+        <span className="text-xs font-medium text-muted-foreground">
+          {visits.length} {visits.length === 1 ? "visit" : "visits"}
+        </span>
       </div>
 
       {showCreate && (
-        <div className="rounded-lg border bg-card p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
-          <select
-            value={visitType}
-            onChange={(e) => setVisitType(e.target.value as any)}
-            className="rounded border px-2 py-1.5 bg-background"
-          >
-            <option value="PICKUP">Pickup</option>
-            <option value="DELIVERY">Delivery</option>
-          </select>
-          <select
-            value={subjectId}
-            onChange={(e) => setSubjectId(e.target.value)}
-            className="rounded border px-2 py-1.5 bg-background"
-          >
-            <option value="">Select laundry order...</option>
-            {(ordersData?.items || []).map((o) => (
-              <option key={o._id} value={o._id}>
-                {o.orderNumber} — {o.customer.displayName}
-              </option>
-            ))}
-          </select>
-          <input
-            value={addressSnapshot}
-            onChange={(e) => setAddressSnapshot(e.target.value)}
-            placeholder="Address (optional if on order)"
-            className="rounded border px-2 py-1.5"
-          />
-          <div className="flex gap-2">
-            <input
-              type="datetime-local"
-              value={scheduledStart}
-              onChange={(e) => setScheduledStart(e.target.value)}
-              className="flex-1 rounded border px-2 py-1.5 text-xs"
-            />
-            <button
-              onClick={() => createMutation.mutate()}
-              disabled={!subjectId || createMutation.isPending}
-              className="rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
+        <div className="rounded-xl border bg-card p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm font-semibold text-foreground">New pickup or delivery visit</div>
+            {visitType === "PICKUP" && (
+              <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => setRequestMode("CUSTOMER")}
+                  className={`rounded-md px-2.5 py-1 ${requestMode === "CUSTOMER" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"}`}
+                >
+                  Customer Pickup Request
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRequestMode("ORDER")}
+                  className={`rounded-md px-2.5 py-1 ${requestMode === "ORDER" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"}`}
+                >
+                  Existing Order
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
+            <select
+              value={visitType}
+              onChange={(e) => {
+                const next = e.target.value as "PICKUP" | "DELIVERY";
+                setVisitType(next);
+                if (next === "DELIVERY") setRequestMode("ORDER");
+              }}
+              className="h-11 rounded-lg border px-3 bg-background"
             >
-              Create
-            </button>
+              <option value="PICKUP">Home Pickup</option>
+              <option value="DELIVERY">Home Delivery</option>
+            </select>
+            {visitType === "PICKUP" && requestMode === "CUSTOMER" ? (
+              <select
+                value={customerId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setCustomerId(id);
+                  const person = peopleList.find((p) => p._id === id);
+                  if (person && !addressSnapshot) {
+                    const def =
+                      person.addresses?.find((a) => a.isDefault) || person.addresses?.[0];
+                    const formatted = def ? formatCustomerAddress(def) : "";
+                    if (formatted) setAddressSnapshot(formatted);
+                  }
+                }}
+                className="h-11 rounded-lg border px-3 bg-background"
+              >
+                <option value="">Choose customer...</option>
+                {peopleList.map((p) => (
+                  <option key={p._id} value={p._id}>
+                    {p.displayName} {p.phones?.[0]?.phone ? `(${p.phones[0].phone})` : ""}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={subjectId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSubjectId(id);
+                  const ord = ordersById.get(id);
+                  if (ord && !addressSnapshot) {
+                    const addr =
+                      visitType === "PICKUP"
+                        ? ord.pickupAddress || ord.returnAddress || ""
+                        : ord.returnAddress || ord.pickupAddress || "";
+                    if (addr) setAddressSnapshot(addr);
+                  }
+                }}
+                className="h-11 rounded-lg border px-3 bg-background"
+              >
+                <option value="">Choose laundry order...</option>
+                {(ordersData?.items || []).map((o) => (
+                  <option key={o._id} value={o._id}>
+                    {o.customer.displayName} ({o.orderNumber})
+                  </option>
+                ))}
+              </select>
+            )}
+            <input
+              value={addressSnapshot}
+              onChange={(e) => setAddressSnapshot(e.target.value)}
+              placeholder="Customer address"
+              className="h-11 rounded-lg border px-3 bg-background"
+            />
+            <div className="flex gap-2">
+              <input
+                type="datetime-local"
+                value={scheduledStart}
+                onChange={(e) => setScheduledStart(e.target.value)}
+                className="h-11 flex-1 rounded-lg border px-2.5 text-xs bg-background"
+              />
+              <button
+                onClick={() => createMutation.mutate()}
+                disabled={
+                  createMutation.isPending ||
+                  (visitType === "PICKUP" && requestMode === "CUSTOMER" ? !customerId : !subjectId)
+                }
+                className="h-11 rounded-lg bg-[#006948] hover:bg-[#00855d] px-4 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                {createMutation.isPending ? "Saving..." : "Save"}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -229,120 +515,427 @@ export default function PickupDeliveryPage() {
       )}
 
       {errorMsg && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{errorMsg}</div>
+        <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{errorMsg}</div>
       )}
 
-      <div className="flex flex-wrap gap-3 text-xs items-center">
-        <span className="font-medium text-muted-foreground">Failure / Reschedule defaults:</span>
-        <input
-          value={failReason}
-          onChange={(e) => setFailReason(e.target.value)}
-          placeholder="Failure/reschedule reason"
-          className="rounded border px-2 py-1"
-        />
-        <select
-          value={failCustody}
-          onChange={(e) => setFailCustody(e.target.value as any)}
-          className="rounded border px-2 py-1 bg-background"
-        >
-          <option value="WITH_DRIVER">Custody: With Driver</option>
-          <option value="RETURNED_TO_LAUNDRY">Custody: Returned to Laundry</option>
-        </select>
-        <input
-          type="datetime-local"
-          value={rescheduleDate}
-          onChange={(e) => setRescheduleDate(e.target.value)}
-          className="rounded border px-2 py-1"
-        />
-      </div>
-
-      <div className="rounded-lg border bg-card divide-y">
-        {isLoading ? (
-          <div className="p-8 text-center text-sm text-muted-foreground">Loading visits...</div>
-        ) : (visitsData?.items || []).length === 0 ? (
-          <div className="p-8 text-center text-sm text-muted-foreground">No visits scheduled.</div>
-        ) : (
-          (visitsData?.items || []).map((v) => (
-            <div key={v._id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-sm">
-              <div>
-                <div className="font-semibold">
-                  {v.visitNumber} · {v.type} · <span className="text-xs font-normal border rounded px-2 py-0.5">{v.status}</span>
+      {unscheduledItems.length > 0 && (
+        <div className="rounded-xl border border-[#006948]/25 bg-[#85f8c4]/15 overflow-hidden">
+          <div className="px-5 py-3 border-b border-[#006948]/15 flex items-center justify-between">
+            <span className="text-sm font-semibold text-[#005137]">
+              Orders waiting for {typeFilter === "DELIVERY" ? "delivery" : typeFilter === "PICKUP" ? "pickup" : "pickup / delivery"} ({unscheduledItems.length})
+            </span>
+          </div>
+          <div className="divide-y divide-[#006948]/10">
+            {unscheduledItems.map(({ order: o, visitType: vt, address }) => (
+              <div key={`${o._id}-${vt}`} className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold rounded-full px-2.5 py-0.5 bg-background border">
+                      {vt === "PICKUP" ? "Needs Pickup" : "Needs Delivery"}
+                    </span>
+                    <span className="font-semibold text-sm text-foreground">{o.customer.displayName}</span>
+                    <span className="text-xs font-mono text-muted-foreground">{o.orderNumber}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground flex items-center gap-2">
+                    <MapPin className="h-3.5 w-3.5 text-[#006948]" />
+                    <span>{address || "No address on order"}</span>
+                  </div>
                 </div>
-                <div className="text-xs text-muted-foreground mt-1">{v.addressSnapshot}</div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={assigneeByVisit[v._id] ?? v.assignedUserId ?? ""}
-                  onChange={(e) => setAssigneeByVisit((prev) => ({ ...prev, [v._id]: e.target.value }))}
-                  className="rounded border px-2 py-1 text-xs bg-background"
-                >
-                  <option value="">Assign member...</option>
-                  {(membersData || []).map((m: any) => (
-                    <option key={m.userId} value={m.userId}>
-                      {m.name || m.email || m.userId}
-                    </option>
-                  ))}
-                </select>
                 <button
-                  onClick={() => {
-                    const memberId = assigneeByVisit[v._id] ?? v.assignedUserId;
-                    if (memberId) assignMutation.mutate({ visitId: v._id, memberId, expectedRevision: v.revision });
-                  }}
-                  className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                  type="button"
+                  disabled={quickScheduleMutation.isPending}
+                  onClick={() =>
+                    quickScheduleMutation.mutate({
+                      orderId: o._id,
+                      visitType: vt,
+                      address,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#006948] hover:bg-[#00855d] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
                 >
-                  <UserCheck className="h-3.5 w-3.5" /> Assign
+                  <Plus className="h-3.5 w-3.5" />
+                  Schedule {vt === "PICKUP" ? "Pickup" : "Delivery"}
                 </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
-                {["SCHEDULED", "ASSIGNED", "RESCHEDULED"].includes(v.status) && (
-                  <button
-                    onClick={() => dispatchMutation.mutate({ visitId: v._id, expectedRevision: v.revision })}
-                    className="rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground"
-                  >
-                    Dispatch
-                  </button>
-                )}
+      <div className="rounded-xl border bg-card overflow-hidden divide-y">
+        {isLoading ? (
+          <div className="p-12 text-center text-sm text-muted-foreground">Loading visits...</div>
+        ) : visits.length === 0 ? (
+          <div className="p-12 text-center space-y-3">
+            <div className="mx-auto h-12 w-12 rounded-full bg-[#eff4ff] dark:bg-muted flex items-center justify-center text-[#006948]">
+              <Truck className="h-6 w-6" />
+            </div>
+            <div className="text-base font-semibold text-foreground">No pickups or deliveries scheduled</div>
+            <p className="text-sm text-muted-foreground">
+              Schedule a home pickup or delivery to assign a rider and track it here.
+            </p>
+            <button
+              onClick={() => setShowCreate(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#006948] hover:bg-[#00855d] px-5 py-2.5 text-sm font-semibold text-white"
+            >
+              <Plus className="h-4 w-4" /> Schedule first visit
+            </button>
+          </div>
+        ) : (
+          visits.map((v) => {
+            const linkedOrder = v.subjectId ? ordersById.get(v.subjectId) : undefined;
+            const orderEstimate = linkedOrder
+              ? computeOrderEstimate(
+                  linkedOrder.serviceGroups || [],
+                  settings,
+                  linkedOrder.priority === "URGENT",
+                  taxRatePercent,
+                )
+              : null;
+            const orderPrice = orderEstimate?.total ?? 0;
+            const orderKg = linkedOrder
+              ? (linkedOrder.serviceGroups || []).reduce(
+                  (sum, sg) => sum + (sg.billableQuantity ?? sg.receivedQuantity ?? sg.collectedQuantity ?? 0),
+                  0,
+                )
+              : 0;
+            return (
+            <div key={v._id} className="p-5 space-y-3 hover:bg-[#eff4ff]/30 dark:hover:bg-muted/20 transition-colors">
+              <div className="flex flex-wrap items-center justify-between gap-4 text-sm">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        v.type === "PICKUP"
+                          ? "bg-blue-50 text-blue-700 border border-blue-200"
+                          : "bg-[#85f8c4]/40 text-[#005137] border border-[#006948]/20"
+                      }`}
+                    >
+                      {v.type === "PICKUP" ? <Package className="h-3 w-3" /> : <Truck className="h-3 w-3" />}
+                      {v.type === "PICKUP" ? "Pickup" : "Delivery"}
+                    </span>
+                    <span className="font-bold text-base text-foreground">
+                      {linkedOrder?.customer?.displayName || v.customer?.displayName || v.visitNumber}
+                    </span>
+                    <span className="text-xs font-mono text-muted-foreground">
+                      {linkedOrder ? `${linkedOrder.orderNumber} · ${v.visitNumber}` : v.visitNumber}
+                    </span>
+                    {!v.subjectId && v.type === "PICKUP" && v.status !== "COMPLETED" && (
+                      <span className="text-[11px] rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2 py-0.5 font-semibold">
+                        Order at Doorstep
+                      </span>
+                    )}
+                    <span className={`text-xs rounded-full border px-2.5 py-0.5 font-semibold ${statusBadgeClass(v.status)}`}>
+                      {VISIT_STATUS_LABELS[v.status] || v.status}
+                    </span>
+                    {orderPrice > 0 && (
+                      <span className="text-xs rounded-full bg-emerald-50 border border-emerald-200 text-[#005137] px-2.5 py-0.5 font-bold">
+                        ₹{formatRupees(orderPrice)}
+                        {orderEstimate && orderEstimate.taxAmount > 0 ? ` (incl. ${taxRatePercent}% tax)` : ""}
+                        {orderKg > 0 ? ` · ${orderKg} Kg` : ""}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-muted-foreground flex items-center gap-3 flex-wrap">
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5 text-[#006948]" />
+                      {v.addressSnapshot || "No address provided"}
+                    </span>
+                    {v.scheduledStart && (
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5 text-[#006948]" />
+                        {formatHumanDate(v.scheduledStart)}
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-                {v.status === "DISPATCHED" && (
-                  <>
+                {v.status !== "COMPLETED" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={assigneeByVisit[v._id] ?? v.assignedUserId ?? ""}
+                      onChange={(e) => setAssigneeByVisit((prev) => ({ ...prev, [v._id]: e.target.value }))}
+                      className="rounded-lg border px-2.5 py-1.5 text-xs bg-background"
+                    >
+                      <option value="">Choose rider...</option>
+                      {(membersData || []).map((m: any) => (
+                        <option key={m.userId} value={m.userId}>
+                          {m.name || m.email || m.userId}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() => {
+                        const memberId = assigneeByVisit[v._id] ?? v.assignedUserId;
+                        if (memberId) assignMutation.mutate({ visitId: v._id, memberId, expectedRevision: v.revision });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
+                    >
+                      <UserCheck className="h-3.5 w-3.5" /> Assign
+                    </button>
+
+                    {["SCHEDULED", "ASSIGNED", "RESCHEDULED"].includes(v.status) && (
+                      <button
+                        onClick={() => dispatchMutation.mutate({ visitId: v._id, expectedRevision: v.revision })}
+                        className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
+                      >
+                        Start Trip
+                      </button>
+                    )}
+
+                    {v.type === "PICKUP" && !v.subjectId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollectVisit({ id: v._id, revision: v.revision })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#006948] hover:bg-[#00855d] px-3.5 py-1.5 text-xs font-semibold text-white"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Collect &amp; Create Order
+                      </button>
+                    )}
+
+                    {v.status === "DISPATCHED" && (
+                      <>
+                        {v.subjectId && (
+                          <button
+                            onClick={() =>
+                              attemptMutation.mutate({
+                                visitId: v._id,
+                                expectedRevision: v.revision,
+                                outcome: "COMPLETED",
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Mark Done
+                          </button>
+                        )}
+                        <button
+                          onClick={() =>
+                            setActiveActionVisit({ id: v._id, revision: v.revision, mode: "FAIL" })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-300 px-2.5 py-1.5 text-xs font-medium text-rose-700"
+                        >
+                          <XCircle className="h-3.5 w-3.5" /> Could Not Complete
+                        </button>
+                      </>
+                    )}
+
                     <button
                       onClick={() =>
-                        attemptMutation.mutate({
-                          visitId: v._id,
-                          expectedRevision: v.revision,
-                          outcome: "COMPLETED",
-                        })
+                        setActiveActionVisit({ id: v._id, revision: v.revision, mode: "RESCHEDULE" })
                       }
-                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-3 py-1 text-xs font-medium text-white"
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-muted"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Complete
+                      <CalendarClock className="h-3.5 w-3.5" /> Reschedule
                     </button>
-                    <button
-                      onClick={() =>
-                        attemptMutation.mutate({
-                          visitId: v._id,
-                          expectedRevision: v.revision,
-                          outcome: "FAILED",
-                        })
-                      }
-                      className="inline-flex items-center gap-1 rounded border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700"
-                    >
-                      <XCircle className="h-3.5 w-3.5" /> Failed
-                    </button>
-                  </>
-                )}
-
-                {rescheduleDate && v.status !== "COMPLETED" && (
-                  <button
-                    onClick={() => rescheduleMutation.mutate({ visitId: v._id, expectedRevision: v.revision })}
-                    className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs hover:bg-muted"
-                  >
-                    <CalendarClock className="h-3.5 w-3.5" /> Reschedule
-                  </button>
+                  </div>
                 )}
               </div>
+
+              {/* Doorstep Collect & Create Order Form */}
+              {collectVisit?.id === v._id && (
+                <div className="rounded-xl border border-[#006948]/30 bg-[#85f8c4]/15 p-4 space-y-3 text-xs">
+                  <div className="font-semibold text-sm text-[#005137]">
+                    Create Order at Customer Location ({v.customer?.displayName || v.visitNumber})
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+                    <select
+                      value={collectService}
+                      onChange={(e) => setCollectService(e.target.value as LaundryServiceCode)}
+                      className="h-10 rounded-lg border px-2.5 bg-background"
+                    >
+                      {(["WI", "PL", "WF", "SI", "DC"] as LaundryServiceCode[]).map((code) => {
+                        const mapping = settings?.serviceMappings?.find((m) => m.code === code);
+                        const rateHint =
+                          code !== "DC" && mapping?.ratePerUnit != null
+                            ? ` (₹${mapping.ratePerUnit}/kg)`
+                            : "";
+                        return (
+                          <option key={code} value={code}>
+                            {getServiceLabel(code, settings)}{rateHint}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    {collectService === "DC" ? (
+                      <>
+                        <select
+                          value={collectDcVariantId || settings?.dcItemRates?.[0]?.productVariantId || ""}
+                          onChange={(e) => setCollectDcVariantId(e.target.value)}
+                          className="h-10 rounded-lg border px-2.5 bg-background"
+                        >
+                          {(settings?.dcItemRates || []).map((r) => (
+                            <option key={r.productVariantId} value={r.productVariantId}>
+                              {r.label} (₹{r.ratePerPiece})
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          min={1}
+                          value={collectDcPieces}
+                          onChange={(e) => setCollectDcPieces(e.target.value)}
+                          placeholder="No. of pieces *"
+                          className="h-10 rounded-lg border px-2.5 bg-background"
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min={0.1}
+                          value={collectWeight}
+                          onChange={(e) => setCollectWeight(e.target.value)}
+                          placeholder="Weight (Kg) *"
+                          className="h-10 rounded-lg border px-2.5 bg-background"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          value={collectClothes}
+                          onChange={(e) => setCollectClothes(e.target.value)}
+                          placeholder="No. of clothes"
+                          className="h-10 rounded-lg border px-2.5 bg-background"
+                        />
+                      </>
+                    )}
+                    <input
+                      type="datetime-local"
+                      value={collectReadyBy}
+                      onChange={(e) => setCollectReadyBy(e.target.value)}
+                      className="h-10 rounded-lg border px-2.5 bg-background"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={collectUrgent}
+                          onChange={(e) => setCollectUrgent(e.target.checked)}
+                        />
+                        <span className="font-medium">Express / Urgent</span>
+                      </label>
+                      {(() => {
+                        const dcId = collectDcVariantId || settings?.dcItemRates?.[0]?.productVariantId || "";
+                        const est = computeOrderEstimate(
+                          [
+                            collectService === "DC"
+                              ? {
+                                  code: "DC",
+                                  dcItems: dcId
+                                    ? [{ productVariantId: dcId, pieces: Math.max(0, Number(collectDcPieces || 0)) }]
+                                    : [],
+                                }
+                              : {
+                                  code: collectService,
+                                  collectedQuantity: Math.max(0, Number(collectWeight || 0)),
+                                },
+                          ],
+                          settings,
+                          collectUrgent,
+                          taxRatePercent,
+                        );
+                        if (est.total <= 0) return null;
+                        const details: string[] = [];
+                        if (est.urgentFee > 0) details.push(`incl. ₹${formatRupees(est.urgentFee)} urgent`);
+                        if (est.taxAmount > 0) details.push(`₹${formatRupees(est.subtotal)} + ₹${formatRupees(est.taxAmount)} tax ${taxRatePercent}%`);
+                        return (
+                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-bold text-[#005137]">
+                            Estimated Price: ₹{formatRupees(est.total)}
+                            {details.length > 0 ? ` (${details.join(", ")})` : ""}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCollectVisit(null)}
+                        className="rounded-lg border px-3 py-1.5 bg-background"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          collectAndCreateMutation.isPending ||
+                          (collectService !== "DC" && (!collectWeight || Number(collectWeight) <= 0))
+                        }
+                        onClick={() => collectAndCreateMutation.mutate()}
+                        className="rounded-lg bg-[#006948] hover:bg-[#00855d] px-4 py-1.5 font-semibold text-white disabled:opacity-50"
+                      >
+                        {collectAndCreateMutation.isPending ? "Creating..." : "Create Order & Complete Pickup"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Inline Fail / Reschedule Form (only shown when user clicks Fail or Reschedule) */}
+              {activeActionVisit?.id === v._id && (
+                <div className="rounded-lg border bg-muted/30 p-3 flex flex-wrap items-center gap-2 text-xs">
+                  <input
+                    value={failReason}
+                    onChange={(e) => setFailReason(e.target.value)}
+                    placeholder="Reason (e.g. customer not home)"
+                    className="flex-1 min-w-[180px] rounded-lg border px-2.5 py-1.5 bg-background"
+                  />
+                  {activeActionVisit.mode === "FAIL" ? (
+                    <>
+                      <select
+                        value={failCustody}
+                        onChange={(e) => setFailCustody(e.target.value as any)}
+                        className="rounded-lg border px-2.5 py-1.5 bg-background"
+                      >
+                        <option value="WITH_DRIVER">Clothes are with rider</option>
+                        <option value="RETURNED_TO_LAUNDRY">Brought back to shop</option>
+                      </select>
+                      <button
+                        onClick={() =>
+                          attemptMutation.mutate({
+                            visitId: v._id,
+                            expectedRevision: v.revision,
+                            outcome: "FAILED",
+                          })
+                        }
+                        className="rounded-lg bg-rose-600 px-3 py-1.5 font-medium text-white"
+                      >
+                        Confirm
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <input
+                        type="datetime-local"
+                        value={rescheduleDate}
+                        onChange={(e) => setRescheduleDate(e.target.value)}
+                        className="rounded-lg border px-2.5 py-1.5 bg-background"
+                      />
+                      <button
+                        onClick={() =>
+                          rescheduleMutation.mutate({ visitId: v._id, expectedRevision: v.revision })
+                        }
+                        className="rounded-lg bg-primary px-3 py-1.5 font-medium text-primary-foreground"
+                      >
+                        Save New Time
+                      </button>
+                    </>
+                  )}
+                  <button
+                    onClick={() => setActiveActionVisit(null)}
+                    className="rounded-lg border px-2.5 py-1.5"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
-          ))
+          );
+          })
         )}
       </div>
     </div>

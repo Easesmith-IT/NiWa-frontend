@@ -21,13 +21,141 @@ import {
 } from "lucide-react";
 import { apiClient } from "lib/api/api-client";
 import type { CrmPerson, CrmCompany, ContactRecord } from "lib/api/api-types";
-import { listPeople, createPerson, updatePerson, archivePerson, getPerson, linkPersonCompany, unlinkPersonCompany } from "features/people/people.api";
+import {
+  addPersonAddress,
+  archivePerson,
+  createPerson,
+  deletePersonAddress,
+  getPerson,
+  linkPersonCompany,
+  listPeople,
+  setDefaultPersonAddress,
+  unlinkPersonCompany,
+  updatePerson,
+  updatePersonAddress,
+} from "features/people/people.api";
+import { CustomerAddressesSection } from "components/crm/CustomerAddressesSection";
 import { listContacts, linkContactPerson, unlinkContactPerson } from "features/contacts/contact.api";
+
+const PERSON_SOURCE_OPTIONS = [
+  "Social",
+  "Instagram",
+  "Facebook",
+  "WhatsApp",
+  "Google",
+  "Website",
+  "Referral",
+  "Walk-in",
+  "Ads",
+  "Other",
+] as const;
+
+function PersonSourceField({ value, onChange }: { value: string; onChange: (val: string) => void }) {
+  const isPreset = (PERSON_SOURCE_OPTIONS as readonly string[]).includes(value);
+  const selectValue = !value ? "" : isPreset ? value : "Other";
+
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+        Source (How they reached us)
+      </label>
+      <select
+        value={selectValue}
+        onChange={(e) => {
+          const next = e.target.value;
+          onChange(next === "Other" ? (isPreset ? "" : value) : next);
+        }}
+        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+      >
+        <option value="">Select source...</option>
+        {PERSON_SOURCE_OPTIONS.map((opt) => (
+          <option key={opt} value={opt}>
+            {opt}
+          </option>
+        ))}
+      </select>
+      {(selectValue === "Other" || (value && !isPreset)) && (
+        <input
+          type="text"
+          placeholder="Specify custom source..."
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+        />
+      )}
+    </div>
+  );
+}
+
+const formatTouchpointDate = (val?: string | null) =>
+  val ? new Date(val).toLocaleDateString() : "—";
+
+const toDateInputValue = (val?: string | null) => {
+  if (!val) return "";
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+};
+
+function PersonTouchpointFields({
+  lastVisitAt,
+  onLastVisitChange,
+  lastConnectedAt,
+  onLastConnectedChange,
+}: {
+  lastVisitAt: string;
+  onLastVisitChange: (val: string) => void;
+  lastConnectedAt: string;
+  onLastConnectedChange: (val: string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+            Last Visit Date
+          </label>
+          {lastVisitAt && (
+            <button type="button" onClick={() => onLastVisitChange("")} className="text-[11px] text-gray-400 hover:text-gray-600">
+              Clear
+            </button>
+          )}
+        </div>
+        <input
+          type="date"
+          value={lastVisitAt}
+          onChange={(e) => onLastVisitChange(e.target.value)}
+          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+        />
+      </div>
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+            Last Connect Date
+          </label>
+          {lastConnectedAt && (
+            <button type="button" onClick={() => onLastConnectedChange("")} className="text-[11px] text-gray-400 hover:text-gray-600">
+              Clear
+            </button>
+          )}
+        </div>
+        <input
+          type="date"
+          value={lastConnectedAt}
+          onChange={(e) => onLastConnectedChange(e.target.value)}
+          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+        />
+      </div>
+    </div>
+  );
+}
 
 export default function PeoplePage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [sourceFilter, setSourceFilter] = useState<string>("ALL");
+  const [activityFilter, setActivityFilter] = useState<string>("ALL");
+  const [sortBy, setSortBy] = useState<"newest" | "lastVisit" | "lastConnect" | "lastOrder">("newest");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
 
@@ -40,6 +168,9 @@ export default function PeoplePage() {
   const [phone, setPhone] = useState("");
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
   const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "LEAD">("ACTIVE");
+  const [source, setSource] = useState("");
+  const [lastVisitAt, setLastVisitAt] = useState("");
+  const [lastConnectedAt, setLastConnectedAt] = useState("");
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState("");
 
@@ -61,17 +192,37 @@ export default function PeoplePage() {
   });
   const companies = companiesData || [];
 
+  const availableSources = Array.from(
+    new Set([
+      ...PERSON_SOURCE_OPTIONS.filter((s) => s !== "Other"),
+      ...people.map((p) => p.source?.trim()).filter((s): s is string => Boolean(s)),
+    ]),
+  );
+
   // Filtered people
-  const filteredPeople = people.filter((p) => {
-    if (statusFilter !== "ALL" && (p.status || "ACTIVE") !== statusFilter) return false;
-    if (!search.trim()) return true;
-    const term = search.toLowerCase();
-    const nameMatch = p.displayName?.toLowerCase().includes(term);
-    const emailMatch = p.emails?.some((e) => e.email.toLowerCase().includes(term));
-    const phoneMatch = p.phones?.some((ph) => ph.phone.includes(term));
-    const jobMatch = p.jobTitle?.toLowerCase().includes(term) || p.department?.toLowerCase().includes(term);
-    return nameMatch || emailMatch || phoneMatch || jobMatch;
-  });
+  const filteredPeople = people
+    .filter((p) => {
+      if (statusFilter !== "ALL" && (p.status || "ACTIVE") !== statusFilter) return false;
+      if (sourceFilter !== "ALL" && (p.source || "") !== sourceFilter) return false;
+      if (activityFilter === "HAS_VISIT" && !p.lastVisitAt) return false;
+      if (activityFilter === "HAS_CONNECT" && !p.lastConnectedAt) return false;
+      if (activityFilter === "HAS_ORDER" && !p.lastOrderAt) return false;
+      if (!search.trim()) return true;
+      const term = search.toLowerCase();
+      const nameMatch = p.displayName?.toLowerCase().includes(term);
+      const emailMatch = p.emails?.some((e) => e.email.toLowerCase().includes(term));
+      const phoneMatch = p.phones?.some((ph) => ph.phone.includes(term));
+      const jobMatch = p.jobTitle?.toLowerCase().includes(term) || p.department?.toLowerCase().includes(term);
+      const sourceMatch = p.source?.toLowerCase().includes(term);
+      return nameMatch || emailMatch || phoneMatch || jobMatch || sourceMatch;
+    })
+    .sort((a, b) => {
+      if (sortBy === "newest") return 0;
+      const field = sortBy === "lastVisit" ? "lastVisitAt" : sortBy === "lastConnect" ? "lastConnectedAt" : "lastOrderAt";
+      const ta = a[field] ? new Date(a[field]!).getTime() : 0;
+      const tb = b[field] ? new Date(b[field]!).getTime() : 0;
+      return tb - ta;
+    });
 
   // Create Mutation
   const createMutation = useMutation({
@@ -108,6 +259,9 @@ export default function PeoplePage() {
     setPhone("");
     setSelectedCompanyId("");
     setStatus("ACTIVE");
+    setSource("");
+    setLastVisitAt("");
+    setLastConnectedAt("");
     setNotes("");
     setFormError("");
   };
@@ -133,6 +287,9 @@ export default function PeoplePage() {
       phones,
       companyIds,
       status,
+      source: source.trim() || undefined,
+      lastVisitAt: lastVisitAt ? new Date(lastVisitAt).toISOString() : undefined,
+      lastConnectedAt: lastConnectedAt ? new Date(lastConnectedAt).toISOString() : undefined,
       notes: notes.trim() || undefined,
     });
   };
@@ -190,6 +347,38 @@ export default function PeoplePage() {
             <option value="LEAD">Lead</option>
             <option value="INACTIVE">Inactive</option>
           </select>
+          <select
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="text-xs px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200"
+          >
+            <option value="ALL">All Sources</option>
+            {availableSources.map((src) => (
+              <option key={src} value={src}>
+                {src}
+              </option>
+            ))}
+          </select>
+          <select
+            value={activityFilter}
+            onChange={(e) => setActivityFilter(e.target.value)}
+            className="text-xs px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200"
+          >
+            <option value="ALL">All Activity</option>
+            <option value="HAS_VISIT">Has Visit</option>
+            <option value="HAS_CONNECT">Has Connect</option>
+            <option value="HAS_ORDER">Has Order</option>
+          </select>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            className="text-xs px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200"
+          >
+            <option value="newest">Sort: Newest</option>
+            <option value="lastVisit">Sort: Last Visit</option>
+            <option value="lastConnect">Sort: Last Connect</option>
+            <option value="lastOrder">Sort: Last Order</option>
+          </select>
           <div className="text-xs text-gray-500">
             Total: <span className="font-semibold text-gray-800 dark:text-gray-200">{filteredPeople.length}</span> people
           </div>
@@ -231,6 +420,9 @@ export default function PeoplePage() {
                   <th className="px-6 py-3 font-semibold">Person</th>
                   <th className="px-6 py-3 font-semibold">Contact Info</th>
                   <th className="px-6 py-3 font-semibold">Company Affiliation</th>
+                  <th className="px-6 py-3 font-semibold">Last Visit</th>
+                  <th className="px-6 py-3 font-semibold">Last Connect</th>
+                  <th className="px-6 py-3 font-semibold">Last Order</th>
                   <th className="px-6 py-3 font-semibold">Status</th>
                   <th className="px-6 py-3 font-semibold text-right">Actions</th>
                 </tr>
@@ -256,6 +448,11 @@ export default function PeoplePage() {
                                 <Briefcase className="w-3 h-3" />
                                 {[person.jobTitle, person.department].filter(Boolean).join(" · ")}
                               </div>
+                            )}
+                            {person.source && (
+                              <span className="inline-block mt-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-100 dark:border-sky-900">
+                                {person.source}
+                              </span>
                             )}
                           </div>
                         </div>
@@ -295,6 +492,15 @@ export default function PeoplePage() {
                         ) : (
                           <span className="text-gray-400 text-xs">—</span>
                         )}
+                      </td>
+                      <td className="px-6 py-4 text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                        {formatTouchpointDate(person.lastVisitAt)}
+                      </td>
+                      <td className="px-6 py-4 text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                        {formatTouchpointDate(person.lastConnectedAt)}
+                      </td>
+                      <td className="px-6 py-4 text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                        {formatTouchpointDate(person.lastOrderAt)}
                       </td>
                       <td className="px-6 py-4">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
@@ -502,6 +708,14 @@ export default function PeoplePage() {
                 </div>
               </div>
 
+              <PersonSourceField value={source} onChange={setSource} />
+              <PersonTouchpointFields
+                lastVisitAt={lastVisitAt}
+                onLastVisitChange={setLastVisitAt}
+                lastConnectedAt={lastConnectedAt}
+                onLastConnectedChange={setLastConnectedAt}
+              />
+
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
                 <button
                   type="button"
@@ -634,6 +848,11 @@ function PersonDetailDrawer({
             <p className="text-xs text-gray-500 dark:text-gray-400">
               {[person.jobTitle, person.department].filter(Boolean).join(" · ") || "Individual Contact"}
             </p>
+            {person.source && (
+              <span className="inline-block mt-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-100 dark:border-sky-900">
+                Source: {person.source}
+              </span>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -675,6 +894,34 @@ function PersonDetailDrawer({
 
       {/* Drawer Body */}
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        {/* Touchpoint Dates Summary */}
+        <div className="grid grid-cols-3 gap-2">
+          <div className="bg-gray-50 dark:bg-gray-800/50 rounded-xl p-3 border border-gray-200 dark:border-gray-700">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+              Last Visit
+            </div>
+            <div className="text-xs font-semibold text-gray-900 dark:text-white mt-1">
+              {formatTouchpointDate(person.lastVisitAt)}
+            </div>
+          </div>
+          <div className="bg-gray-50 dark:bg-gray-800/50 rounded-xl p-3 border border-gray-200 dark:border-gray-700">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+              Last Connect
+            </div>
+            <div className="text-xs font-semibold text-gray-900 dark:text-white mt-1">
+              {formatTouchpointDate(person.lastConnectedAt)}
+            </div>
+          </div>
+          <div className="bg-gray-50 dark:bg-gray-800/50 rounded-xl p-3 border border-gray-200 dark:border-gray-700">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+              Last Order
+            </div>
+            <div className="text-xs font-semibold text-gray-900 dark:text-white mt-1">
+              {formatTouchpointDate(person.lastOrderAt)}
+            </div>
+          </div>
+        </div>
+
         {/* Contact Info Card */}
         <div className="bg-gray-50 dark:bg-gray-800/50 rounded-xl p-4 border border-gray-200 dark:border-gray-700 space-y-3">
           <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
@@ -718,6 +965,15 @@ function PersonDetailDrawer({
             )}
           </div>
         </div>
+
+        <CustomerAddressesSection
+          addresses={person.addresses ?? []}
+          onAdd={(payload) => addPersonAddress(person._id, payload)}
+          onUpdate={(addressId, payload) => updatePersonAddress(person._id, addressId, payload)}
+          onSetDefault={(addressId) => setDefaultPersonAddress(person._id, addressId)}
+          onDelete={(addressId) => deletePersonAddress(person._id, addressId)}
+          invalidateKeys={[["crm-people"], ["crm-person", person._id], ["contacts"]]}
+        />
 
         {/* Associated Companies */}
         <div className="space-y-3">
@@ -895,6 +1151,9 @@ function EditPersonModal({
   const [email, setEmail] = useState(person.emails?.[0]?.email || "");
   const [phone, setPhone] = useState(person.phones?.[0]?.phone || "");
   const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "LEAD">(person.status || "ACTIVE");
+  const [source, setSource] = useState(person.source || "");
+  const [lastVisitAt, setLastVisitAt] = useState(toDateInputValue(person.lastVisitAt));
+  const [lastConnectedAt, setLastConnectedAt] = useState(toDateInputValue(person.lastConnectedAt));
   const [notes, setNotes] = useState(person.notes || "");
   const [formError, setFormError] = useState("");
 
@@ -907,6 +1166,9 @@ function EditPersonModal({
     setEmail(person.emails?.[0]?.email || "");
     setPhone(person.phones?.[0]?.phone || "");
     setStatus(person.status || "ACTIVE");
+    setSource(person.source || "");
+    setLastVisitAt(toDateInputValue(person.lastVisitAt));
+    setLastConnectedAt(toDateInputValue(person.lastConnectedAt));
     setNotes(person.notes || "");
   }, [person]);
 
@@ -962,6 +1224,9 @@ function EditPersonModal({
       emails,
       phones,
       status,
+      source: source.trim(),
+      lastVisitAt: lastVisitAt ? new Date(lastVisitAt).toISOString() : null,
+      lastConnectedAt: lastConnectedAt ? new Date(lastConnectedAt).toISOString() : null,
       notes: notes.trim(),
     });
   };
@@ -1097,6 +1362,14 @@ function EditPersonModal({
               />
             </div>
           </div>
+
+          <PersonSourceField value={source} onChange={setSource} />
+          <PersonTouchpointFields
+            lastVisitAt={lastVisitAt}
+            onLastVisitChange={setLastVisitAt}
+            lastConnectedAt={lastConnectedAt}
+            onLastConnectedChange={setLastConnectedAt}
+          />
 
           <div className="flex items-center justify-end gap-2 pt-4 border-t border-gray-100 dark:border-gray-800">
             <button

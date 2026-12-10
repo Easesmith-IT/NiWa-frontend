@@ -9,6 +9,7 @@ import {
   type LaundryServiceMapping,
   type LaundrySettings,
 } from "../../../../features/laundry/laundry-api";
+import { getServiceLabel } from "../../../../features/laundry/laundry-labels";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 import { apiClient } from "../../../../lib/api/api-client";
 
@@ -16,6 +17,8 @@ export default function LaundrySettingsPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   const qc = useQueryClient();
   const { data: settings, isLoading } = useLaundrySettings();
+
+  const [tab, setTab] = useState<"PRICES" | "ADVANCED">("PRICES");
 
   const { data: serviceProducts } = useQuery({
     queryKey: ["laundry-service-variants", workspaceId],
@@ -91,7 +94,7 @@ export default function LaundrySettingsPage() {
         },
       }),
     onSuccess: () => {
-      setSavedNotice("Laundry settings saved.");
+      setSavedNotice("Settings saved!");
       qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
     },
     onError: (err: any) => {
@@ -108,326 +111,375 @@ export default function LaundrySettingsPage() {
   }
 
   return (
-    <div className="p-6 max-w-5xl space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-6 max-w-5xl mx-auto space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Laundry Settings & Rate Card</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Laundry Settings &amp; Prices</h1>
           <p className="text-sm text-muted-foreground">
-            Bind SERVICE product variants, configure kg/piece rate cards, add-ons, urgent fees, and printing dimensions.
+            Set your per-Kg rates, Dry Clean item prices, and Express fees.
           </p>
         </div>
         <button
           onClick={() => saveMutation.mutate()}
           disabled={saveMutation.isPending}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           <Save className="h-4 w-4" />
-          {saveMutation.isPending ? "Saving..." : "Save Settings"}
+          {saveMutation.isPending ? "Saving..." : "Save Changes"}
+        </button>
+      </div>
+
+      {/* Simple 2-Tab Split */}
+      <div className="inline-flex rounded-lg border bg-muted/40 p-1 text-xs font-medium">
+        <button
+          type="button"
+          onClick={() => setTab("PRICES")}
+          className={`rounded-md px-4 py-1.5 ${
+            tab === "PRICES" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"
+          }`}
+        >
+          Prices &amp; Services
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("ADVANCED")}
+          className={`rounded-md px-4 py-1.5 ${
+            tab === "ADVANCED" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"
+          }`}
+        >
+          Advanced &amp; Hardware
         </button>
       </div>
 
       {savedNotice && <div className="rounded-lg border bg-muted/50 p-3 text-sm">{savedNotice}</div>}
 
-      <div className="rounded-lg border bg-card p-4 space-y-4">
-        <h2 className="font-semibold text-sm">Service Category Rates & SERVICE Variants</h2>
-        <div className="space-y-2">
-          {mappings.map((m, idx) => (
-            <div key={m.code} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-center border rounded p-3 text-sm">
+      {tab === "PRICES" ? (
+        <div className="space-y-6">
+          {/* Basic Service Rates */}
+          <div className="rounded-xl border bg-card p-5 space-y-4">
+            <h2 className="font-semibold text-sm">Service Prices (Per Kg)</h2>
+            <div className="space-y-2.5">
+              {mappings.map((m, idx) => (
+                <div
+                  key={m.code}
+                  className="grid grid-cols-1 md:grid-cols-4 gap-3 items-center border rounded-xl p-3 text-sm"
+                >
+                  <div>
+                    <div className="font-semibold">{getServiceLabel(m.code, settings)}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {m.billingMode === "PIECE" ? "Priced per item below" : "Priced by weight (Kg)"}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs text-muted-foreground">Price (₹ / Kg)</label>
+                    <input
+                      type="number"
+                      disabled={m.billingMode === "PIECE"}
+                      value={m.ratePerUnit ?? ""}
+                      onChange={(e) => {
+                        const val = e.target.value === "" ? null : Number(e.target.value);
+                        setMappings((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, ratePerUnit: val } : row))
+                        );
+                      }}
+                      className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm disabled:opacity-50"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-muted-foreground">Minimum Weight (Kg)</label>
+                    <input
+                      type="number"
+                      disabled={m.billingMode !== "KG"}
+                      value={m.minimumBillingWeightKg ?? ""}
+                      onChange={(e) => {
+                        const val = e.target.value === "" ? null : Number(e.target.value);
+                        setMappings((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, minimumBillingWeightKg: val } : row))
+                        );
+                      }}
+                      className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm disabled:opacity-50"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-xs pt-4 md:pt-0">
+                    <input
+                      type="checkbox"
+                      checked={m.isActive}
+                      onChange={(e) =>
+                        setMappings((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, isActive: e.target.checked } : row))
+                        )
+                      }
+                    />
+                    Offer this service
+                  </label>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Dry Clean Piece Rates */}
+          <div className="rounded-xl border bg-card p-5 space-y-3">
+            <div className="flex items-center justify-between">
               <div>
-                <div className="font-semibold">{m.code} — {m.label}</div>
-                <div className="text-xs text-muted-foreground">Billing: {m.billingMode}</div>
+                <h2 className="font-semibold text-sm">Dry Clean Item Prices</h2>
+                <p className="text-xs text-muted-foreground">Items priced per piece (e.g. Suit, Saree, Blanket).</p>
               </div>
-              <div>
-                <label className="text-xs text-muted-foreground">SERVICE Variant</label>
-                <select
-                  value={m.productVariantId || ""}
-                  disabled={m.billingMode === "PIECE"}
+              <button
+                onClick={() =>
+                  setDcItemRates((prev) => [
+                    ...prev,
+                    { productVariantId: serviceProducts?.[0]?.id || "", label: "Garment", ratePerPiece: 70, isActive: true },
+                  ])
+                }
+                className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Item
+              </button>
+            </div>
+            {dcItemRates.map((item, idx) => (
+              <div key={idx} className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-center border rounded-xl p-3 text-xs">
+                <input
+                  value={item.label}
                   onChange={(e) =>
-                    setMappings((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, productVariantId: e.target.value || null } : row
-                      )
+                    setDcItemRates((prev) => prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r)))
+                  }
+                  placeholder="Item name (e.g. Suit 2 pcs)"
+                  className="rounded-lg border px-2.5 py-1.5"
+                />
+                <input
+                  type="number"
+                  value={item.ratePerPiece}
+                  onChange={(e) =>
+                    setDcItemRates((prev) =>
+                      prev.map((r, i) => (i === idx ? { ...r, ratePerPiece: Number(e.target.value) } : r))
                     )
                   }
-                  className="w-full rounded border px-2 py-1 text-xs bg-background disabled:opacity-50"
+                  placeholder="Price ₹ per piece"
+                  className="rounded-lg border px-2.5 py-1.5"
+                />
+                <button
+                  onClick={() => setDcItemRates((prev) => prev.filter((_, i) => i !== idx))}
+                  className="inline-flex items-center gap-1 text-rose-600 hover:underline justify-self-end"
                 >
-                  <option value="">{m.billingMode === "PIECE" ? "Per DC item below" : "Select variant..."}</option>
+                  <Trash2 className="h-3.5 w-3.5" /> Remove
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Express / Urgent Fee */}
+          <div className="rounded-xl border bg-card p-5 space-y-3">
+            <h2 className="font-semibold text-sm">Express / Urgent Fee</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+              <div>
+                <label className="text-xs text-muted-foreground">How to charge extra for Urgent</label>
+                <select
+                  value={urgentMode}
+                  onChange={(e) => setUrgentMode(e.target.value as any)}
+                  className="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-background"
+                >
+                  <option value="FLAT">Fixed Extra Amount (₹)</option>
+                  <option value="PERCENT">Percentage Extra (%)</option>
+                  <option value="PER_UNIT">Extra Per Kg / Piece (₹)</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-muted-foreground">Amount</label>
+                <input
+                  type="number"
+                  value={urgentValue}
+                  onChange={(e) => setUrgentValue(e.target.value)}
+                  className="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Add-on Charges */}
+          <div className="rounded-xl border bg-card p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold text-sm">Extra Add-Ons (Starch, Stain Removal, etc.)</h2>
+              <button
+                onClick={() =>
+                  setAddOnRates((prev) => [
+                    ...prev,
+                    {
+                      code: `ADDON_${prev.length + 1}`,
+                      label: "Starch",
+                      billingMode: "PIECE",
+                      productVariantId: serviceProducts?.[0]?.id || null,
+                      rate: 20,
+                      isActive: true,
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Extra
+              </button>
+            </div>
+            {addOnRates.map((a, idx) => (
+              <div key={idx} className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-center border rounded-xl p-3 text-xs">
+                <input
+                  value={a.label}
+                  onChange={(e) =>
+                    setAddOnRates((prev) => prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r)))
+                  }
+                  placeholder="Name (e.g. Starch)"
+                  className="rounded-lg border px-2.5 py-1.5"
+                />
+                <input
+                  type="number"
+                  value={a.rate}
+                  onChange={(e) =>
+                    setAddOnRates((prev) =>
+                      prev.map((r, i) => (i === idx ? { ...r, rate: Number(e.target.value) } : r))
+                    )
+                  }
+                  placeholder="Price ₹"
+                  className="rounded-lg border px-2.5 py-1.5"
+                />
+                <button
+                  onClick={() => setAddOnRates((prev) => prev.filter((_, i) => i !== idx))}
+                  className="inline-flex items-center gap-1 text-rose-600 hover:underline justify-self-end"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        /* ADVANCED & HARDWARE TAB */
+        <div className="space-y-6">
+          <div className="rounded-xl border bg-card p-5 space-y-4">
+            <div>
+              <h2 className="font-semibold text-sm">Catalog / Billing Product Links</h2>
+              <p className="text-xs text-muted-foreground">
+                Link each laundry service to a SERVICE item in your catalog for invoicing.
+              </p>
+            </div>
+            <div className="space-y-2">
+              {mappings.map((m, idx) => (
+                <div key={m.code} className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center border rounded-lg p-3 text-xs">
+                  <div className="font-semibold">
+                    {m.code} — {m.label} ({m.billingMode})
+                  </div>
+                  <select
+                    value={m.productVariantId || ""}
+                    disabled={m.billingMode === "PIECE"}
+                    onChange={(e) =>
+                      setMappings((prev) =>
+                        prev.map((row, i) =>
+                          i === idx ? { ...row, productVariantId: e.target.value || null } : row
+                        )
+                      )
+                    }
+                    className="w-full rounded-lg border px-2.5 py-1.5 bg-background disabled:opacity-50"
+                  >
+                    <option value="">{m.billingMode === "PIECE" ? "Linked per Dry Clean item" : "Select SERVICE product..."}</option>
+                    {(serviceProducts || []).map((v) => (
+                      <option key={v.id} value={v.id}>{v.label}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+
+              {dcItemRates.map((item, idx) => (
+                <div key={`dc-${idx}`} className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center border rounded-lg p-3 text-xs">
+                  <div className="font-semibold">Dry Clean: {item.label}</div>
+                  <select
+                    value={item.productVariantId}
+                    onChange={(e) =>
+                      setDcItemRates((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, productVariantId: e.target.value } : r))
+                      )
+                    }
+                    className="w-full rounded-lg border px-2.5 py-1.5 bg-background"
+                  >
+                    <option value="">Select SERVICE product...</option>
+                    {(serviceProducts || []).map((v) => (
+                      <option key={v.id} value={v.id}>{v.label}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center border rounded-lg p-3 text-xs">
+                <div className="font-semibold">Urgent Fee Billing Item</div>
+                <select
+                  value={urgentVariantId}
+                  onChange={(e) => setUrgentVariantId(e.target.value)}
+                  className="w-full rounded-lg border px-2.5 py-1.5 bg-background"
+                >
+                  <option value="">Select SERVICE product...</option>
                   {(serviceProducts || []).map((v) => (
                     <option key={v.id} value={v.id}>{v.label}</option>
                   ))}
                 </select>
               </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border bg-card p-5 space-y-4">
+            <h2 className="font-semibold text-sm">Tag Printer &amp; Shop Policies</h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
               <div>
-                <label className="text-xs text-muted-foreground">Rate (₹ / {m.billingMode})</label>
+                <label className="text-xs text-muted-foreground">Timezone</label>
                 <input
-                  type="number"
-                  disabled={m.billingMode === "PIECE"}
-                  value={m.ratePerUnit ?? ""}
-                  onChange={(e) => {
-                    const val = e.target.value === "" ? null : Number(e.target.value);
-                    setMappings((prev) => prev.map((row, i) => (i === idx ? { ...row, ratePerUnit: val } : row)));
-                  }}
-                  className="w-full rounded border px-2 py-1 text-sm disabled:opacity-50"
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm"
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground">Min Billing Kg</label>
+                <label className="text-xs text-muted-foreground">Tag Width (mm)</label>
                 <input
                   type="number"
-                  disabled={m.billingMode !== "KG"}
-                  value={m.minimumBillingWeightKg ?? ""}
-                  onChange={(e) => {
-                    const val = e.target.value === "" ? null : Number(e.target.value);
-                    setMappings((prev) =>
-                      prev.map((row, i) => (i === idx ? { ...row, minimumBillingWeightKg: val } : row))
-                    );
-                  }}
-                  className="w-full rounded border px-2 py-1 text-sm disabled:opacity-50"
+                  value={tagWidth}
+                  onChange={(e) => setTagWidth(e.target.value)}
+                  className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm"
                 />
               </div>
-              <label className="flex items-center gap-2 text-xs">
+              <div>
+                <label className="text-xs text-muted-foreground">Tag Height (mm)</label>
+                <input
+                  type="number"
+                  value={tagHeight}
+                  onChange={(e) => setTagHeight(e.target.value)}
+                  className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-6 pt-2 text-sm">
+              <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={m.isActive}
-                  onChange={(e) =>
-                    setMappings((prev) =>
-                      prev.map((row, i) => (i === idx ? { ...row, isActive: e.target.checked } : row))
-                    )
-                  }
+                  checked={allowUnpaidHandover}
+                  onChange={(e) => setAllowUnpaidHandover(e.target.checked)}
                 />
-                Active
+                Allow handing over clothes before payment (credit)
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={allowPartialHandover}
+                  onChange={(e) => setAllowPartialHandover(e.target.checked)}
+                />
+                Allow giving partial bags
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={allowPartialUrgency}
+                  onChange={(e) => setAllowPartialUrgency(e.target.checked)}
+                />
+                Allow urgent fee on individual services
               </label>
             </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="rounded-lg border bg-card p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-sm">Dry Clean (DC) Piece Rates</h2>
-          <button
-            onClick={() =>
-              setDcItemRates((prev) => [
-                ...prev,
-                { productVariantId: serviceProducts?.[0]?.id || "", label: "Garment", ratePerPiece: 70, isActive: true },
-              ])
-            }
-            className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs hover:bg-muted"
-          >
-            <Plus className="h-3.5 w-3.5" /> Add DC Item
-          </button>
-        </div>
-        {dcItemRates.map((item, idx) => (
-          <div key={idx} className="grid grid-cols-1 md:grid-cols-4 gap-2 items-center border rounded p-2 text-xs">
-            <input
-              value={item.label}
-              onChange={(e) =>
-                setDcItemRates((prev) => prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r)))
-              }
-              placeholder="Item label (e.g. Suit 2 pcs)"
-              className="rounded border px-2 py-1"
-            />
-            <select
-              value={item.productVariantId}
-              onChange={(e) =>
-                setDcItemRates((prev) =>
-                  prev.map((r, i) => (i === idx ? { ...r, productVariantId: e.target.value } : r))
-                )
-              }
-              className="rounded border px-2 py-1 bg-background"
-            >
-              <option value="">Select SERVICE variant...</option>
-              {(serviceProducts || []).map((v) => (
-                <option key={v.id} value={v.id}>{v.label}</option>
-              ))}
-            </select>
-            <input
-              type="number"
-              value={item.ratePerPiece}
-              onChange={(e) =>
-                setDcItemRates((prev) =>
-                  prev.map((r, i) => (i === idx ? { ...r, ratePerPiece: Number(e.target.value) } : r))
-                )
-              }
-              placeholder="Rate ₹/piece"
-              className="rounded border px-2 py-1"
-            />
-            <button
-              onClick={() => setDcItemRates((prev) => prev.filter((_, i) => i !== idx))}
-              className="inline-flex items-center gap-1 text-red-600 hover:underline justify-self-end"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Remove
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <div className="rounded-lg border bg-card p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-sm">Add-On Charges (Starch, Stain Removal, etc.)</h2>
-          <button
-            onClick={() =>
-              setAddOnRates((prev) => [
-                ...prev,
-                {
-                  code: `ADDON_${prev.length + 1}`,
-                  label: "Starch",
-                  billingMode: "PIECE",
-                  productVariantId: serviceProducts?.[0]?.id || null,
-                  rate: 20,
-                  isActive: true,
-                },
-              ])
-            }
-            className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs hover:bg-muted"
-          >
-            <Plus className="h-3.5 w-3.5" /> Add Add-On
-          </button>
-        </div>
-        {addOnRates.map((a, idx) => (
-          <div key={idx} className="grid grid-cols-1 md:grid-cols-5 gap-2 items-center border rounded p-2 text-xs">
-            <input
-              value={a.code}
-              onChange={(e) =>
-                setAddOnRates((prev) => prev.map((r, i) => (i === idx ? { ...r, code: e.target.value } : r)))
-              }
-              placeholder="Code"
-              className="rounded border px-2 py-1 uppercase"
-            />
-            <input
-              value={a.label}
-              onChange={(e) =>
-                setAddOnRates((prev) => prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r)))
-              }
-              placeholder="Label"
-              className="rounded border px-2 py-1"
-            />
-            <select
-              value={a.productVariantId || ""}
-              onChange={(e) =>
-                setAddOnRates((prev) =>
-                  prev.map((r, i) => (i === idx ? { ...r, productVariantId: e.target.value || null } : r))
-                )
-              }
-              className="rounded border px-2 py-1 bg-background"
-            >
-              <option value="">Select SERVICE variant...</option>
-              {(serviceProducts || []).map((v) => (
-                <option key={v.id} value={v.id}>{v.label}</option>
-              ))}
-            </select>
-            <input
-              type="number"
-              value={a.rate}
-              onChange={(e) =>
-                setAddOnRates((prev) =>
-                  prev.map((r, i) => (i === idx ? { ...r, rate: Number(e.target.value) } : r))
-                )
-              }
-              placeholder="Rate ₹"
-              className="rounded border px-2 py-1"
-            />
-            <button
-              onClick={() => setAddOnRates((prev) => prev.filter((_, i) => i !== idx))}
-              className="inline-flex items-center gap-1 text-red-600 hover:underline justify-self-end"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Remove
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <div className="rounded-lg border bg-card p-4 space-y-4">
-        <h2 className="font-semibold text-sm">Urgent Fee, Printing & Operational Policies</h2>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm">
-          <div>
-            <label className="text-xs text-muted-foreground">Timezone</label>
-            <input
-              value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-              className="w-full rounded border px-3 py-1.5 text-sm"
-            />
-          </div>
-          <div>
-            <label className="text-xs text-muted-foreground">Urgent Fee Mode</label>
-            <select
-              value={urgentMode}
-              onChange={(e) => setUrgentMode(e.target.value as any)}
-              className="w-full rounded border px-3 py-1.5 text-sm bg-background"
-            >
-              <option value="FLAT">Flat Amount (₹)</option>
-              <option value="PERCENT">Percentage (%)</option>
-              <option value="PER_UNIT">Per Unit (₹)</option>
-            </select>
-          </div>
-          <div>
-            <label className="text-xs text-muted-foreground">Urgent Fee Value</label>
-            <input
-              type="number"
-              value={urgentValue}
-              onChange={(e) => setUrgentValue(e.target.value)}
-              className="w-full rounded border px-3 py-1.5 text-sm"
-            />
-          </div>
-          <div>
-            <label className="text-xs text-muted-foreground">Urgent SERVICE Variant</label>
-            <select
-              value={urgentVariantId}
-              onChange={(e) => setUrgentVariantId(e.target.value)}
-              className="w-full rounded border px-2 py-1.5 text-xs bg-background"
-            >
-              <option value="">Select variant...</option>
-              {(serviceProducts || []).map((v) => (
-                <option key={v.id} value={v.id}>{v.label}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="text-xs text-muted-foreground">Tag Width (mm)</label>
-            <input
-              type="number"
-              value={tagWidth}
-              onChange={(e) => setTagWidth(e.target.value)}
-              className="w-full rounded border px-3 py-1.5 text-sm"
-            />
-          </div>
-          <div>
-            <label className="text-xs text-muted-foreground">Tag Height (mm)</label>
-            <input
-              type="number"
-              value={tagHeight}
-              onChange={(e) => setTagHeight(e.target.value)}
-              className="w-full rounded border px-3 py-1.5 text-sm"
-            />
           </div>
         </div>
-        <div className="flex flex-wrap gap-6 pt-2 text-sm">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={allowPartialUrgency}
-              onChange={(e) => setAllowPartialUrgency(e.target.checked)}
-            />
-            Allow partial urgency
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={allowPartialHandover}
-              onChange={(e) => setAllowPartialHandover(e.target.checked)}
-            />
-            Allow partial handover / delivery
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={allowUnpaidHandover}
-              onChange={(e) => setAllowUnpaidHandover(e.target.checked)}
-            />
-            Allow unpaid handover (credit)
-          </label>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -5,20 +5,22 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
-  ArrowRightLeft,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
+  Clock,
   Layers,
+  MoreHorizontal,
   Play,
   Plus,
   RotateCcw,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
 import {
   useLaundryOrders,
   useLaundryBatches,
+  useLaundrySettings,
   useLaundryStations,
 } from "../../../../features/laundry/laundry.queries";
 import {
@@ -31,6 +33,9 @@ import {
 } from "../../../../features/laundry/laundry-api";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 import { apiClient } from "../../../../lib/api/api-client";
+import { LaundryStageNav } from "../../../../features/laundry/LaundryStageNav";
+import { LaundryWorkTimeline } from "../../../../features/laundry/LaundryWorkTimeline";
+import { formatHumanDate, getServiceLabel } from "../../../../features/laundry/laundry-labels";
 
 type FilterTab = "PENDING" | "DONE" | "ALL";
 
@@ -39,15 +44,87 @@ const STAGE_LABELS: Record<string, string> = {
   DRYING: "Drying",
   IRONING: "Ironing",
   DRY_CLEANING: "Dry Cleaning",
-  REWORK: "Rework",
+  REWORK: "Needs Re-wash",
 };
 
-const STATUS_BADGE: Record<string, string> = {
-  RECEIVED: "bg-blue-50 text-blue-700 border-blue-200",
-  IN_PROCESSING: "bg-amber-50 text-amber-700 border-amber-200",
-  REWORK: "bg-rose-50 text-rose-700 border-rose-200",
-  PROCESSING_COMPLETE: "bg-emerald-50 text-emerald-700 border-emerald-200",
-};
+const WORK_STEPS = [
+  { key: "WASHING", label: "1. Wash" },
+  { key: "DRYING", label: "2. Dry" },
+  { key: "IRONING", label: "3. Iron" },
+  { key: "DONE", label: "4. Ready" },
+] as const;
+
+function getNextStepForOrder(pendingGarments: LaundryGarment[]): {
+  label: string;
+  action: "START" | "MARK_PROCESSING_COMPLETE";
+  stage?: string;
+} {
+  if (pendingGarments.length === 0) {
+    return { label: "Mark Ready for Packing", action: "MARK_PROCESSING_COMPLETE" };
+  }
+
+  const stages = new Set(pendingGarments.map((g) => g.activeStage || "NONE"));
+  if (stages.has("NONE") && pendingGarments.every((g) => g.processingStatus === "RECEIVED")) {
+    const hasDryClean = pendingGarments.some((g) => g.serviceCode === "DC");
+    return hasDryClean
+      ? { label: "Start Dry Cleaning", action: "START", stage: "DRY_CLEANING" }
+      : { label: "Start Washing", action: "START", stage: "WASHING" };
+  }
+  if (stages.has("WASHING")) {
+    return { label: "Move to Drying", action: "START", stage: "DRYING" };
+  }
+  if (stages.has("DRYING")) {
+    return { label: "Move to Ironing", action: "START", stage: "IRONING" };
+  }
+  return { label: "Mark Ready for Packing", action: "MARK_PROCESSING_COMPLETE" };
+}
+
+function getOrderStageBadge(
+  garments: LaundryGarment[],
+  pendingGarments: LaundryGarment[],
+): { label: string; className: string; stepIndex: number } {
+  if (pendingGarments.length === 0 && garments.length > 0) {
+    return {
+      label: "Ready for Packing",
+      className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      stepIndex: 3,
+    };
+  }
+  if (pendingGarments.some((g) => g.processingStatus === "REWORK" || g.activeStage === "REWORK")) {
+    return {
+      label: "Needs Re-wash",
+      className: "bg-rose-50 text-rose-700 border-rose-200",
+      stepIndex: 0,
+    };
+  }
+  const activeStage = pendingGarments.find((g) => g.activeStage)?.activeStage;
+  if (activeStage === "WASHING" || activeStage === "DRY_CLEANING") {
+    return {
+      label: STAGE_LABELS[activeStage],
+      className: "bg-amber-50 text-amber-700 border-amber-200",
+      stepIndex: 0,
+    };
+  }
+  if (activeStage === "DRYING") {
+    return {
+      label: "Drying",
+      className: "bg-amber-50 text-amber-700 border-amber-200",
+      stepIndex: 1,
+    };
+  }
+  if (activeStage === "IRONING") {
+    return {
+      label: "Ironing",
+      className: "bg-amber-50 text-amber-700 border-amber-200",
+      stepIndex: 2,
+    };
+  }
+  return {
+    label: "Not Started",
+    className: "bg-blue-50 text-blue-700 border-blue-200",
+    stepIndex: -1,
+  };
+}
 
 export default function LaundryProcessingPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
@@ -55,18 +132,21 @@ export default function LaundryProcessingPage() {
 
   const [tab, setTab] = useState<FilterTab>("PENDING");
   const [search, setSearch] = useState("");
-  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({});
+  const [pickTagsOrderIds, setPickTagsOrderIds] = useState<Record<string, boolean>>({});
+  const [historyOrderIds, setHistoryOrderIds] = useState<Record<string, boolean>>({});
+  const [openMenuOrderId, setOpenMenuOrderId] = useState<string | null>(null);
+  const [reworkOrderId, setReworkOrderId] = useState<string | null>(null);
+  const [reworkReason, setReworkReason] = useState("Stain / quality re-wash");
   const [selectedGarmentIds, setSelectedGarmentIds] = useState<string[]>([]);
-  const [stage, setStage] = useState("WASHING");
+  const [bulkStage, setBulkStage] = useState("WASHING");
   const [stationId, setStationId] = useState("");
-  const [reworkReason, setReworkReason] = useState("Stain / quality rework");
-  const [showReworkInput, setShowReworkInput] = useState(false);
   const [newStationName, setNewStationName] = useState("");
   const [newStationType, setNewStationType] = useState("WASHER");
   const [transferBatchId, setTransferBatchId] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ text: string; isError?: boolean } | null>(null);
 
+  const { data: settings } = useLaundrySettings();
   const { data: ordersData } = useLaundryOrders({ limit: 50 });
   const { data: batchesData } = useLaundryBatches();
   const { data: stations } = useLaundryStations();
@@ -74,9 +154,9 @@ export default function LaundryProcessingPage() {
   const activeOrders = useMemo(
     () =>
       (ordersData?.items || []).filter((o) =>
-        ["RECEIVED", "PROCESSING"].includes(o.lifecycle)
+        ["RECEIVED", "PROCESSING"].includes(o.lifecycle),
       ),
-    [ordersData?.items]
+    [ordersData?.items],
   );
 
   const { data: poolGarments = [], isLoading } = useQuery({
@@ -84,8 +164,8 @@ export default function LaundryProcessingPage() {
     queryFn: async () => {
       const results = await Promise.all(
         activeOrders.map((o) =>
-          apiClient.get(`/laundry/orders/${o._id}/garments`, { params: { limit: 100 } })
-        )
+          apiClient.get(`/laundry/orders/${o._id}/garments`, { params: { limit: 100 } }),
+        ),
       );
       return results.flatMap((r) => (r.data?.data?.items || []) as LaundryGarment[]);
     },
@@ -100,33 +180,12 @@ export default function LaundryProcessingPage() {
     return map;
   }, [activeOrders]);
 
-  const counts = useMemo(() => {
-    let pending = 0;
-    let done = 0;
+  const orderGroupsAll = useMemo(() => {
+    const groups = new Map<
+      string,
+      { order: LaundryOrder | undefined; orderNumber: string; garments: LaundryGarment[] }
+    >();
     for (const g of poolGarments) {
-      if (g.processingStatus === "PROCESSING_COMPLETE") done += 1;
-      else pending += 1;
-    }
-    return { pending, done, total: poolGarments.length };
-  }, [poolGarments]);
-
-  const filteredGarments = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return poolGarments.filter((g) => {
-      if (tab === "PENDING" && g.processingStatus === "PROCESSING_COMPLETE") return false;
-      if (tab === "DONE" && g.processingStatus !== "PROCESSING_COMPLETE") return false;
-      if (!q) return true;
-      return (
-        g.orderNumber.toLowerCase().includes(q) ||
-        g.barcodeToken.toLowerCase().includes(q) ||
-        g.serviceCode.toLowerCase().includes(q)
-      );
-    });
-  }, [poolGarments, tab, search]);
-
-  const groupedByOrder = useMemo(() => {
-    const groups = new Map<string, { order?: LaundryOrder; orderNumber: string; garments: LaundryGarment[] }>();
-    for (const g of filteredGarments) {
       const existing = groups.get(g.orderId);
       if (existing) {
         existing.garments.push(g);
@@ -138,50 +197,90 @@ export default function LaundryProcessingPage() {
         });
       }
     }
-    return Array.from(groups.entries()).map(([orderId, data]) => ({
-      orderId,
-      ...data,
-    }));
-  }, [filteredGarments, orderMap]);
+    return Array.from(groups.entries()).map(([orderId, data]) => {
+      const pending = data.garments.filter((g) => g.processingStatus !== "PROCESSING_COMPLETE");
+      return {
+        orderId,
+        ...data,
+        pendingGarments: pending,
+        isReadyForPacking: pending.length === 0 && data.garments.length > 0,
+      };
+    });
+  }, [poolGarments, orderMap]);
+
+  const orderCounts = useMemo(() => {
+    let pending = 0;
+    let done = 0;
+    for (const grp of orderGroupsAll) {
+      if (grp.isReadyForPacking) done += 1;
+      else pending += 1;
+    }
+    return { pending, done, all: orderGroupsAll.length };
+  }, [orderGroupsAll]);
+
+  const visibleOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return orderGroupsAll.filter((grp) => {
+      if (tab === "PENDING" && grp.isReadyForPacking) return false;
+      if (tab === "DONE" && !grp.isReadyForPacking) return false;
+      if (!q) return true;
+      const customerName = grp.order?.customer?.displayName?.toLowerCase() || "";
+      return (
+        grp.orderNumber.toLowerCase().includes(q) ||
+        customerName.includes(q) ||
+        grp.garments.some(
+          (g) =>
+            g.garmentNumber.toLowerCase().includes(q) ||
+            g.barcodeToken.toLowerCase().includes(q),
+        )
+      );
+    });
+  }, [orderGroupsAll, tab, search]);
 
   const opMutation = useMutation({
     mutationFn: ({
       action,
       garmentIds,
+      stageOverride,
+      reasonOverride,
     }: {
       action: "START" | "COMPLETE" | "MARK_PROCESSING_COMPLETE" | "REWORK";
       garmentIds?: string[];
+      stageOverride?: string;
+      reasonOverride?: string;
     }) => {
       const ids = garmentIds || selectedGarmentIds;
       const garments = poolGarments.filter((g) => ids.includes(g._id));
+      const targetStage = stageOverride || bulkStage;
       return executeGarmentOperations({
         commandId: crypto.randomUUID(),
         targets: garments.map((g) => ({ garmentId: g._id, expectedRevision: g.revision })),
         action,
-        stage: action === "MARK_PROCESSING_COMPLETE" ? undefined : stage,
+        stage: action === "MARK_PROCESSING_COMPLETE" ? undefined : targetStage,
         stationId: stationId || undefined,
-        reason: action === "REWORK" ? reworkReason || "Quality rework" : undefined,
+        reason: action === "REWORK" ? reasonOverride || reworkReason || "Quality re-wash" : undefined,
       });
     },
     onSuccess: (res, vars) => {
       const applied = res.outcomes?.filter((o: any) => o.outcome === "APPLIED").length || 0;
-      const total = res.outcomes?.length || 0;
-      const label =
+      const stageName = STAGE_LABELS[vars.stageOverride || bulkStage] || vars.stageOverride || bulkStage;
+      const msg =
         vars.action === "MARK_PROCESSING_COMPLETE"
-          ? "marked ready for packing"
+          ? `${applied} clothes marked Ready for Packing.`
           : vars.action === "START"
-          ? `started ${STAGE_LABELS[stage] || stage}`
-          : vars.action === "COMPLETE"
-          ? `completed ${STAGE_LABELS[stage] || stage}`
-          : "sent for rework";
-      setStatusMessage({ text: `${applied}/${total} garment(s) ${label}.` });
+            ? `${applied} clothes moved to ${stageName}.`
+            : vars.action === "COMPLETE"
+              ? `${applied} clothes finished ${stageName}.`
+              : `${applied} clothes sent back for Re-wash.`;
+      setStatusMessage({ text: msg });
       if (!vars.garmentIds) setSelectedGarmentIds([]);
-      setShowReworkInput(false);
+      setReworkOrderId(null);
+      setOpenMenuOrderId(null);
       invalidate();
     },
     onError: (err: any) => {
       setStatusMessage({
-        text: err?.response?.data?.message || err?.message || "Operation failed",
+        text: err?.response?.data?.message || err?.message || "Could not update order",
         isError: true,
       });
     },
@@ -193,14 +292,14 @@ export default function LaundryProcessingPage() {
       return createLaundryBatch({
         commandId: crypto.randomUUID(),
         processingDate: new Date().toISOString(),
-        stage,
+        stage: bulkStage,
         stationId: stationId || undefined,
         targets: garments.map((g) => ({ garmentId: g._id, expectedRevision: g.revision })),
       });
     },
     onSuccess: (res) => {
       setStatusMessage({
-        text: `Created batch ${res.batch?.batchNumber} with ${res.addedCount} garment(s).`,
+        text: `Created batch ${res.batch?.batchNumber} with ${res.addedCount} clothes.`,
       });
       setSelectedGarmentIds([]);
       invalidate();
@@ -226,346 +325,368 @@ export default function LaundryProcessingPage() {
       transferBatchGarments(sourceBatchId, {
         commandId: crypto.randomUUID(),
         garmentIds: selectedGarmentIds,
-        targetStage: stage,
+        targetStage: bulkStage,
         reason: "Batch transfer",
       }),
     onSuccess: (res) => {
-      setStatusMessage({ text: `Transferred ${res.transferredCount} garment(s).` });
+      setStatusMessage({ text: `Transferred ${res.transferredCount} clothes.` });
       setSelectedGarmentIds([]);
       invalidate();
     },
   });
 
-  const toggleOrderSelection = (garments: LaundryGarment[]) => {
-    const ids = garments.map((g) => g._id);
-    const allSelected = ids.every((id) => selectedGarmentIds.includes(id));
-    if (allSelected) {
-      setSelectedGarmentIds((prev) => prev.filter((id) => !ids.includes(id)));
-    } else {
-      setSelectedGarmentIds((prev) => Array.from(new Set([...prev, ...ids])));
-    }
-  };
-
   return (
-    <div className="p-6 space-y-5 max-w-6xl mx-auto">
-      {/* Header */}
+    <div className="p-6 max-w-5xl mx-auto space-y-5">
+      <LaundryStageNav />
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Washing &amp; Processing</h1>
+          <h1 className="text-2xl font-semibold">Washing &amp; Ironing</h1>
           <p className="text-sm text-muted-foreground">
-            Process orders in 1 click, or expand an order to update individual garment tags.
+            Click one button on each order to move clothes from Wash → Dry → Iron → Ready.
           </p>
         </div>
-        <Link
-          href="/laundry/packing"
-          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-muted"
-        >
-          Next: Sorting &amp; Packing ({counts.done} ready)
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
+        {orderCounts.done > 0 && (
+          <Link
+            href="/laundry/packing"
+            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-muted"
+          >
+            Go to Packing &amp; Billing ({orderCounts.done} ready)
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        )}
       </div>
 
-      {/* Feedback Banner */}
       {statusMessage && (
         <div
-          className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-sm ${
+          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-sm ${
             statusMessage.isError
-              ? "border-red-200 bg-red-50 text-red-700"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
+              ? "bg-rose-50 border-rose-200 text-rose-800"
+              : "bg-emerald-50 border-emerald-200 text-emerald-800"
           }`}
         >
           <span>{statusMessage.text}</span>
-          <button type="button" onClick={() => setStatusMessage(null)}>
+          <button onClick={() => setStatusMessage(null)}>
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* Filter Tabs & Search */}
+      {/* Simple Tabs + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border bg-muted/40 p-1 text-xs font-medium">
+        <div className="inline-flex rounded-xl border bg-muted/40 p-1 text-xs font-medium">
           <button
             type="button"
-            onClick={() => {
-              setTab("PENDING");
-              setSelectedGarmentIds([]);
-            }}
-            className={`rounded-md px-3 py-1.5 ${
+            onClick={() => setTab("PENDING")}
+            className={`rounded-lg px-3 py-1.5 transition-colors ${
               tab === "PENDING" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"
             }`}
           >
-            To Process ({counts.pending})
+            Needs Washing ({orderCounts.pending})
           </button>
           <button
             type="button"
-            onClick={() => {
-              setTab("DONE");
-              setSelectedGarmentIds([]);
-            }}
-            className={`rounded-md px-3 py-1.5 ${
+            onClick={() => setTab("DONE")}
+            className={`rounded-lg px-3 py-1.5 transition-colors ${
               tab === "DONE" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"
             }`}
           >
-            Ready for Packing ({counts.done})
+            Ready to Pack ({orderCounts.done})
           </button>
           <button
             type="button"
-            onClick={() => {
-              setTab("ALL");
-              setSelectedGarmentIds([]);
-            }}
-            className={`rounded-md px-3 py-1.5 ${
+            onClick={() => setTab("ALL")}
+            className={`rounded-lg px-3 py-1.5 transition-colors ${
               tab === "ALL" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"
             }`}
           >
-            All ({counts.total})
+            All Orders ({orderCounts.all})
           </button>
         </div>
 
         <div className="relative w-full sm:w-64">
-          <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search order # or tag..."
-            className="w-full rounded-lg border pl-8 pr-3 py-1.5 text-xs bg-background"
+            placeholder="Search customer or order #..."
+            className="w-full rounded-xl border bg-background pl-9 pr-3 py-2 text-xs"
           />
         </div>
       </div>
 
-      {/* Action Bar (shown prominently when garments are selected) */}
+      {/* Bulk Toolbar — ONLY shown when user picks individual clothes */}
       {selectedGarmentIds.length > 0 && (
-        <div className="sticky top-2 z-20 rounded-xl border-2 border-primary/30 bg-card shadow-md p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-semibold">
-              {selectedGarmentIds.length} garment(s) selected
-              <button
-                type="button"
-                onClick={() => setSelectedGarmentIds([])}
-                className="ml-2 font-normal text-muted-foreground underline"
-              >
-                Clear
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => opMutation.mutate({ action: "MARK_PROCESSING_COMPLETE" })}
-                disabled={opMutation.isPending}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Mark Ready for Packing
-              </button>
-
-              <div className="h-5 w-px bg-border hidden sm:block" />
-
-              <select
-                value={stage}
-                onChange={(e) => setStage(e.target.value)}
-                className="rounded border px-2.5 py-1.5 text-xs bg-background"
-              >
-                <option value="WASHING">Washing</option>
-                <option value="DRYING">Drying</option>
-                <option value="IRONING">Ironing</option>
-                <option value="DRY_CLEANING">Dry Cleaning</option>
-              </select>
-
-              {(stations || []).length > 0 && (
-                <select
-                  value={stationId}
-                  onChange={(e) => setStationId(e.target.value)}
-                  className="rounded border px-2.5 py-1.5 text-xs bg-background"
-                >
-                  <option value="">Any machine</option>
-                  {(stations || []).map((s: any) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <button
-                type="button"
-                onClick={() => opMutation.mutate({ action: "START" })}
-                disabled={opMutation.isPending}
-                className="inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
-              >
-                <Play className="h-3 w-3" /> Start
-              </button>
-
-              <button
-                type="button"
-                onClick={() => opMutation.mutate({ action: "COMPLETE" })}
-                disabled={opMutation.isPending}
-                className="rounded border px-2.5 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
-              >
-                Finish Stage
-              </button>
-
-              <button
-                type="button"
-                onClick={() => batchMutation.mutate()}
-                disabled={batchMutation.isPending}
-                className="inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
-              >
-                <Layers className="h-3.5 w-3.5" /> Batch
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowReworkInput((v) => !v)}
-                className="inline-flex items-center gap-1 rounded border border-amber-300 px-2.5 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-50"
-              >
-                <RotateCcw className="h-3.5 w-3.5" /> Rework
-              </button>
-            </div>
+        <div className="sticky top-2 z-10 rounded-xl border bg-card p-3 shadow-md flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <span>{selectedGarmentIds.length} clothes selected</span>
+            <button
+              type="button"
+              onClick={() => setSelectedGarmentIds([])}
+              className="text-muted-foreground underline hover:text-foreground"
+            >
+              Clear
+            </button>
           </div>
-
-          {showReworkInput && (
-            <div className="flex items-center gap-2 pt-1 border-t">
-              <input
-                value={reworkReason}
-                onChange={(e) => setReworkReason(e.target.value)}
-                placeholder="Reason (e.g. Collar stain remains)"
-                className="flex-1 rounded border px-2.5 py-1 text-xs bg-background"
-              />
-              <button
-                type="button"
-                onClick={() => opMutation.mutate({ action: "REWORK" })}
-                disabled={opMutation.isPending}
-                className="rounded bg-amber-600 px-3 py-1 text-xs font-medium text-white"
-              >
-                Send to Rework
-              </button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => opMutation.mutate({ action: "MARK_PROCESSING_COMPLETE" })}
+              disabled={opMutation.isPending}
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Mark Ready for Packing
+            </button>
+            <select
+              value={bulkStage}
+              onChange={(e) => setBulkStage(e.target.value)}
+              className="rounded-lg border px-2.5 py-1.5 text-xs bg-background"
+            >
+              <option value="WASHING">Washing</option>
+              <option value="DRYING">Drying</option>
+              <option value="IRONING">Ironing</option>
+              <option value="DRY_CLEANING">Dry Cleaning</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => opMutation.mutate({ action: "START" })}
+              disabled={opMutation.isPending}
+              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-muted"
+            >
+              <Play className="h-3.5 w-3.5" />
+              Move Selected
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Order-Grouped Garments */}
+      {/* Order Cards */}
       {isLoading ? (
-        <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
-          Loading active orders...
+        <div className="rounded-xl border bg-card p-10 text-center text-sm text-muted-foreground">
+          Loading orders...
         </div>
-      ) : groupedByOrder.length === 0 ? (
-        <div className="rounded-xl border bg-card p-8 text-center space-y-2">
+      ) : visibleOrders.length === 0 ? (
+        <div className="rounded-xl border bg-card p-10 text-center space-y-2">
+          <Sparkles className="h-8 w-8 text-muted-foreground mx-auto" />
           <div className="text-sm font-medium">
-            {tab === "PENDING"
-              ? "All received garments have finished processing!"
-              : "No garments match this filter."}
+            {tab === "PENDING" ? "All caught up! Nothing waiting to wash." : "No matching orders."}
           </div>
-          {tab === "PENDING" && counts.done > 0 && (
-            <Link
-              href="/laundry/packing"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground"
-            >
-              Continue to Sorting &amp; Packing ({counts.done} garments)
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          )}
+          <p className="text-xs text-muted-foreground">
+            Orders appear here after Check-In &amp; Tags.
+          </p>
         </div>
       ) : (
         <div className="space-y-3">
-          {groupedByOrder.map(({ orderId, order, orderNumber, garments }) => {
-            const expanded = Boolean(expandedOrderIds[orderId]);
-            const allSelected = garments.every((g) => selectedGarmentIds.includes(g._id));
-            const someSelected = !allSelected && garments.some((g) => selectedGarmentIds.includes(g._id));
-            const pendingInOrder = garments.filter((g) => g.processingStatus !== "PROCESSING_COMPLETE");
-
-            // Summarize service codes & statuses
-            const statusSummary = garments.reduce<Record<string, number>>((acc, g) => {
-              acc[g.processingStatus] = (acc[g.processingStatus] || 0) + 1;
-              return acc;
-            }, {});
+          {visibleOrders.map(({ orderId, order, orderNumber, garments, pendingGarments, isReadyForPacking }) => {
+            const badge = getOrderStageBadge(garments, pendingGarments);
+            const nextStep = getNextStepForOrder(pendingGarments);
+            const showTags = Boolean(pickTagsOrderIds[orderId]);
+            const showHistory = Boolean(historyOrderIds[orderId]);
+            const totalKg = (order?.serviceGroups || []).reduce(
+              (sum, sg) => sum + (sg.receivedQuantity ?? sg.collectedQuantity ?? 0),
+              0,
+            );
+            const serviceSummary = (order?.serviceGroups || [])
+              .map((sg) => getServiceLabel(sg.code, settings))
+              .join(", ");
 
             return (
-              <div key={orderId} className="rounded-xl border bg-card overflow-hidden">
-                {/* Order Summary Row */}
-                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      ref={(el) => {
-                        if (el) el.indeterminate = someSelected;
-                      }}
-                      onChange={() => toggleOrderSelection(garments)}
-                      className="h-4 w-4 rounded"
-                      aria-label={`Select all garments in ${orderNumber}`}
-                    />
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-sm">{orderNumber}</span>
-                        {order?.customer?.displayName && (
-                          <span className="text-xs text-muted-foreground">
-                            · {order.customer.displayName}
-                          </span>
-                        )}
-                        {order?.priority === "URGENT" && (
-                          <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700">
-                            URGENT
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-muted-foreground">
-                        <span>{garments.length} garment(s)</span>
-                        {Object.entries(statusSummary).map(([status, count]) => (
+              <div key={orderId} className="rounded-xl border bg-card shadow-sm">
+                <div className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  {/* Left: Customer, Order Info, and 4-Step Progress */}
+                  <div className="space-y-2 flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-base text-foreground">
+                        {order?.customer?.displayName || orderNumber}
+                      </span>
+                      <span className="text-xs text-muted-foreground font-mono">{orderNumber}</span>
+                      <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.className}`}>
+                        {badge.label}
+                      </span>
+                      {order?.priority === "URGENT" && (
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                          URGENT
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
+                      {serviceSummary && <span className="font-medium text-foreground">{serviceSummary}</span>}
+                      {totalKg > 0 && <span>· {totalKg} Kg</span>}
+                      <span>· {garments.length} clothes</span>
+                      {order?.promisedReturnAt && (
+                        <span>· Ready by {formatHumanDate(order.promisedReturnAt)}</span>
+                      )}
+                    </div>
+
+                    {/* Visual 4-Step Progress Strip */}
+                    <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
+                      {WORK_STEPS.map((s, idx) => {
+                        const isDone = badge.stepIndex > idx || (isReadyForPacking && idx === 3);
+                        const isCurrent = !isReadyForPacking && badge.stepIndex === idx;
+                        return (
                           <span
-                            key={status}
-                            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                              STATUS_BADGE[status] || "bg-muted text-foreground"
+                            key={s.key}
+                            className={`rounded-md px-2 py-0.5 text-[11px] border ${
+                              isDone
+                                ? "bg-emerald-50 border-emerald-200 text-emerald-700 font-medium"
+                                : isCurrent
+                                  ? "bg-amber-50 border-amber-300 text-amber-800 font-semibold"
+                                  : "bg-muted/30 border-border text-muted-foreground"
                             }`}
                           >
-                            {count} {status.replaceAll("_", " ")}
+                            {isDone ? "✓ " : ""}
+                            {s.label}
                           </span>
-                        ))}
-                      </div>
+                        );
+                      })}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {pendingInOrder.length > 0 && (
+                  {/* Right: ONE Clear Next Action + History + More */}
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                    {!isReadyForPacking ? (
                       <button
                         type="button"
+                        disabled={opMutation.isPending}
                         onClick={() =>
                           opMutation.mutate({
-                            action: "MARK_PROCESSING_COMPLETE",
-                            garmentIds: pendingInOrder.map((g) => g._id),
+                            action: nextStep.action,
+                            garmentIds: pendingGarments.map((g) => g._id),
+                            stageOverride: nextStep.stage,
                           })
                         }
-                        disabled={opMutation.isPending}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        {nextStep.action === "MARK_PROCESSING_COMPLETE" ? (
+                          <CheckCircle2 className="h-4 w-4" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}
+                        {nextStep.label}
+                      </button>
+                    ) : (
+                      <Link
+                        href="/laundry/packing"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        Complete All ({pendingInOrder.length})
-                      </button>
+                        Ready for Packing →
+                      </Link>
                     )}
 
                     <button
                       type="button"
                       onClick={() =>
-                        setExpandedOrderIds((prev) => ({ ...prev, [orderId]: !expanded }))
+                        setHistoryOrderIds((prev) => ({ ...prev, [orderId]: !showHistory }))
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-muted"
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-2 text-xs hover:bg-muted ${
+                        showHistory ? "bg-muted font-medium" : ""
+                      }`}
                     >
-                      {expanded ? (
-                        <>
-                          <ChevronDown className="h-3.5 w-3.5" /> Hide Tags
-                        </>
-                      ) : (
-                        <>
-                          <ChevronRight className="h-3.5 w-3.5" /> Pick Tags ({garments.length})
-                        </>
-                      )}
+                      <Clock className="h-3.5 w-3.5" />
+                      History
                     </button>
+
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenMenuOrderId((prev) => (prev === orderId ? null : orderId))
+                        }
+                        className="inline-flex items-center justify-center rounded-lg border p-2 text-xs hover:bg-muted"
+                        title="More actions"
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                      </button>
+                      {openMenuOrderId === orderId && (
+                        <div className="absolute right-0 mt-1 w-48 rounded-xl border bg-card p-1 shadow-lg z-20 text-xs">
+                          {!isReadyForPacking && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                opMutation.mutate({
+                                  action: "MARK_PROCESSING_COMPLETE",
+                                  garmentIds: pendingGarments.map((g) => g._id),
+                                })
+                              }
+                              className="w-full text-left rounded-lg px-3 py-2 hover:bg-muted font-medium text-emerald-700"
+                            >
+                              Skip to Ready for Packing
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPickTagsOrderIds((prev) => ({ ...prev, [orderId]: !showTags }));
+                              setOpenMenuOrderId(null);
+                            }}
+                            className="w-full text-left rounded-lg px-3 py-2 hover:bg-muted"
+                          >
+                            {showTags ? "Hide Individual Clothes" : `Pick Individual Clothes (${garments.length})`}
+                          </button>
+                          {!isReadyForPacking && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReworkOrderId(orderId);
+                                setOpenMenuOrderId(null);
+                              }}
+                              className="w-full text-left rounded-lg px-3 py-2 hover:bg-muted text-rose-700"
+                            >
+                              Send Back for Re-wash
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                {/* Expandable Individual Garment Tags */}
-                {expanded && (
+                {/* Inline Re-wash Prompt */}
+                {reworkOrderId === orderId && (
+                  <div className="border-t bg-rose-50/50 px-4 py-3 flex flex-wrap items-center gap-2 text-xs">
+                    <RotateCcw className="h-3.5 w-3.5 text-rose-600" />
+                    <input
+                      value={reworkReason}
+                      onChange={(e) => setReworkReason(e.target.value)}
+                      placeholder="Reason for re-wash (e.g. tough stain)"
+                      className="flex-1 min-w-[200px] rounded-lg border bg-background px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        opMutation.mutate({
+                          action: "REWORK",
+                          garmentIds: pendingGarments.map((g) => g._id),
+                          stageOverride: "REWORK",
+                          reasonOverride: reworkReason,
+                        })
+                      }
+                      className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-700"
+                    >
+                      Confirm Re-wash
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReworkOrderId(null)}
+                      className="px-2 py-1 text-muted-foreground hover:text-foreground"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+
+                {/* Expandable Work History Timeline */}
+                {showHistory && order && (
+                  <div className="border-t bg-muted/15 px-4 py-3">
+                    <LaundryWorkTimeline order={order} workspaceId={workspaceId} />
+                  </div>
+                )}
+
+                {/* Optional Individual Clothes Picker */}
+                {showTags && (
                   <div className="border-t bg-muted/20 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                     {garments.map((g) => {
                       const checked = selectedGarmentIds.includes(g._id);
@@ -582,33 +703,26 @@ export default function LaundryProcessingPage() {
                               checked={checked}
                               onChange={() =>
                                 setSelectedGarmentIds((prev) =>
-                                  checked ? prev.filter((id) => id !== g._id) : [...prev, g._id]
+                                  checked ? prev.filter((id) => id !== g._id) : [...prev, g._id],
                                 )
                               }
                             />
                             <div>
                               <div className="font-medium">
-                                {g.serviceCode} #{g.sequenceNumber}/{g.categoryTotal}
+                                {getServiceLabel(g.serviceCode, settings)} #{g.sequenceNumber}/{g.categoryTotal}
                               </div>
                               <div className="text-[11px] text-muted-foreground font-mono">
                                 {g.barcodeToken}
                               </div>
                             </div>
                           </div>
-                          <div className="text-right">
-                            <span
-                              className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                                STATUS_BADGE[g.processingStatus] || ""
-                              }`}
-                            >
-                              {g.processingStatus.replaceAll("_", " ")}
-                            </span>
-                            {g.activeStage && (
-                              <div className="text-[10px] text-muted-foreground mt-0.5">
-                                {STAGE_LABELS[g.activeStage] || g.activeStage}
-                              </div>
-                            )}
-                          </div>
+                          <span className="text-[11px] text-muted-foreground">
+                            {g.processingStatus === "PROCESSING_COMPLETE"
+                              ? "Ready"
+                              : g.activeStage
+                                ? STAGE_LABELS[g.activeStage] || g.activeStage
+                                : "Not Started"}
+                          </span>
                         </label>
                       );
                     })}
@@ -620,105 +734,93 @@ export default function LaundryProcessingPage() {
         </div>
       )}
 
-      {/* Optional Batches & Machines Section (Collapsed by Default) */}
-      <div className="rounded-xl border bg-card">
+      {/* Advanced Machine & Batch Setup (Hidden/Collapsed for Non-Techies) */}
+      <div className="pt-2">
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}
-          className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium hover:bg-muted/30"
+          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
         >
-          <span>
-            Machines, Stations &amp; Daily Batches ({(batchesData?.items || []).length} batches ·{" "}
-            {(stations || []).length} machines)
-          </span>
-          {showAdvanced ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
+          <Layers className="h-3.5 w-3.5" />
+          Advanced: Machines &amp; Daily Batches ({(batchesData?.items || []).length} batches · {(stations || []).length} machines)
         </button>
 
         {showAdvanced && (
-          <div className="border-t p-4 grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Daily Processing Batches
-              </div>
+          <div className="mt-2 rounded-xl border bg-card p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-2">
+              <div className="font-medium">Daily Processing Batches</div>
               <div className="flex gap-2">
                 <select
                   value={transferBatchId}
                   onChange={(e) => setTransferBatchId(e.target.value)}
-                  className="flex-1 rounded border px-2 py-1 text-xs bg-background"
+                  className="flex-1 rounded-lg border px-2 py-1.5 bg-background"
                 >
-                  <option value="">Transfer selected garments from batch...</option>
+                  <option value="">Select batch to transfer...</option>
                   {(batchesData?.items || []).map((b: any) => (
                     <option key={b._id} value={b._id}>
-                      {b.batchNumber}
+                      {b.batchNumber} ({b.stage})
                     </option>
                   ))}
                 </select>
                 <button
                   type="button"
-                  onClick={() => transferBatchId && transferMutation.mutate(transferBatchId)}
                   disabled={!transferBatchId || selectedGarmentIds.length === 0}
-                  className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium disabled:opacity-50"
+                  onClick={() => transferBatchId && transferMutation.mutate(transferBatchId)}
+                  className="rounded-lg border px-2.5 py-1.5 disabled:opacity-50"
                 >
-                  <ArrowRightLeft className="h-3.5 w-3.5" /> Transfer
+                  Transfer
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedGarmentIds.length === 0}
+                  onClick={() => batchMutation.mutate()}
+                  className="rounded-lg border px-2.5 py-1.5 disabled:opacity-50"
+                >
+                  New Batch
                 </button>
               </div>
-              {(batchesData?.items || []).length === 0 ? (
-                <div className="text-xs text-muted-foreground">No batches created yet.</div>
-              ) : (
-                (batchesData?.items || []).map((b: any) => (
-                  <div key={b._id} className="rounded border p-2.5 text-xs flex justify-between">
-                    <span className="font-medium">
-                      {b.batchNumber} · {b.stage || "General"}
-                    </span>
-                    <span className="text-muted-foreground">
-                      {b.garmentCount} garments · {b.status}
-                    </span>
-                  </div>
-                ))
-              )}
             </div>
 
-            <div className="space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Machines &amp; Stations
-              </div>
+            <div className="space-y-2">
+              <div className="font-medium">Machines / Stations</div>
               <div className="flex gap-2">
+                <select
+                  value={stationId}
+                  onChange={(e) => setStationId(e.target.value)}
+                  className="rounded-lg border px-2 py-1.5 bg-background"
+                >
+                  <option value="">Any machine</option>
+                  {(stations || []).map((s: any) => (
+                    <option key={s._id} value={s._id}>
+                      {s.name} ({s.type})
+                    </option>
+                  ))}
+                </select>
                 <input
                   value={newStationName}
                   onChange={(e) => setNewStationName(e.target.value)}
-                  placeholder="Station name (e.g. Washer 1)"
-                  className="flex-1 rounded border px-2.5 py-1 text-xs"
+                  placeholder="Add machine (e.g. Washer 1)"
+                  className="flex-1 rounded-lg border px-2 py-1.5 bg-background"
                 />
                 <select
                   value={newStationType}
                   onChange={(e) => setNewStationType(e.target.value)}
-                  className="rounded border px-2 py-1 text-xs bg-background"
+                  className="rounded-lg border px-2 py-1.5 bg-background"
                 >
                   <option value="WASHER">Washer</option>
                   <option value="DRYER">Dryer</option>
-                  <option value="IRONING">Ironing</option>
-                  <option value="DRY_CLEANING">Dry Cleaning</option>
-                  <option value="OTHER">Other</option>
+                  <option value="IRON_PRESS">Iron</option>
                 </select>
                 <button
                   type="button"
-                  onClick={() => stationMutation.mutate()}
                   disabled={!newStationName.trim()}
-                  className="inline-flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                  onClick={() => stationMutation.mutate()}
+                  className="rounded-lg border px-2.5 py-1.5 disabled:opacity-50"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Add
+                  <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
-              {(stations || []).length === 0 ? (
-                <div className="text-xs text-muted-foreground">No machines added yet.</div>
-              ) : (
-                (stations || []).map((s: any) => (
-                  <div key={s._id} className="rounded border p-2 text-xs flex justify-between">
-                    <span className="font-medium">{s.name}</span>
-                    <span className="text-muted-foreground">{s.type}</span>
-                  </div>
-                ))
-              )}
             </div>
           </div>
         )}

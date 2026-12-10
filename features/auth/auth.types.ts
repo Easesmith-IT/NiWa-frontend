@@ -3,6 +3,20 @@ export interface LoginPayload {
   password: string;
 }
 
+export interface OtpRequestPayload {
+  phone: string;
+}
+
+export interface OtpRequestResponse {
+  message: string;
+  expiresInSeconds: number;
+}
+
+export interface OtpVerifyPayload {
+  phone: string;
+  otp: string;
+}
+
 export interface LoginResponse {
   accessToken?: string;
   token?: string;
@@ -21,6 +35,7 @@ export interface LoginResponse {
   user?: {
     id: string;
     email: string;
+    phone?: string;
     name: string;
     platformRole?: string;
   };

@@ -155,6 +155,14 @@ export async function convertQuoteToSalesOrder(quoteId: string, locationId?: str
 export type InvoiceStatus = "DRAFT" | "ISSUED" | "VOID";
 export type PaymentStatus = "UNPAID" | "PARTIAL" | "PAID";
 
+export interface InvoiceTaxBreakdownItem {
+  taxConfigurationId?: string | null;
+  taxCode?: string | null;
+  taxType: "CGST" | "SGST" | "IGST" | "CESS" | "VAT" | "OTHER";
+  ratePercent: number;
+  amount: number;
+}
+
 export interface InvoiceItem {
   _id: string;
   invoiceId: string;
@@ -166,6 +174,7 @@ export interface InvoiceItem {
   discountAmount: number;
   netAmount: number;
   taxAmount: number;
+  taxBreakdown?: InvoiceTaxBreakdownItem[];
   grandTotal: number;
   paidAmount: number;
   balanceDue: number;
@@ -267,7 +276,7 @@ export const cancelInvoice = voidInvoice;
 // PAYMENT API & TYPES (PHASE F)
 // ==========================================
 
-export type PaymentMethod = "CASH" | "BANK_TRANSFER" | "CREDIT_CARD" | "UPI" | "OTHER";
+export type PaymentMethod = "CASH" | "BANK_TRANSFER" | "CREDIT_CARD" | "DEBIT_CARD" | "UPI" | "OTHER";
 export type PaymentRecordStatus = "COMPLETED" | "VOIDED";
 
 export interface PaymentItem {
@@ -512,6 +521,24 @@ export async function getOrderReturns(orderId: string): Promise<PaginatedReturns
 // WORKSPACE INVOICE SETTINGS
 // ==========================================
 
+export interface InvoiceDesignConfig {
+  accentColor?: string;
+  paperSize?: "A4" | "LETTER";
+  showWatermark?: boolean;
+  showAmountInWords?: boolean;
+  showPaymentInstructions?: boolean;
+  showSignatory?: boolean;
+  showSku?: boolean;
+  showUpiQr?: boolean;
+  showTaxBreakdown?: boolean;
+}
+
+export interface DefaultInvoiceTaxConfig {
+  enabled?: boolean;
+  mode?: "CGST_SGST" | "IGST";
+  ratePercent?: number;
+}
+
 export interface WorkspaceInvoiceSettings {
   workspaceId?: string;
   defaultCurrency?: string | null;
@@ -521,6 +548,14 @@ export interface WorkspaceInvoiceSettings {
   phone?: string | null;
   taxId?: string | null;
   website?: string | null;
+  logoUrl?: string | null;
+  shortName?: string | null;
+  documentTitle?: string | null;
+  taxLabel?: string | null;
+  signatoryLabel?: string | null;
+  signatureUrl?: string | null;
+  design?: InvoiceDesignConfig;
+  defaultTax?: DefaultInvoiceTaxConfig;
   bankName?: string | null;
   accountHolderName?: string | null;
   accountNumber?: string | null;
@@ -535,7 +570,7 @@ export type UpdateInvoiceSettingsInput = Partial<WorkspaceInvoiceSettings>;
 
 export async function getInvoiceSettings(): Promise<WorkspaceInvoiceSettings | null> {
   const res = await apiClient.get<{ success: boolean; data: WorkspaceInvoiceSettings | null }>(
-    "/api/sales/invoices/settings"
+    "/settings/invoice"
   );
   return res.data?.data || null;
 }
@@ -544,8 +579,23 @@ export async function updateInvoiceSettings(
   data: UpdateInvoiceSettingsInput
 ): Promise<WorkspaceInvoiceSettings> {
   const res = await apiClient.put<{ success: boolean; data: WorkspaceInvoiceSettings }>(
-    "/api/sales/invoices/settings",
+    "/settings/invoice",
     data
+  );
+  return res.data.data;
+}
+
+export async function uploadInvoiceAsset(
+  file: File,
+  kind: "logo" | "signature"
+): Promise<{ url: string; key: string }> {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("kind", kind);
+  const res = await apiClient.post<{ success: boolean; data: { url: string; key: string } }>(
+    "/settings/invoice/upload",
+    formData,
+    { headers: { "Content-Type": "multipart/form-data" } }
   );
   return res.data.data;
 }

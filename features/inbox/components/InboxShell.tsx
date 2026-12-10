@@ -237,6 +237,7 @@ export const InboxShell: React.FC<InboxShellProps> = ({ orchestration }) => {
           isTransferringAgent={transferAgentMutation.isPending}
           messageList={
             <ChatMessageList
+              contactId={detail?.contact?._id}
               hasMoreOlderMessages={hasMoreOlderMessages}
               isLoadingDetail={detailQuery.isLoading}
               isLoadingNextBatch={isLoadingNextBatch}

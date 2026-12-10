@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import JsBarcode from "jsbarcode";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Printer, CheckCircle2, Tag, SlidersHorizontal } from "lucide-react";
+import { Printer, CheckCircle2, Tag, ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import {
   useLaundryOrders,
   useLaundryOrder,
@@ -13,19 +16,30 @@ import {
   createTagPrintJob,
   adjustOrderGarments,
 } from "../../../../features/laundry/laundry-api";
+import { LaundryStageNav } from "../../../../features/laundry/LaundryStageNav";
+import {
+  LIFECYCLE_UI,
+  defaultReadyByInput,
+  formatHumanDate,
+  getServiceLabel,
+} from "../../../../features/laundry/laundry-labels";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 
 export default function LaundryReceivingPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
+  const searchParams = useSearchParams();
   const qc = useQueryClient();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [groupInputs, setGroupInputs] = useState<
     Record<string, { receivedKg: string; garmentCount: string; dcVariantId: string; dcPieces: string; discrepancyReason: string }>
   >({});
-  const [promisedReturnAt, setPromisedReturnAt] = useState("");
+  const [promisedReturnAt, setPromisedReturnAt] = useState(() => defaultReadyByInput(24));
+  const printFrame = useRef<HTMLIFrameElement>(null);
+  const tagPreview = useRef<HTMLDivElement>(null);
   const [printJob, setPrintJob] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showIndividualTags, setShowIndividualTags] = useState(false);
 
   // Post-allocation garment adjustment state
   const [retireIds, setRetireIds] = useState<string[]>([]);
@@ -33,17 +47,43 @@ export default function LaundryReceivingPage() {
   const [adjustGroupId, setAdjustGroupId] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
 
+  useEffect(() => {
+    const orderId = searchParams.get("orderId");
+    if (orderId) setSelectedId(orderId);
+  }, [searchParams]);
+
   const { data: settings } = useLaundrySettings();
   const { data: ordersData } = useLaundryOrders({ limit: 50 });
   const { data: detail } = useLaundryOrder(selectedId);
+
+  const orders = ordersData?.items || [];
+
+  useEffect(() => {
+    if (!selectedId && orders.length > 0) {
+      const needsCheckIn = orders.find(
+        (o) =>
+          o.lifecycle === "COLLECTED" ||
+          (o.lifecycle === "REQUESTED" && o.arrivalMethod === "COUNTER_DROP_OFF")
+      );
+      setSelectedId((needsCheckIn || orders[0])._id);
+    }
+  }, [orders, selectedId]);
 
   const receiveMutation = useMutation({
     mutationFn: () => {
       if (!detail?.order) throw new Error("Select an order first");
       const serviceGroups = detail.order.serviceGroups.map((g) => {
+        const defaultCount =
+          g.garmentCount ??
+          (g.code === "DC" ? g.dcItems?.reduce((sum, item) => sum + (item.pieces || 0), 0) : null);
         const entry = groupInputs[g.groupId] || {
-          receivedKg: String(g.collectedQuantity || 3),
-          garmentCount: String(g.garmentCount || 5),
+          receivedKg:
+            g.collectedQuantity != null
+              ? String(g.collectedQuantity)
+              : g.receivedQuantity != null
+                ? String(g.receivedQuantity)
+                : "",
+          garmentCount: defaultCount != null ? String(defaultCount) : "",
           dcVariantId: g.dcItems?.[0]?.productVariantId || settings?.dcItemRates?.[0]?.productVariantId || "",
           dcPieces: String(g.dcItems?.[0]?.pieces || 1),
           discrepancyReason: "",
@@ -61,8 +101,8 @@ export default function LaundryReceivingPage() {
         return {
           groupId: g.groupId,
           code: g.code,
-          receivedQuantity: Number(entry.receivedKg || 3),
-          garmentCount: Number(entry.garmentCount || 1),
+          receivedQuantity: Number(entry.receivedKg || g.collectedQuantity || 0),
+          garmentCount: Number(entry.garmentCount || defaultCount || 1),
           discrepancyReason: entry.discrepancyReason || undefined,
         };
       });
@@ -78,7 +118,7 @@ export default function LaundryReceivingPage() {
       setErrorMsg(null);
       qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
     },
-    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Receiving failed"),
+    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Check-in failed"),
   });
 
   const adjustMutation = useMutation({
@@ -101,102 +141,213 @@ export default function LaundryReceivingPage() {
       setErrorMsg(null);
       qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
     },
-    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Adjustment failed"),
+    onError: (err: any) => setErrorMsg(err?.response?.data?.message || err?.message || "Update failed"),
   });
 
   const printMutation = useMutation({
     mutationFn: (garmentIds?: string[]) =>
       createTagPrintJob(detail!.order._id, garmentIds ? { garmentIds } : {}),
     onSuccess: (job) => {
-      setPrintJob(job);
-      setTimeout(() => window.print(), 150);
+      flushSync(() => setPrintJob(job));
+      const frame = printFrame.current!.contentWindow!;
+      const page = frame.document;
+      const { paperWidthMm, paperHeightMm } = job.tags[0];
+      const style = page.createElement("style");
+      style.textContent = `@page { size: ${paperWidthMm}mm ${paperHeightMm}mm; margin: 0 }
+        body { margin: 0 } body > svg { display: block; break-inside: avoid }
+        body > svg + svg { break-before: page }`;
+      page.head.replaceChildren(style);
+      page.body.replaceChildren(...Array.from(tagPreview.current!.children, tag => tag.cloneNode(true)));
+      frame.print();
     },
   });
 
+  const activeGarments = (detail?.garments || []).filter((g) => g.processingStatus !== "RETIRED");
+
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-6 space-y-5 max-w-7xl mx-auto">
+      <LaundryStageNav />
+
       <div>
-        <h1 className="text-2xl font-semibold">Receiving & Garment Tags</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Check-In &amp; Clothes Tags</h1>
         <p className="text-sm text-muted-foreground">
-          Verify multi-service weights and DC piece counts, adjust allocated garments, and print tags.
+          Confirm the weight or number of clothes and print tags to attach to each piece.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="rounded-lg border bg-card p-3 space-y-2">
-          <div className="text-xs font-semibold uppercase text-muted-foreground">Orders</div>
-          {(ordersData?.items || []).map((o) => (
-            <button
-              key={o._id}
-              onClick={() => {
-                setSelectedId(o._id);
-                setPrintJob(null);
-                setRetireIds([]);
-                setErrorMsg(null);
-              }}
-              className={`w-full text-left rounded-lg border p-2.5 text-sm ${
-                selectedId === o._id ? "border-primary bg-muted/60" : "hover:bg-muted/30"
-              }`}
-            >
-              <div className="flex justify-between font-medium">
-                <span>{o.orderNumber}</span>
-                <span className="text-xs">{o.lifecycle}</span>
-              </div>
-              <div className="text-xs text-muted-foreground">{o.customer.displayName}</div>
-            </button>
-          ))}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Orders list */}
+        <div className="lg:col-span-4 rounded-xl border bg-card p-3 space-y-2">
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground px-1">
+            Orders
+          </div>
+          {orders.length === 0 ? (
+            <div className="p-6 text-center text-xs text-muted-foreground">No orders yet.</div>
+          ) : (
+            orders.map((o) => {
+              const ui = LIFECYCLE_UI[o.lifecycle];
+              return (
+                <button
+                  key={o._id}
+                  onClick={() => {
+                    setSelectedId(o._id);
+                    setPrintJob(null);
+                    setRetireIds([]);
+                    setErrorMsg(null);
+                    setShowIndividualTags(false);
+                  }}
+                  className={`w-full text-left rounded-lg border p-3 text-sm transition-colors ${
+                    selectedId === o._id ? "border-primary bg-muted/60" : "hover:bg-muted/30"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">{o.customer.displayName}</span>
+                    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${ui.badgeClass}`}>
+                      {ui.label}
+                    </span>
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-0.5">{o.orderNumber}</div>
+                </button>
+              );
+            })
+          )}
         </div>
 
-        <div className="lg:col-span-2 space-y-6">
+        {/* Detail area */}
+        <div className="lg:col-span-8 space-y-5">
           {!detail ? (
-            <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
-              Select an order to verify receiving, adjust garments, or print tags.
+            <div className="rounded-xl border bg-card p-10 text-center text-sm text-muted-foreground">
+              Select an order on the left to check in clothes or print tags.
             </div>
           ) : (
             <>
-              <div className="rounded-lg border bg-card p-4 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-semibold">
-                    {detail.order.orderNumber} — {detail.order.customer.displayName}
-                  </h2>
-                  <span className="text-xs rounded-full border px-2.5 py-0.5">
-                    {detail.order.lifecycle}
+              <div className="rounded-xl border bg-card p-5 space-y-5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-semibold">{detail.order.customer.displayName}</h2>
+                    <p className="text-xs text-muted-foreground">
+                      {detail.order.orderNumber} · Ready by {formatHumanDate(detail.order.promisedReturnAt)}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+                      LIFECYCLE_UI[detail.order.lifecycle].badgeClass
+                    }`}
+                  >
+                    {LIFECYCLE_UI[detail.order.lifecycle].label}
                   </span>
                 </div>
 
                 {errorMsg && (
-                  <div className="rounded bg-red-50 border border-red-200 p-2 text-xs text-red-700">
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
                     {errorMsg}
                   </div>
                 )}
 
+                {/* Order Details Summary */}
+                <div className="border-t pt-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold uppercase tracking-wide text-muted-foreground">
+                      Order Details
+                    </span>
+                    <span className="text-muted-foreground">
+                      Total:{" "}
+                      <span className="font-medium text-foreground">
+                        {detail.order.serviceGroups.reduce(
+                          (sum, g) => sum + (g.receivedQuantity ?? g.collectedQuantity ?? 0),
+                          0,
+                        )}{" "}
+                        Kg
+                      </span>
+                      {" · "}
+                      <span className="font-medium text-foreground">
+                        {detail.order.serviceGroups.reduce(
+                          (sum, g) =>
+                            sum +
+                            (g.garmentCount ??
+                              (g.code === "DC"
+                                ? g.dcItems?.reduce((s, d) => s + (d.pieces || 0), 0)
+                                : 0)),
+                          0,
+                        )}{" "}
+                        clothes
+                      </span>
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {detail.order.serviceGroups.map((g) => {
+                      const kg = g.receivedQuantity ?? g.collectedQuantity;
+                      const count =
+                        g.garmentCount ??
+                        (g.code === "DC"
+                          ? g.dcItems?.reduce((s, d) => s + (d.pieces || 0), 0)
+                          : null);
+                      return (
+                        <div
+                          key={g.groupId}
+                          className="flex items-center justify-between rounded-lg bg-muted/30 px-3 py-1.5"
+                        >
+                          <span className="font-medium text-foreground">
+                            {getServiceLabel(g.code, settings)}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {g.code === "DC"
+                              ? `${count ?? 0} pcs`
+                              : [
+                                  kg != null ? `${kg} Kg` : null,
+                                  count != null ? `${count} clothes` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ") || "—"}
+                            {g.garmentCountNote ? ` (${g.garmentCountNote})` : ""}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Check-In Form (only when order needs check-in) */}
                 {(detail.order.lifecycle === "COLLECTED" ||
                   (detail.order.lifecycle === "REQUESTED" &&
                     detail.order.arrivalMethod === "COUNTER_DROP_OFF")) && (
-                  <div className="space-y-3 text-sm">
+                  <div className="space-y-3 border-t pt-4 text-sm">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Confirm Weight &amp; Clothes Count
+                    </div>
                     {detail.order.lifecycle === "REQUESTED" && (
-                      <div>
-                        <label className="text-xs font-medium">Promised Return Date/Time</label>
+                      <label className="block text-xs text-muted-foreground">
+                        Ready By
                         <input
                           type="datetime-local"
                           value={promisedReturnAt}
                           onChange={(e) => setPromisedReturnAt(e.target.value)}
-                          className="w-full rounded border px-3 py-1.5 text-sm"
+                          className="mt-1 w-full rounded-lg border px-3 py-2 text-sm text-foreground bg-background"
                         />
-                      </div>
+                      </label>
                     )}
                     {detail.order.serviceGroups.map((g) => {
+                      const defaultCount =
+                        g.garmentCount ??
+                        (g.code === "DC"
+                          ? g.dcItems?.reduce((sum, item) => sum + (item.pieces || 0), 0)
+                          : null);
                       const entry = groupInputs[g.groupId] || {
-                        receivedKg: String(g.collectedQuantity || 3),
-                        garmentCount: String(g.garmentCount || 5),
+                        receivedKg:
+                          g.collectedQuantity != null
+                            ? String(g.collectedQuantity)
+                            : g.receivedQuantity != null
+                              ? String(g.receivedQuantity)
+                              : "",
+                        garmentCount: defaultCount != null ? String(defaultCount) : "",
                         dcVariantId: g.dcItems?.[0]?.productVariantId || settings?.dcItemRates?.[0]?.productVariantId || "",
                         dcPieces: String(g.dcItems?.[0]?.pieces || 1),
                         discrepancyReason: "",
                       };
                       return (
-                        <div key={g.groupId} className="rounded border p-3 space-y-2 bg-muted/20">
-                          <div className="text-xs font-semibold">{g.code} ({g.billingMode})</div>
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        <div key={g.groupId} className="rounded-xl border p-3.5 space-y-2.5 bg-muted/20">
+                          <div className="text-xs font-semibold">{getServiceLabel(g.code, settings)}</div>
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                             {g.code === "DC" ? (
                               <>
                                 <select
@@ -207,9 +358,9 @@ export default function LaundryReceivingPage() {
                                       [g.groupId]: { ...entry, dcVariantId: e.target.value },
                                     }))
                                   }
-                                  className="rounded border px-2 py-1.5 text-xs bg-background"
+                                  className="rounded-lg border px-2.5 py-2 text-xs bg-background"
                                 >
-                                  <option value="">Collected / Default DC item</option>
+                                  <option value="">Choose item...</option>
                                   {(settings?.dcItemRates || []).map((r) => (
                                     <option key={r.productVariantId} value={r.productVariantId}>
                                       {r.label} (₹{r.ratePerPiece})
@@ -226,50 +377,57 @@ export default function LaundryReceivingPage() {
                                       [g.groupId]: { ...entry, dcPieces: e.target.value },
                                     }))
                                   }
-                                  placeholder="DC pieces"
-                                  className="rounded border px-2 py-1.5 text-xs"
+                                  placeholder="No. of pieces"
+                                  className="rounded-lg border px-2.5 py-2 text-xs bg-background"
                                 />
                               </>
                             ) : (
                               <>
-                                <input
-                                  type="number"
-                                  step="0.1"
-                                  value={entry.receivedKg}
-                                  onChange={(e) =>
-                                    setGroupInputs((prev) => ({
-                                      ...prev,
-                                      [g.groupId]: { ...entry, receivedKg: e.target.value },
-                                    }))
-                                  }
-                                  placeholder="Verified kg"
-                                  className="rounded border px-2 py-1.5 text-xs"
-                                />
-                                <input
-                                  type="number"
-                                  value={entry.garmentCount}
-                                  onChange={(e) =>
-                                    setGroupInputs((prev) => ({
-                                      ...prev,
-                                      [g.groupId]: { ...entry, garmentCount: e.target.value },
-                                    }))
-                                  }
-                                  placeholder="Tag count"
-                                  className="rounded border px-2 py-1.5 text-xs"
-                                />
+                                <label className="text-[11px] text-muted-foreground">
+                                  Weight (Kg)
+                                  <input
+                                    type="number"
+                                    step="0.1"
+                                    value={entry.receivedKg}
+                                    onChange={(e) =>
+                                      setGroupInputs((prev) => ({
+                                        ...prev,
+                                        [g.groupId]: { ...entry, receivedKg: e.target.value },
+                                      }))
+                                    }
+                                    className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs text-foreground bg-background"
+                                  />
+                                </label>
+                                <label className="text-[11px] text-muted-foreground">
+                                  No. of Clothes (Tags)
+                                  <input
+                                    type="number"
+                                    value={entry.garmentCount}
+                                    onChange={(e) =>
+                                      setGroupInputs((prev) => ({
+                                        ...prev,
+                                        [g.groupId]: { ...entry, garmentCount: e.target.value },
+                                      }))
+                                    }
+                                    className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs text-foreground bg-background"
+                                  />
+                                </label>
                               </>
                             )}
-                            <input
-                              value={entry.discrepancyReason}
-                              onChange={(e) =>
-                                setGroupInputs((prev) => ({
-                                  ...prev,
-                                  [g.groupId]: { ...entry, discrepancyReason: e.target.value },
-                                }))
-                              }
-                              placeholder="Discrepancy reason"
-                              className="rounded border px-2 py-1.5 text-xs"
-                            />
+                            <label className="text-[11px] text-muted-foreground">
+                              Note if count changed (optional)
+                              <input
+                                value={entry.discrepancyReason}
+                                onChange={(e) =>
+                                  setGroupInputs((prev) => ({
+                                    ...prev,
+                                    [g.groupId]: { ...entry, discrepancyReason: e.target.value },
+                                  }))
+                                }
+                                placeholder="e.g. 1 extra shirt"
+                                className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs text-foreground bg-background"
+                              />
+                            </label>
                           </div>
                         </div>
                       );
@@ -277,141 +435,181 @@ export default function LaundryReceivingPage() {
                     <button
                       onClick={() => receiveMutation.mutate()}
                       disabled={receiveMutation.isPending}
-                      className="inline-flex items-center gap-2 rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                      className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      {receiveMutation.isPending ? "Confirming..." : "Confirm Receiving & Generate Tags"}
+                      {receiveMutation.isPending ? "Saving..." : "Confirm Check-In & Create Tags"}
                     </button>
                   </div>
                 )}
 
+                {/* Grouped Tags Summary + 1-Click Print All */}
                 {detail.garments.length > 0 && (
                   <div className="space-y-4 border-t pt-4">
-                    <div className="flex items-center justify-between">
-                      <div className="text-sm font-medium flex items-center gap-1.5">
-                        <Tag className="h-4 w-4" /> Allocated Garments ({detail.garments.length})
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/30 p-4">
+                      <div className="space-y-1">
+                        <div className="text-sm font-semibold flex items-center gap-2">
+                          <Tag className="h-4 w-4 text-primary" />
+                          {activeGarments.length} Clothes Tags Ready
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {detail.order.serviceGroups
+                            .map((g) => `${getServiceLabel(g.code, settings)}: ${g.garmentCount ?? 0} tags`)
+                            .join(" · ")}
+                        </div>
                       </div>
                       <button
                         onClick={() => printMutation.mutate(undefined)}
-                        className="inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                        className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:opacity-90"
                       >
-                        <Printer className="h-3.5 w-3.5" /> Print All Tags
+                        <Printer className="h-4 w-4" /> Print All Tags
                       </button>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      {detail.garments.map((g) => {
-                        const isRetired = g.processingStatus === "RETIRED";
-                        const checked = retireIds.includes(g._id);
-                        return (
-                          <div
-                            key={g._id}
-                            className={`rounded border p-2.5 text-xs flex justify-between items-center ${
-                              isRetired ? "opacity-50 bg-muted" : ""
-                            }`}
-                          >
-                            <label className="flex items-center gap-2 cursor-pointer">
-                              {!isRetired && (
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() =>
-                                    setRetireIds((prev) =>
-                                      checked ? prev.filter((id) => id !== g._id) : [...prev, g._id]
-                                    )
-                                  }
-                                />
-                              )}
-                              <div>
-                                <div className="font-semibold">
-                                  {g.serviceCode} {g.sequenceNumber}/{g.categoryTotal}{" "}
-                                  {isRetired ? "(RETIRED)" : ""}
-                                </div>
-                                <div className="text-muted-foreground font-mono">{g.barcodeToken}</div>
-                              </div>
-                            </label>
-                            {!isRetired && (
-                              <button
-                                onClick={() => printMutation.mutate([g._id])}
-                                className="rounded border px-2 py-1 text-[11px] hover:bg-muted"
-                              >
-                                Reprint
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
 
-                    <div className="rounded border p-3 bg-muted/20 space-y-2 text-xs">
-                      <div className="font-semibold flex items-center gap-1.5">
-                        <SlidersHorizontal className="h-3.5 w-3.5" /> Post-Allocation Garment Count Adjustment
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
-                        <select
-                          value={adjustGroupId || detail.order.serviceGroups[0]?.groupId || ""}
-                          onChange={(e) => setAdjustGroupId(e.target.value)}
-                          className="rounded border px-2 py-1 bg-background"
-                        >
-                          {detail.order.serviceGroups.map((g) => (
-                            <option key={g.groupId} value={g.groupId}>
-                              {g.code} ({g.billingMode})
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          min={0}
-                          value={appendCount}
-                          onChange={(e) => setAppendCount(e.target.value)}
-                          placeholder="Append tags"
-                          className="rounded border px-2 py-1"
-                        />
-                        <input
-                          value={adjustReason}
-                          onChange={(e) => setAdjustReason(e.target.value)}
-                          placeholder="Adjustment reason"
-                          className="rounded border px-2 py-1"
-                        />
-                        <button
-                          onClick={() => adjustMutation.mutate()}
-                          disabled={
-                            !adjustReason.trim() ||
-                            (retireIds.length === 0 && Number(appendCount || 0) <= 0) ||
-                            adjustMutation.isPending
-                          }
-                          className="rounded bg-primary px-3 py-1 font-medium text-primary-foreground disabled:opacity-50"
-                        >
-                          Apply ({retireIds.length} retire, +{appendCount})
-                        </button>
-                      </div>
+                    {/* Collapsible Individual Tags & Count Adjustment */}
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowIndividualTags((v) => !v)}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                      >
+                        {showIndividualTags ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                        {showIndividualTags
+                          ? "Hide individual tags"
+                          : `View individual tags or add/remove clothes (${detail.garments.length})`}
+                      </button>
+
+                      {showIndividualTags && (
+                        <div className="mt-3 space-y-4">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-80 overflow-y-auto pr-1">
+                            {detail.garments.map((g) => {
+                              const isRetired = g.processingStatus === "RETIRED";
+                              const checked = retireIds.includes(g._id);
+                              return (
+                                <div
+                                  key={g._id}
+                                  className={`rounded-lg border p-2.5 text-xs flex justify-between items-center ${
+                                    isRetired ? "opacity-50 bg-muted" : ""
+                                  }`}
+                                >
+                                  <label className="flex items-center gap-2 cursor-pointer">
+                                    {!isRetired && (
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() =>
+                                          setRetireIds((prev) =>
+                                            checked ? prev.filter((id) => id !== g._id) : [...prev, g._id]
+                                          )
+                                        }
+                                      />
+                                    )}
+                                    <div>
+                                      <div className="font-semibold">
+                                        {getServiceLabel(g.serviceCode, settings)} #{g.sequenceNumber} of{" "}
+                                        {g.categoryTotal} {isRetired ? "(Removed)" : ""}
+                                      </div>
+                                      <div className="text-[11px] text-muted-foreground font-mono">
+                                        {g.barcodeToken}
+                                      </div>
+                                    </div>
+                                  </label>
+                                  {!isRetired && (
+                                    <button
+                                      onClick={() => printMutation.mutate([g._id])}
+                                      className="rounded border px-2 py-1 text-[11px] hover:bg-muted"
+                                    >
+                                      Reprint
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div className="rounded-xl border p-3.5 bg-muted/20 space-y-2 text-xs">
+                            <div className="font-semibold flex items-center gap-1.5">
+                              <SlidersHorizontal className="h-3.5 w-3.5" /> Add or Remove Clothes
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+                              <select
+                                value={adjustGroupId || detail.order.serviceGroups[0]?.groupId || ""}
+                                onChange={(e) => setAdjustGroupId(e.target.value)}
+                                className="rounded-lg border px-2 py-1.5 bg-background"
+                              >
+                                {detail.order.serviceGroups.map((g) => (
+                                  <option key={g.groupId} value={g.groupId}>
+                                    {getServiceLabel(g.code, settings)}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="number"
+                                min={0}
+                                value={appendCount}
+                                onChange={(e) => setAppendCount(e.target.value)}
+                                placeholder="Add extra tags"
+                                className="rounded-lg border px-2 py-1.5 bg-background"
+                              />
+                              <input
+                                value={adjustReason}
+                                onChange={(e) => setAdjustReason(e.target.value)}
+                                placeholder="Reason (e.g. miscounted)"
+                                className="rounded-lg border px-2 py-1.5 bg-background"
+                              />
+                              <button
+                                onClick={() => adjustMutation.mutate()}
+                                disabled={
+                                  !adjustReason.trim() ||
+                                  (retireIds.length === 0 && Number(appendCount || 0) <= 0) ||
+                                  adjustMutation.isPending
+                                }
+                                className="rounded-lg bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:opacity-50"
+                              >
+                                Save Changes ({retireIds.length} remove, +{appendCount})
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
               </div>
 
               {printJob && (
-                <div className="rounded-lg border bg-white text-black p-4 space-y-3 print:border-0">
+                <div className="rounded-xl border bg-white text-black p-4 space-y-3 print:border-0">
                   <div className="text-xs font-semibold uppercase text-gray-500 print:hidden">
                     Printable Tag Preview ({printJob.tags.length} tag(s))
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <iframe ref={printFrame} title="Laundry tag printer" className="absolute h-0 w-0 border-0" />
+                  <div ref={tagPreview} className="flex flex-wrap gap-3">
                     {printJob.tags.map((t: any) => (
-                      <div
-                        key={t.garmentId}
-                        className="border border-dashed border-gray-400 p-2 text-[11px] leading-tight"
-                      >
-                        <div className="flex justify-between font-bold">
-                          <span>{t.orderNumber}</span>
-                          <span>{t.sequenceLabel}</span>
-                        </div>
-                        <div className="truncate font-medium">{t.customerName}</div>
-                        <div className="flex justify-between mt-1">
-                          <span>Due: {t.promisedReturnAt ? new Date(t.promisedReturnAt).toLocaleString() : "—"}</span>
-                          <span className="font-semibold">{t.returnMethodLabel}</span>
-                        </div>
-                        {t.isUrgent && <div className="font-bold uppercase mt-0.5">*** URGENT ***</div>}
-                        <div className="font-mono text-[10px] mt-1 tracking-wider">{t.barcodeToken}</div>
-                      </div>
+                      <svg key={t.garmentId} width={`${t.paperWidthMm}mm`} height={`${t.paperHeightMm}mm`}
+                        viewBox={t.paperHeightMm > t.paperWidthMm ? "0 0 110 200" : "0 0 200 110"}
+                        preserveAspectRatio="none" className="outline outline-1 outline-gray-300" aria-label={t.barcodeToken}>
+                        <g transform={t.paperHeightMm > t.paperWidthMm ? "translate(110 0) rotate(90)" : undefined}
+                          fontFamily="Arial, sans-serif" fontSize="11" fill="black">
+                          <text x="6" y="14" fontWeight="bold">{t.orderNumber}</text>
+                          <text x="194" y="14" textAnchor="end" fontWeight="bold">{t.sequenceLabel}</text>
+                          <text x="6" y="29">{t.customerName}</text>
+                          <text x="6" y="43">Due: {t.promisedReturnAt ? new Date(t.promisedReturnAt).toLocaleString("en-IN", {
+                            timeZone: t.timezone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
+                          }) : "—"}</text>
+                          <text x="6" y="57" fontWeight="bold">{t.returnMethodLabel}{t.isUrgent && "   URGENT"}</text>
+                          <svg y="61" width="200" height="31" viewBox="0 0 200 31">
+                            <svg ref={node => {
+                              if (node) {
+                                JsBarcode(node, t.barcodeToken, { format: "CODE128", displayValue: false, width: 1, height: 31, margin: 0, marginLeft: 10, marginRight: 10 });
+                                node.setAttribute("width", "100%");
+                                node.setAttribute("height", "100%");
+                                node.setAttribute("preserveAspectRatio", "none");
+                              }
+                            }} />
+                          </svg>
+                          <text x="100" y="104" textAnchor="middle">{t.barcodeToken}</text>
+                        </g>
+                      </svg>
                     ))}
                   </div>
                 </div>

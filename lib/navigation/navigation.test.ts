@@ -122,7 +122,7 @@ describe("Frontend Navigation Module Filtering", () => {
 
     const c360Crumb = getRouteBreadcrumb("/crm/customer-360/person/507f1f77bcf86cd799439011");
     expect(c360Crumb.groupLabel).toBe("CRM & Customers");
-    expect(c360Crumb.item.label).toBe("Customer 360");
+    expect(c360Crumb.item.label).toBe("Customers");
     expect(c360Crumb.isDetailSubpage).toBe(true);
 
     const poCrumb = getRouteBreadcrumb("/purchasing/orders/123");

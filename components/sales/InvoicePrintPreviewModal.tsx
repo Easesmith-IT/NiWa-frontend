@@ -18,10 +18,10 @@
  * Copyright (c) 2025 Evaldas L.
  */
 
-import React, { useEffect } from "react";
-import { InvoiceItem } from "lib/api/sales-api";
+import React, { useEffect, useState } from "react";
+import { InvoiceDesignConfig, InvoiceItem } from "lib/api/sales-api";
 import { InvoiceDocumentView, BusinessInfo, PaymentInstructions } from "./InvoiceDocumentView";
-import { Printer, X, CreditCard, CheckCircle2, ArrowRight } from "lucide-react";
+import { Printer, X, CreditCard, CheckCircle2, Download } from "lucide-react";
 
 export interface InvoicePrintPreviewModalProps {
   invoice: InvoiceItem | null;
@@ -32,6 +32,7 @@ export interface InvoicePrintPreviewModalProps {
   isIssuing?: boolean;
   businessInfo?: BusinessInfo;
   paymentInstructions?: PaymentInstructions;
+  design?: InvoiceDesignConfig;
 }
 
 export function InvoicePrintPreviewModal({
@@ -43,7 +44,9 @@ export function InvoicePrintPreviewModal({
   isIssuing = false,
   businessInfo,
   paymentInstructions,
+  design,
 }: InvoicePrintPreviewModalProps) {
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   useEffect(() => {
     if (!isOpen) return;
 
@@ -54,7 +57,47 @@ export function InvoicePrintPreviewModal({
     };
 
     document.addEventListener("keydown", handleKeyDown);
-    return () => {
+    const handleDownloadPdf = async () => {
+    const element = document.getElementById("invoice-printable-document");
+    if (!element || !invoice || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    try {
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+        import("html2canvas-pro"),
+        import("jspdf"),
+      ]);
+      const canvas = await html2canvas(element, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: "#ffffff",
+      });
+      const imgData = canvas.toDataURL("image/png");
+      const format = design?.paperSize === "LETTER" ? "letter" : "a4";
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const imgWidth = pageWidth;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+      let heightLeft = imgHeight;
+      let position = 0;
+      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+      heightLeft -= pageHeight;
+
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+        heightLeft -= pageHeight;
+      }
+
+      pdf.save(`${invoice.invoiceId}.pdf`);
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
+  return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isOpen, onClose]);
@@ -63,7 +106,56 @@ export function InvoicePrintPreviewModal({
 
   const handlePrint = () => {
     if (typeof window !== "undefined") {
+      const previousTitle = document.title;
+      document.title = invoice.invoiceId;
+      window.addEventListener(
+        "afterprint",
+        () => {
+          document.title = previousTitle;
+        },
+        { once: true }
+      );
       window.print();
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    const element = document.getElementById("invoice-printable-document");
+    if (!element || !invoice || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    try {
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+        import("html2canvas-pro"),
+        import("jspdf"),
+      ]);
+      const canvas = await html2canvas(element, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: "#ffffff",
+      });
+      const imgData = canvas.toDataURL("image/png");
+      const format = design?.paperSize === "LETTER" ? "letter" : "a4";
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const imgWidth = pageWidth;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+      let heightLeft = imgHeight;
+      let position = 0;
+      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+      heightLeft -= pageHeight;
+
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+        heightLeft -= pageHeight;
+      }
+
+      pdf.save(`${invoice.invoiceId}.pdf`);
+    } finally {
+      setIsDownloadingPdf(false);
     }
   };
 
@@ -134,15 +226,27 @@ export function InvoicePrintPreviewModal({
               </button>
             )}
 
-            {/* Print / Save PDF Action */}
+            {/* Download PDF Action */}
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isDownloadingPdf}
+              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              title="Download invoice directly as PDF"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{isDownloadingPdf ? "Generating..." : "Download PDF"}</span>
+            </button>
+
+            {/* Print Action */}
             <button
               type="button"
               onClick={handlePrint}
               className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-neutral-100 dark:hover:bg-neutral-200 dark:text-neutral-900 shadow-sm transition flex items-center gap-1.5 cursor-pointer"
-              title="Print document or Save as PDF via browser print dialog"
+              title="Print document via browser print dialog"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Print / PDF</span>
+              <span>Print</span>
             </button>
 
             {/* Close Button */}
@@ -163,6 +267,7 @@ export function InvoicePrintPreviewModal({
             invoice={invoice}
             businessInfo={businessInfo}
             paymentInstructions={paymentInstructions}
+            design={design}
           />
         </div>
       </div>

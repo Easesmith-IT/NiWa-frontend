@@ -1022,6 +1022,7 @@ export default function SalesReturnsPage() {
                   <option value="BANK_TRANSFER">Bank Transfer</option>
                   <option value="CASH">Cash</option>
                   <option value="CREDIT_CARD">Credit Card</option>
+                  <option value="DEBIT_CARD">Debit Card</option>
                   <option value="UPI">UPI</option>
                   <option value="OTHER">Other</option>
                 </select>

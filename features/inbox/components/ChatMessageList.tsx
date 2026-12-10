@@ -5,6 +5,7 @@ import type { MessageRecord } from "../inbox.types";
 import { ChatMessageItem } from "./ChatMessageItem";
 
 export interface ChatMessageListProps {
+  contactId?: string;
   messagesContainerRef: RefObject<HTMLDivElement | null>;
   messagesEndRef: RefObject<HTMLDivElement | null>;
   onScroll: () => void;
@@ -21,6 +22,7 @@ export interface ChatMessageListProps {
 }
 
 export function ChatMessageList({
+  contactId,
   messagesContainerRef,
   messagesEndRef,
   onScroll,
@@ -104,7 +106,12 @@ export function ChatMessageList({
           </div>
           <div className="space-y-2">
             {group.messages.map((message) => (
-              <ChatMessageItem key={message._id} message={message} onImageClick={onImageClick} />
+              <ChatMessageItem
+                key={message._id}
+                contactId={contactId}
+                message={message}
+                onImageClick={onImageClick}
+              />
             ))}
           </div>
         </div>

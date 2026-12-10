@@ -1,19 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
   Search,
   Zap,
-  Clock,
   CheckCircle2,
   Loader2,
-  FileText,
+  Clock,
   Ban,
-  History,
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  Phone,
+  User,
+  MapPin,
+  ExternalLink,
 } from "lucide-react";
+import { getPerson } from "../../../../features/people/people.api";
+import { buildGoogleMapsUrl, formatCustomerAddress } from "../../../../lib/utils/google-maps-link";
 import {
   useLaundryDashboard,
   useLaundryOrders,
@@ -26,21 +34,49 @@ import {
   changeLaundryPromise,
   updateLaundryPriority,
   cancelLaundryOrder,
-  getLaundryOrderHistory,
 } from "../../../../features/laundry/laundry-api";
 import { CreateLaundryOrderModal } from "../../../../features/laundry/CreateLaundryOrderModal";
+import { LaundryStageNav } from "../../../../features/laundry/LaundryStageNav";
+import { LaundryWorkTimeline } from "../../../../features/laundry/LaundryWorkTimeline";
+import {
+  LIFECYCLE_UI,
+  defaultReadyByInput,
+  formatHumanDate,
+  getLocalDayRange,
+  getOrderDayGroup,
+  getOrderFlowLabel,
+  getServiceLabel,
+} from "../../../../features/laundry/laundry-labels";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
+
+type StageTab = "ACTIVE" | "NEW" | "WASHING" | "READY" | "DONE";
+type DayFilter = "ALL" | "LATE" | "TODAY" | "TOMORROW" | "DATE";
+
+const PAGE_STEP = 30;
+const DAY_GROUP_HEADER_CLASS: Record<"late" | "today" | "tomorrow" | "later", string> = {
+  late: "bg-rose-50/90 dark:bg-rose-950/30 text-[#b90538] border-y border-rose-200/80",
+  today: "bg-emerald-50/80 dark:bg-emerald-950/30 text-[#006948] border-y border-emerald-200/80",
+  tomorrow: "bg-sky-50/80 dark:bg-sky-950/30 text-sky-800 dark:text-sky-300 border-y border-sky-200/80",
+  later: "bg-muted/50 text-muted-foreground border-y",
+};
+
+const STAGE_STEPS = ["Received", "Washing", "Ready", "Completed"];
 
 export default function LaundryOrdersPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   const searchParams = useSearchParams();
   const qc = useQueryClient();
 
+  const [stageTab, setStageTab] = useState<StageTab>("ACTIVE");
+  const [dayFilter, setDayFilter] = useState<DayFilter>("ALL");
+  const [pickedDate, setPickedDate] = useState("");
+  const [limit, setLimit] = useState(PAGE_STEP);
   const [search, setSearch] = useState("");
-  const [lifecycle, setLifecycle] = useState("");
-  const [priority, setPriority] = useState("");
+  const [urgentOnly, setUrgentOnly] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
+  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   useEffect(() => {
     if (searchParams.get("action") === "create") {
@@ -48,40 +84,103 @@ export default function LaundryOrdersPage() {
     }
   }, [searchParams]);
 
-  // Detail action states (per-group collection inputs keyed by groupId)
+  // Collection inputs keyed by groupId
   const [collectGroupInputs, setCollectGroupInputs] = useState<
     Record<string, { weight: string; note: string; dcVariantId: string; dcPieces: string }>
   >({});
-  const [collectPromise, setCollectPromise] = useState("");
+  const [collectPromise, setCollectPromise] = useState(() => defaultReadyByInput(24));
   const [newPromise, setNewPromise] = useState("");
   const [promiseReason, setPromiseReason] = useState("");
   const [cancelReason, setCancelReason] = useState("");
   const [selectedAddOnCode, setSelectedAddOnCode] = useState("");
   const [selectedAddOnQty, setSelectedAddOnQty] = useState("1");
 
+  const isSearching = Boolean(search.trim());
+
+  const queryParams = useMemo(() => {
+    const params: Record<string, unknown> = {
+      search: search.trim() || undefined,
+      priority: urgentOnly ? "URGENT" : undefined,
+      limit,
+    };
+
+    // When searching, search across all dates and statuses so any customer can be found
+    if (isSearching) {
+      return params;
+    }
+
+    if (stageTab === "ACTIVE") params.lifecycle = "ACTIVE";
+    else if (stageTab === "NEW") params.lifecycle = "REQUESTED,COLLECTED";
+    else if (stageTab === "WASHING") params.lifecycle = "RECEIVED,PROCESSING";
+    else if (stageTab === "READY") params.lifecycle = "READY,PARTIALLY_HANDED_OVER";
+    else if (stageTab === "DONE") params.lifecycle = "COMPLETED";
+
+    if (stageTab === "DONE") {
+      params.sort = "newest";
+      return params;
+    }
+
+    params.sort = "due_asc";
+    if (dayFilter === "LATE") {
+      params.overdue = "true";
+    } else if (dayFilter === "TODAY") {
+      const { from, to } = getLocalDayRange(0);
+      params.dueFrom = from;
+      params.dueTo = to;
+    } else if (dayFilter === "TOMORROW") {
+      const { from, to } = getLocalDayRange(1);
+      params.dueFrom = from;
+      params.dueTo = to;
+    } else if (dayFilter === "DATE" && pickedDate) {
+      const { from, to } = getLocalDayRange(pickedDate);
+      params.dueFrom = from;
+      params.dueTo = to;
+    }
+    return params;
+  }, [search, isSearching, urgentOnly, limit, stageTab, dayFilter, pickedDate]);
+
   const { data: settings } = useLaundrySettings();
   const { data: dashboard } = useLaundryDashboard();
-  const { data: ordersData, isLoading } = useLaundryOrders({
-    search: search || undefined,
-    lifecycle: lifecycle || undefined,
-    priority: priority || undefined,
-  });
+  const { data: ordersData, isLoading } = useLaundryOrders(queryParams);
   const { data: detail } = useLaundryOrder(selectedOrderId);
-  const { data: historyData } = useQuery({
-    queryKey: ["laundry", workspaceId, "history", selectedOrderId],
-    queryFn: () => getLaundryOrderHistory(selectedOrderId!),
-    enabled: Boolean(workspaceId && selectedOrderId),
+  const [showCustomerDetails, setShowCustomerDetails] = useState(false);
+
+  const selectedCustomerId = detail?.order?.customer?.customerId;
+  const selectedCustomerType = detail?.order?.customer?.customerType;
+  const { data: customerPerson } = useQuery({
+    queryKey: ["crm-person", selectedCustomerId],
+    queryFn: () => getPerson(selectedCustomerId!),
+    enabled: Boolean(
+      workspaceId && showCustomerDetails && selectedCustomerId && selectedCustomerType === "PERSON",
+    ),
   });
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
+
+  const filteredOrders = ordersData?.items || [];
+  const totalOrders = ordersData?.total ?? filteredOrders.length;
+  const remainingOrders = Math.max(0, totalOrders - filteredOrders.length);
+  const showDayGroups = !isSearching && stageTab !== "DONE";
+
+  // Reset limit when filters change
+  useEffect(() => {
+    setLimit(PAGE_STEP);
+  }, [search, stageTab, dayFilter, pickedDate, urgentOnly]);
+
+  // Auto-select first visible order if none selected
+  useEffect(() => {
+    if (!selectedOrderId && filteredOrders.length > 0) {
+      setSelectedOrderId(filteredOrders[0]._id);
+    }
+  }, [filteredOrders, selectedOrderId]);
 
   const collectMutation = useMutation({
     mutationFn: () => {
       if (!detail?.order) throw new Error("No order selected");
       const groups = detail.order.serviceGroups.map((g) => {
         const entry = collectGroupInputs[g.groupId] || {
-          weight: "3",
-          note: "",
+          weight: g.collectedQuantity != null ? String(g.collectedQuantity) : (g.receivedQuantity != null ? String(g.receivedQuantity) : ""),
+          note: g.garmentCountNote || "",
           dcVariantId: g.dcItems?.[0]?.productVariantId || settings?.dcItemRates?.[0]?.productVariantId || "",
           dcPieces: String(g.dcItems?.[0]?.pieces || 1),
         };
@@ -97,7 +196,8 @@ export default function LaundryOrdersPage() {
         return {
           groupId: g.groupId,
           code: g.code,
-          collectedQuantity: Number(entry.weight || 3),
+          collectedQuantity: Number(entry.weight || g.collectedQuantity || 0),
+          garmentCount: g.garmentCount ?? undefined,
           garmentCountNote: entry.note || undefined,
         };
       });
@@ -108,7 +208,12 @@ export default function LaundryOrdersPage() {
         serviceGroups: groups,
       });
     },
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setFeedback({ text: "Clothes pickup confirmed! Ready for Check-In & Tags." });
+      invalidate();
+    },
+    onError: (err: any) =>
+      setFeedback({ text: err?.response?.data?.message || err?.message || "Could not confirm pickup", isError: true }),
   });
 
   const confirmPriceMutation = useMutation({
@@ -122,7 +227,12 @@ export default function LaundryOrdersPage() {
           : undefined,
       });
     },
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setFeedback({ text: "Price confirmed and bill created." });
+      invalidate();
+    },
+    onError: (err: any) =>
+      setFeedback({ text: err?.response?.data?.message || err?.message || "Could not confirm price", isError: true }),
   });
 
   const promiseMutation = useMutation({
@@ -136,6 +246,7 @@ export default function LaundryOrdersPage() {
     onSuccess: () => {
       setNewPromise("");
       setPromiseReason("");
+      setFeedback({ text: "Ready-by time updated." });
       invalidate();
     },
   });
@@ -146,7 +257,10 @@ export default function LaundryOrdersPage() {
         expectedRevision: detail!.order.revision,
         priority: nextPriority,
       }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setFeedback({ text: "Order priority updated." });
+      invalidate();
+    },
   });
 
   const cancelMutation = useMutation({
@@ -158,392 +272,736 @@ export default function LaundryOrdersPage() {
       }),
     onSuccess: () => {
       setCancelReason("");
+      setFeedback({ text: "Order cancelled." });
       invalidate();
     },
   });
 
   const counts = dashboard?.counts;
+  const order = detail?.order;
+  const lifecycleMeta = order ? LIFECYCLE_UI[order.lifecycle] : null;
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-6 space-y-5 max-w-7xl mx-auto">
+      <LaundryStageNav />
+
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">Laundry Orders</h1>
-          <p className="text-sm text-muted-foreground">
-            Manage multi-service intake (Kg + DC pieces), condition photos, collection, pricing, and history.
-          </p>
-        </div>
+        <h1 className="text-3xl font-bold tracking-tight">Laundry orders</h1>
         <button
           onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          className="inline-flex items-center gap-2 rounded-lg bg-[#006948] hover:bg-[#00855d] px-5 py-3 text-sm font-semibold text-white shadow-sm transition-colors"
         >
           <Plus className="h-4 w-4" />
-          New laundry order
+          + New order
         </button>
       </div>
 
-      {counts && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <div className="rounded-lg border p-3 bg-card">
-            <div className="text-xs text-muted-foreground">Requested</div>
-            <div className="text-xl font-semibold">{counts.requested}</div>
-          </div>
-          <div className="rounded-lg border p-3 bg-card">
-            <div className="text-xs text-muted-foreground">Received / Processing</div>
-            <div className="text-xl font-semibold">{counts.received + counts.processing}</div>
-          </div>
-          <div className="rounded-lg border p-3 bg-card">
-            <div className="text-xs text-muted-foreground">Ready</div>
-            <div className="text-xl font-semibold">{counts.ready}</div>
-          </div>
-          <div className="rounded-lg border p-3 bg-card">
-            <div className="text-xs text-muted-foreground">Urgent Open</div>
-            <div className="text-xl font-semibold text-amber-600">{counts.urgentOpen}</div>
-          </div>
-          <div className="rounded-lg border p-3 bg-card">
-            <div className="text-xs text-muted-foreground">Overdue</div>
-            <div className="text-xl font-semibold text-red-600">{counts.overdue}</div>
-          </div>
+      {feedback && (
+        <div
+          className={`rounded-lg border px-4 py-2.5 text-sm flex items-center justify-between ${
+            feedback.isError
+              ? "bg-rose-50 border-rose-200 text-rose-800"
+              : "bg-emerald-50 border-emerald-200 text-emerald-800"
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button onClick={() => setFeedback(null)} className="text-xs underline ml-4">
+            Dismiss
+          </button>
         </div>
       )}
 
-      <div className="flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search order #, customer, phone..."
-            className="w-full rounded-lg border pl-9 pr-3 py-2 text-sm bg-background"
-          />
-        </div>
-        <select
-          value={lifecycle}
-          onChange={(e) => setLifecycle(e.target.value)}
-          className="rounded-lg border px-3 py-2 text-sm bg-background"
-        >
-          <option value="">All statuses</option>
-          <option value="REQUESTED">Requested</option>
-          <option value="COLLECTED">Collected</option>
-          <option value="RECEIVED">Received</option>
-          <option value="PROCESSING">Processing</option>
-          <option value="READY">Ready</option>
-          <option value="PARTIALLY_HANDED_OVER">Partially Handed Over</option>
-          <option value="COMPLETED">Completed</option>
-          <option value="CANCELLED">Cancelled</option>
-        </select>
-        <select
-          value={priority}
-          onChange={(e) => setPriority(e.target.value)}
-          className="rounded-lg border px-3 py-2 text-sm bg-background"
-        >
-          <option value="">All priorities</option>
-          <option value="URGENT">Urgent only</option>
-          <option value="NORMAL">Normal</option>
-        </select>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 rounded-lg border bg-card overflow-hidden">
-          {isLoading ? (
-            <div className="p-8 flex items-center justify-center text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading orders...
+      {/* Two-Pane Split: 64% Order List | 36% Selected Order Details */}
+      <div className="flex flex-col lg:flex-row gap-6 items-start min-w-0">
+        {/* Left Column: 64% */}
+        <section className="w-full lg:w-[64%] min-w-0 flex flex-col gap-5">
+          {/* Search & Filters Card */}
+          <div className="bg-card border rounded-xl p-5 flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <label className="text-sm font-semibold text-foreground" htmlFor="laundry-order-search">
+                Find an order
+              </label>
+              <div className="relative">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <input
+                  id="laundry-order-search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Name, phone or order number"
+                  className="w-full h-12 pl-10 pr-4 rounded-lg border bg-background text-base focus:border-[#006948] focus:ring-2 focus:ring-[#006948]/20 focus:outline-none"
+                />
+              </div>
             </div>
-          ) : (
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-left">
-                <tr>
-                  <th className="p-3 font-medium">Order</th>
-                  <th className="p-3 font-medium">Customer</th>
-                  <th className="p-3 font-medium">Flow</th>
-                  <th className="p-3 font-medium">Status</th>
-                  <th className="p-3 font-medium">Promised</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {(ordersData?.items || []).map((o) => (
-                  <tr
-                    key={o._id}
-                    onClick={() => setSelectedOrderId(o._id)}
-                    className={`cursor-pointer hover:bg-muted/40 ${
-                      selectedOrderId === o._id ? "bg-muted/60" : ""
-                    }`}
-                  >
-                    <td className="p-3 font-medium">
-                      <div className="flex items-center gap-1.5">
-                        {o.orderNumber}
-                        {o.priority === "URGENT" && (
-                          <span className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                            <Zap className="h-3 w-3 mr-0.5" /> URGENT
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="p-3">
-                      <div>{o.customer.displayName}</div>
-                      <div className="text-xs text-muted-foreground">{o.customer.phone || "—"}</div>
-                    </td>
-                    <td className="p-3 text-xs text-muted-foreground">
-                      {o.arrivalMethod === "HOME_PICKUP" ? "Pickup" : "Counter"} →{" "}
-                      {o.returnMethod === "HOME_DELIVERY" ? "Delivery" : "Counter"}
-                    </td>
-                    <td className="p-3">
-                      <span className="rounded-full border px-2 py-0.5 text-xs font-medium">
-                        {o.lifecycle}
-                      </span>
-                    </td>
-                    <td className="p-3 text-xs text-muted-foreground">
-                      {o.promisedReturnAt ? new Date(o.promisedReturnAt).toLocaleString() : "Pending"}
-                    </td>
-                  </tr>
-                ))}
-                {(ordersData?.items || []).length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="p-8 text-center text-muted-foreground">
-                      No laundry orders found.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          )}
-        </div>
 
-        <div className="rounded-lg border bg-card p-4 space-y-4">
-          {!detail ? (
-            <div className="text-sm text-muted-foreground py-8 text-center">
-              Select an order to inspect details, collect, confirm pricing, or update promise/priority.
+            <div aria-label="Order status filters" className="flex flex-wrap items-center gap-2" role="tablist">
+              {[
+                {
+                  id: "ACTIVE" as const,
+                  label: "Active",
+                  count: counts ? counts.requested + counts.collected + counts.received + counts.processing + counts.ready : undefined,
+                },
+                {
+                  id: "NEW" as const,
+                  label: "New / Pickup",
+                  count: counts ? counts.requested + counts.collected : undefined,
+                },
+                {
+                  id: "WASHING" as const,
+                  label: "Washing",
+                  count: counts ? counts.received + counts.processing : undefined,
+                },
+                {
+                  id: "READY" as const,
+                  label: "Ready",
+                  count: counts ? counts.ready : undefined,
+                },
+                {
+                  id: "DONE" as const,
+                  label: "Done",
+                  count: counts?.completed,
+                },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setStageTab(t.id)}
+                  className={`px-4 py-2 rounded-full text-sm font-semibold transition-colors ${
+                    stageTab === t.id
+                      ? "bg-[#006948] text-white"
+                      : "bg-[#eff4ff] dark:bg-muted text-foreground hover:bg-[#dce9ff] dark:hover:bg-muted/80"
+                  }`}
+                >
+                  {t.label}{t.count !== undefined ? ` (${t.count})` : ""}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setUrgentOnly((v) => !v)}
+                className={`px-4 py-2 rounded-full text-sm font-semibold transition-colors inline-flex items-center gap-1.5 ${
+                  urgentOnly
+                    ? "bg-[#b90538] text-white"
+                    : "bg-[#eff4ff] dark:bg-muted text-foreground hover:bg-[#dce9ff] dark:hover:bg-muted/80"
+                }`}
+              >
+                <Zap className={`h-4 w-4 ${urgentOnly ? "text-white" : "text-[#b90538]"}`} />
+                <span>Urgent{counts?.urgentOpen ? ` (${counts.urgentOpen})` : ""}</span>
+              </button>
+            </div>
+
+            {isSearching ? (
+              <p className="text-xs text-[#006948] font-medium">
+                Searching all orders &amp; dates ({totalOrders} found)
+              </p>
+            ) : stageTab !== "DONE" ? (
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t">
+                <span className="text-xs font-semibold text-muted-foreground mr-1">Ready day:</span>
+                {[
+                  { id: "ALL" as const, label: "All days" },
+                  { id: "LATE" as const, label: `Late${counts?.overdue ? ` (${counts.overdue})` : ""}` },
+                  { id: "TODAY" as const, label: "Today" },
+                  { id: "TOMORROW" as const, label: "Tomorrow" },
+                ].map((d) => {
+                  const isLate = d.id === "LATE";
+                  const active = dayFilter === d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setDayFilter(d.id)}
+                      className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors border ${
+                        active
+                          ? isLate
+                            ? "bg-[#b90538] text-white border-[#b90538]"
+                            : "bg-[#006948] text-white border-[#006948]"
+                          : isLate && (counts?.overdue ?? 0) > 0
+                            ? "bg-rose-50 text-[#b90538] border-rose-200 hover:bg-rose-100"
+                            : "bg-background text-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  );
+                })}
+                <input
+                  type="date"
+                  aria-label="Pick a specific date"
+                  value={dayFilter === "DATE" ? pickedDate : ""}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPickedDate(val);
+                    setDayFilter(val ? "DATE" : "ALL");
+                  }}
+                  className={`h-9 px-3 rounded-lg border text-sm font-medium ${
+                    dayFilter === "DATE"
+                      ? "border-[#006948] bg-[#006948]/10 text-[#006948]"
+                      : "bg-background text-foreground"
+                  }`}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          {/* Order List Table */}
+          <div className="bg-card border rounded-xl overflow-hidden">
+            {isLoading ? (
+              <div className="p-10 flex items-center justify-center text-muted-foreground">
+                <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading orders...
+              </div>
+            ) : filteredOrders.length === 0 ? (
+              <div className="p-10 text-center space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  {dayFilter !== "ALL" && !isSearching
+                    ? "No orders for this day."
+                    : "No orders in this view yet."}
+                </p>
+                {dayFilter !== "ALL" && !isSearching ? (
+                  <button
+                    type="button"
+                    onClick={() => setDayFilter("ALL")}
+                    className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-semibold hover:bg-muted"
+                  >
+                    Show all days
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => setShowCreate(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#006948] px-4 py-2.5 text-sm font-semibold text-white"
+                  >
+                    <Plus className="h-4 w-4" /> Create First Order
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b bg-[#eff4ff] dark:bg-muted/50">
+                      <th className="py-3.5 px-5 text-sm font-semibold text-muted-foreground">Customer</th>
+                      <th className="py-3.5 px-5 text-sm font-semibold text-muted-foreground">Status</th>
+                      <th className="py-3.5 px-5 text-sm font-semibold text-muted-foreground">Ready by</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {filteredOrders.map((o, idx) => {
+                      const ui = LIFECYCLE_UI[o.lifecycle];
+                      const isSelected = selectedOrderId === o._id;
+                      const group = showDayGroups ? getOrderDayGroup(o.promisedReturnAt, o.lifecycle) : null;
+                      const prevGroup =
+                        showDayGroups && idx > 0
+                          ? getOrderDayGroup(filteredOrders[idx - 1].promisedReturnAt, filteredOrders[idx - 1].lifecycle)
+                          : null;
+                      const showHeader = Boolean(group && (!prevGroup || prevGroup.key !== group.key));
+                      const isLateRow = group?.tone === "late";
+                      return [
+                        showHeader && group ? (
+                          <tr key={`group-${group.key}-${idx}`} className={DAY_GROUP_HEADER_CLASS[group.tone]}>
+                            <td colSpan={3} className="py-2 px-5 text-xs font-bold uppercase tracking-wide">
+                              {group.label}
+                            </td>
+                          </tr>
+                        ) : null,
+                        <tr
+                          key={o._id}
+                          onClick={() => {
+                            setSelectedOrderId(o._id);
+                            setFeedback(null);
+                          }}
+                          className={`cursor-pointer transition-colors ${
+                            isSelected
+                              ? "bg-[#85f8c4]/25 border-l-4 border-l-[#006948]"
+                              : "hover:bg-[#eff4ff]/60 dark:hover:bg-muted/40"
+                          }`}
+                        >
+                          <td className="py-4 px-5">
+                            <div className="flex items-center gap-2">
+                              <span className="text-base font-semibold text-foreground">{o.customer.displayName}</span>
+                              {o.priority === "URGENT" && (
+                                <Zap className="h-3.5 w-3.5 text-[#b90538]" />
+                              )}
+                            </div>
+                            <div className={`text-xs font-semibold mt-0.5 ${isSelected ? "text-[#006948]" : "text-muted-foreground"}`}>
+                              #{o.orderNumber}
+                            </div>
+                          </td>
+                          <td className="py-4 px-5">
+                            <span className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-semibold ${ui.badgeClass}`}>
+                              {ui.label}
+                            </span>
+                          </td>
+                          <td className="py-4 px-5">
+                            <div className={`text-sm font-semibold ${isLateRow ? "text-[#b90538]" : "text-foreground"}`}>
+                              {formatHumanDate(o.promisedReturnAt)}
+                            </div>
+                          </td>
+                        </tr>,
+                      ];
+                    })}
+                  </tbody>
+                </table>
+                {remainingOrders > 0 && (
+                  <div className="p-4 border-t bg-muted/20 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setLimit((prev) => prev + PAGE_STEP)}
+                      className="w-full sm:w-auto px-6 py-2.5 rounded-lg border bg-background hover:bg-muted text-sm font-semibold text-foreground transition-colors"
+                    >
+                      Show more orders ({remainingOrders} more)
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* Right Column: 36% Selected Order Details Panel */}
+        <aside className="w-full lg:w-[36%] min-w-0 bg-card border rounded-xl p-6 flex flex-col gap-5 lg:sticky lg:top-6">
+          {!order || !lifecycleMeta ? (
+            <div className="text-sm text-muted-foreground py-12 text-center">
+              Click any order on the left to see its status and next step.
             </div>
           ) : (
             <>
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg font-semibold">{detail.order.orderNumber}</h2>
-                  <p className="text-xs text-muted-foreground">
-                    {detail.order.customer.displayName} · rev {detail.order.revision}
-                  </p>
+              {/* Prominent Order Number & Customer Name */}
+              <div className="flex items-start justify-between gap-3 pb-4 border-b">
+                <div className="min-w-0">
+                  <div className="text-base font-bold text-[#006948]">#{order.orderNumber}</div>
+                  <h2 className="text-2xl font-bold text-foreground mt-0.5 truncate">{order.customer.displayName}</h2>
                 </div>
-                <button
-                  onClick={() =>
-                    priorityMutation.mutate(detail.order.priority === "URGENT" ? "NORMAL" : "URGENT")
-                  }
-                  className="rounded border px-2 py-1 text-xs font-medium hover:bg-muted"
-                >
-                  {detail.order.priority === "URGENT" ? "Set Normal" : "Mark Urgent"}
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {order.customer.phone && (
+                    <a
+                      href={`tel:${order.customer.phone}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold hover:bg-muted"
+                    >
+                      <Phone className="h-3.5 w-3.5 text-[#006948]" />
+                      Call
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomerDetails((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold hover:bg-muted ${
+                      showCustomerDetails ? "bg-muted" : ""
+                    }`}
+                  >
+                    <User className="h-3.5 w-3.5 text-[#006948]" />
+                    Customer
+                  </button>
+                </div>
               </div>
 
-              <div className="space-y-1 text-xs border-t pt-3">
-                <div>Status: {detail.order.lifecycle} · Source: {detail.order.source}</div>
-                <div>Pricing: {detail.order.pricingStatus}</div>
-                {detail.salesOrder && (
-                  <div className="flex items-center gap-1 text-emerald-700 font-medium">
-                    <FileText className="h-3.5 w-3.5" />
-                    Sales Order {detail.salesOrder.orderId} · ₹{detail.salesOrder.grandTotal}
+              {showCustomerDetails && (
+                <div className="rounded-xl border bg-[#eff4ff]/60 dark:bg-muted/30 p-3.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">Customer details</span>
+                    <Link
+                      href={`/crm/customer-360?recordType=${
+                        order.customer.customerType === "COMPANY" ? "Company" : "Person"
+                      }&recordId=${encodeURIComponent(order.customer.customerId)}`}
+                      className="inline-flex items-center gap-1 text-[#006948] font-semibold hover:underline"
+                    >
+                      Full Profile <ExternalLink className="h-3 w-3" />
+                    </Link>
                   </div>
-                )}
-              </div>
-
-              <div className="space-y-2 border-t pt-3">
-                <div className="text-xs font-medium uppercase text-muted-foreground">Service Groups</div>
-                {detail.order.serviceGroups.map((g) => (
-                  <div key={g.groupId} className="rounded border p-2 text-xs flex justify-between">
-                    <span className="font-medium">{g.code} ({g.billingMode})</span>
-                    <span>
-                      Coll: {g.collectedQuantity ?? "—"} · Recv: {g.receivedQuantity ?? "—"} · Tags: {g.garmentCount ?? "—"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {detail.order.lifecycle === "REQUESTED" && (
-                <div className="border-t pt-3 space-y-2">
-                  <div className="text-xs font-semibold flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5" /> Confirm Collection
-                  </div>
-                  <input
-                    type="datetime-local"
-                    value={collectPromise}
-                    onChange={(e) => setCollectPromise(e.target.value)}
-                    className="w-full rounded border px-2 py-1.5 text-xs"
-                  />
-                  {detail.order.serviceGroups.map((g) => {
-                    const entry = collectGroupInputs[g.groupId] || {
-                      weight: "3",
-                      note: "",
-                      dcVariantId: g.dcItems?.[0]?.productVariantId || settings?.dcItemRates?.[0]?.productVariantId || "",
-                      dcPieces: String(g.dcItems?.[0]?.pieces || 1),
-                    };
-                    return (
-                      <div key={g.groupId} className="rounded border p-2 space-y-1.5">
-                        <div className="text-[11px] font-semibold">{g.code} ({g.billingMode})</div>
-                        {g.code === "DC" ? (
-                          <div className="grid grid-cols-3 gap-1.5">
-                            <select
-                              value={entry.dcVariantId}
-                              onChange={(e) =>
-                                setCollectGroupInputs((prev) => ({
-                                  ...prev,
-                                  [g.groupId]: { ...entry, dcVariantId: e.target.value },
-                                }))
-                              }
-                              className="col-span-2 rounded border px-2 py-1 text-xs bg-background"
-                            >
-                              <option value="">DC item...</option>
-                              {(settings?.dcItemRates || []).map((r) => (
-                                <option key={r.productVariantId} value={r.productVariantId}>
-                                  {r.label}
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="number"
-                              min={1}
-                              value={entry.dcPieces}
-                              onChange={(e) =>
-                                setCollectGroupInputs((prev) => ({
-                                  ...prev,
-                                  [g.groupId]: { ...entry, dcPieces: e.target.value },
-                                }))
-                              }
-                              className="rounded border px-2 py-1 text-xs"
-                            />
+                  {order.customer.phone && (
+                    <div className="text-muted-foreground">
+                      Phone: <span className="font-medium text-foreground">{order.customer.phone}</span>
+                    </div>
+                  )}
+                  {(order.pickupAddress || order.returnAddress) && (
+                    <div className="text-muted-foreground flex items-start gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 text-[#006948] shrink-0 mt-0.5" />
+                      <div>
+                        {order.pickupAddress && (
+                          <div>
+                            Pickup: <span className="text-foreground">{order.pickupAddress}</span>
                           </div>
-                        ) : (
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <input
-                              type="number"
-                              step="0.1"
-                              value={entry.weight}
-                              onChange={(e) =>
-                                setCollectGroupInputs((prev) => ({
-                                  ...prev,
-                                  [g.groupId]: { ...entry, weight: e.target.value },
-                                }))
-                              }
-                              placeholder="Provisional kg"
-                              className="rounded border px-2 py-1 text-xs"
-                            />
-                            <input
-                              value={entry.note}
-                              onChange={(e) =>
-                                setCollectGroupInputs((prev) => ({
-                                  ...prev,
-                                  [g.groupId]: { ...entry, note: e.target.value },
-                                }))
-                              }
-                              placeholder="Garment count note"
-                              className="rounded border px-2 py-1 text-xs"
-                            />
+                        )}
+                        {order.returnAddress && order.returnAddress !== order.pickupAddress && (
+                          <div>
+                            Return: <span className="text-foreground">{order.returnAddress}</span>
                           </div>
                         )}
                       </div>
-                    );
-                  })}
-                  <button
-                    onClick={() => collectMutation.mutate()}
-                    disabled={collectMutation.isPending || !collectPromise}
-                    className="w-full rounded bg-primary py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
-                  >
-                    {collectMutation.isPending ? "Saving..." : "Confirm Collection"}
-                  </button>
+                    </div>
+                  )}
+                  {customerPerson?.emails?.[0]?.email && (
+                    <div className="text-muted-foreground">
+                      Email: <span className="font-medium text-foreground">{customerPerson.emails[0].email}</span>
+                    </div>
+                  )}
+                  {(customerPerson?.addresses?.length ?? 0) > 0 && (
+                    <div className="space-y-1 pt-1 border-t border-border/60">
+                      <div className="font-medium text-muted-foreground">Saved addresses</div>
+                      {customerPerson!.addresses!.map((addr, idx) => {
+                        const text = formatCustomerAddress(addr);
+                        const hasCoords =
+                          typeof addr.location?.latitude === "number" &&
+                          typeof addr.location?.longitude === "number";
+                        return (
+                          <div key={addr._id || idx} className="flex items-start justify-between gap-2">
+                            <span className="text-foreground">
+                              <strong>{addr.label || "Home"}</strong>
+                              {addr.isDefault ? " (Default)" : ""}: {text}
+                            </span>
+                            {hasCoords && (
+                              <a
+                                href={buildGoogleMapsUrl(addr.location!.latitude!, addr.location!.longitude!)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[#006948] hover:underline shrink-0"
+                              >
+                                Map
+                              </a>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {detail.order.pricingStatus === "PENDING" &&
-                ["COLLECTED", "RECEIVED", "PROCESSING", "READY"].includes(detail.order.lifecycle) && (
-                  <div className="border-t pt-3 space-y-2">
-                    {(settings?.addOnRates?.length || 0) > 0 && (
-                      <div className="flex gap-2">
-                        <select
-                          value={selectedAddOnCode}
-                          onChange={(e) => setSelectedAddOnCode(e.target.value)}
-                          className="flex-1 rounded border px-2 py-1 text-xs bg-background"
-                        >
-                          <option value="">No add-on</option>
-                          {settings?.addOnRates.map((a) => (
-                            <option key={a.code} value={a.code}>
-                              {a.label} (₹{a.rate})
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          value={selectedAddOnQty}
-                          onChange={(e) => setSelectedAddOnQty(e.target.value)}
-                          className="w-16 rounded border px-2 py-1 text-xs"
-                        />
-                      </div>
-                    )}
+              {/* Promised Time Mint Banner */}
+              <div className="flex items-center gap-3 px-4 py-3.5 rounded-lg bg-[#85f8c4]/30 border border-[#006948]/20">
+                <Clock className="h-4 w-4 text-[#006948] shrink-0" />
+                <div className="text-sm font-semibold text-foreground">
+                  Ready by: {formatHumanDate(order.promisedReturnAt)}
+                </div>
+              </div>
+
+              {/* 4-Step Visual Progress Bar */}
+              {lifecycleMeta.step > 0 && (
+                <div className="space-y-2.5">
+                  <div className="text-xs font-semibold text-muted-foreground">Order progress</div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {STAGE_STEPS.map((stepLabel, idx) => {
+                      const stepNum = idx + 1;
+                      const done = lifecycleMeta.step > stepNum;
+                      const current = lifecycleMeta.step === stepNum;
+                      return (
+                        <div key={stepLabel} className="flex flex-col items-center gap-1.5 text-center">
+                          <div
+                            className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${
+                              done
+                                ? "bg-[#006948] text-white"
+                                : current
+                                  ? "bg-[#006948] text-white ring-4 ring-[#85f8c4]"
+                                  : "bg-[#eff4ff] dark:bg-muted border text-muted-foreground"
+                            }`}
+                          >
+                            {done ? "✓" : stepNum}
+                          </div>
+                          <span className={`text-xs ${current ? "font-bold text-[#006948]" : done ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
+                            {stepLabel}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Service & Item Details Card */}
+              <div className="bg-[#eff4ff] dark:bg-muted/40 rounded-xl p-4 space-y-2.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Service</span>
+                  <span className="font-semibold text-foreground">{getOrderFlowLabel(order)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Type</span>
+                  <span className="font-semibold text-foreground">
+                    {order.serviceGroups.map((g) => getServiceLabel(g.code, settings)).join(", ")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Weight</span>
+                  <span className="font-semibold text-foreground">
+                    {(() => {
+                      const kg = order.serviceGroups.reduce((s, g) => s + (g.receivedQuantity ?? g.collectedQuantity ?? 0), 0);
+                      return kg > 0 ? `${kg} kg` : "—";
+                    })()}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Items</span>
+                  <span className="font-semibold text-foreground">
+                    {order.serviceGroups.reduce(
+                      (s, g) => s + (g.garmentCount ?? (g.code === "DC" ? g.dcItems?.reduce((ds, d) => ds + d.pieces, 0) : 0)),
+                      0,
+                    )}{" "}
+                    clothes
+                  </span>
+                </div>
+                <div className="pt-2.5 border-t flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">Total</span>
+                  <span className="font-bold text-base text-[#006948]">
+                    {detail.salesOrder ? `Bill ₹${detail.salesOrder.grandTotal}` : "Pending"}
+                  </span>
+                </div>
+              </div>
+
+              {/* SINGLE CLEAR NEXT STEP */}
+              <div className="border-t pt-4 space-y-3">
+                {order.lifecycle === "REQUESTED" && (
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-semibold text-foreground">Next Step: Confirm Clothes Pickup</div>
+                    <label className="block text-xs text-muted-foreground">
+                      Ready By
+                      <input
+                        type="datetime-local"
+                        value={collectPromise}
+                        onChange={(e) => setCollectPromise(e.target.value)}
+                        className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm text-foreground bg-background"
+                      />
+                    </label>
+                    {order.serviceGroups.map((g) => {
+                      const entry = collectGroupInputs[g.groupId] || {
+                        weight: g.collectedQuantity != null ? String(g.collectedQuantity) : (g.receivedQuantity != null ? String(g.receivedQuantity) : ""),
+                        note: g.garmentCountNote || "",
+                        dcVariantId: g.dcItems?.[0]?.productVariantId || settings?.dcItemRates?.[0]?.productVariantId || "",
+                        dcPieces: String(g.dcItems?.[0]?.pieces || 1),
+                      };
+                      return (
+                        <div key={g.groupId} className="rounded-lg border p-2.5 space-y-1.5">
+                          <div className="text-xs font-medium">{getServiceLabel(g.code, settings)}</div>
+                          {g.code === "DC" ? (
+                            <div className="grid grid-cols-3 gap-2">
+                              <select
+                                value={entry.dcVariantId}
+                                onChange={(e) =>
+                                  setCollectGroupInputs((prev) => ({
+                                    ...prev,
+                                    [g.groupId]: { ...entry, dcVariantId: e.target.value },
+                                  }))
+                                }
+                                className="col-span-2 rounded border px-2 py-1.5 text-xs bg-background"
+                              >
+                                <option value="">Select item...</option>
+                                {(settings?.dcItemRates || []).map((r) => (
+                                  <option key={r.productVariantId} value={r.productVariantId}>
+                                    {r.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="number"
+                                min={1}
+                                value={entry.dcPieces}
+                                onChange={(e) =>
+                                  setCollectGroupInputs((prev) => ({
+                                    ...prev,
+                                    [g.groupId]: { ...entry, dcPieces: e.target.value },
+                                  }))
+                                }
+                                placeholder="Pieces"
+                                className="rounded border px-2 py-1.5 text-xs"
+                              />
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-2">
+                              <input
+                                type="number"
+                                step="0.1"
+                                value={entry.weight}
+                                onChange={(e) =>
+                                  setCollectGroupInputs((prev) => ({
+                                    ...prev,
+                                    [g.groupId]: { ...entry, weight: e.target.value },
+                                  }))
+                                }
+                                placeholder="Approx weight (Kg)"
+                                className="rounded border px-2 py-1.5 text-xs"
+                              />
+                              <input
+                                value={entry.note}
+                                onChange={(e) =>
+                                  setCollectGroupInputs((prev) => ({
+                                    ...prev,
+                                    [g.groupId]: { ...entry, note: e.target.value },
+                                  }))
+                                }
+                                placeholder="Clothes count note"
+                                className="rounded border px-2 py-1.5 text-xs"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                     <button
-                      onClick={() => confirmPriceMutation.mutate()}
-                      disabled={confirmPriceMutation.isPending}
-                      className="w-full inline-flex items-center justify-center gap-1.5 rounded bg-emerald-600 py-2 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                      onClick={() => collectMutation.mutate()}
+                      disabled={collectMutation.isPending || !collectPromise}
+                      className="w-full rounded-lg bg-primary py-2.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      {confirmPriceMutation.isPending ? "Confirming..." : "Confirm Price & Create Sales Order"}
+                      {collectMutation.isPending ? "Saving..." : "Confirm Pickup & Continue"}
                     </button>
                   </div>
                 )}
 
-              {!["COMPLETED", "CANCELLED"].includes(detail.order.lifecycle) && (
-                <div className="border-t pt-3 space-y-2">
-                  <div className="text-xs font-semibold">Change Promised Return</div>
-                  <input
-                    type="datetime-local"
-                    value={newPromise}
-                    onChange={(e) => setNewPromise(e.target.value)}
-                    className="w-full rounded border px-2 py-1 text-xs"
-                  />
-                  <div className="flex gap-2">
-                    <input
-                      value={promiseReason}
-                      onChange={(e) => setPromiseReason(e.target.value)}
-                      placeholder="Reason"
-                      className="flex-1 rounded border px-2 py-1 text-xs"
-                    />
-                    <button
-                      onClick={() => promiseMutation.mutate()}
-                      disabled={!newPromise || !promiseReason.trim()}
-                      className="rounded border px-2.5 py-1 text-xs font-medium disabled:opacity-50"
-                    >
-                      Update
-                    </button>
-                  </div>
+                {order.lifecycle === "COLLECTED" && (
+                  <Link
+                    href={`/laundry/receiving?orderId=${order._id}`}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-base font-semibold text-primary-foreground hover:opacity-90"
+                  >
+                    Check In &amp; Print Tags <ArrowRight className="h-5 w-5" />
+                  </Link>
+                )}
 
-                  <div className="flex gap-2 pt-2">
-                    <input
-                      value={cancelReason}
-                      onChange={(e) => setCancelReason(e.target.value)}
-                      placeholder="Cancellation reason"
-                      className="flex-1 rounded border px-2 py-1 text-xs"
-                    />
-                    <button
-                      onClick={() => cancelMutation.mutate()}
-                      disabled={!cancelReason.trim()}
-                      className="inline-flex items-center gap-1 rounded border border-red-300 px-2.5 py-1 text-xs text-red-700 disabled:opacity-50"
-                    >
-                      <Ban className="h-3 w-3" /> Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
+                {(order.lifecycle === "RECEIVED" || order.lifecycle === "PROCESSING") && (
+                  <Link
+                    href="/laundry/processing"
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-base font-semibold text-primary-foreground hover:opacity-90"
+                  >
+                    Go to Washing <ArrowRight className="h-5 w-5" />
+                  </Link>
+                )}
 
-              {(historyData?.items?.length || 0) > 0 && (
-                <div className="border-t pt-3 space-y-1">
-                  <div className="text-xs font-semibold flex items-center gap-1">
-                    <History className="h-3.5 w-3.5" /> Operation History
+                {(order.lifecycle === "READY" || order.lifecycle === "PARTIALLY_HANDED_OVER") && (
+                  <Link
+                    href={`/laundry/packing?orderId=${order._id}`}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3.5 text-base font-semibold text-white hover:bg-emerald-700"
+                  >
+                    Collect Bill &amp; Hand Over <ArrowRight className="h-5 w-5" />
+                  </Link>
+                )}
+
+                {order.lifecycle === "COMPLETED" && (
+                  <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-900 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-2 font-medium">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      Completed & Handed Over
+                    </span>
+                    <Link href={`/laundry/packing?orderId=${order._id}`} className="text-xs underline font-medium">
+                      View Bill
+                    </Link>
                   </div>
-                  {historyData!.items.slice(0, 5).map((h: any, i: number) => (
-                    <div key={i} className="text-[11px] text-muted-foreground">
-                      {h.action} {h.stage ? `(${h.stage})` : ""} · {new Date(h.recordedAt).toLocaleString()}
+                )}
+
+                {order.lifecycle === "CANCELLED" && (
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-sm text-rose-800">
+                    This order was cancelled.
+                  </div>
+                )}
+              </div>
+
+              {/* Collapsible More Options (Power-user tools tucked away) */}
+              {!["COMPLETED", "CANCELLED"].includes(order.lifecycle) && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowMoreOptions((v) => !v)}
+                    className="w-full h-11 px-4 rounded-lg border bg-background hover:bg-muted text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <span>More options</span>
+                    {showMoreOptions ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  </button>
+
+                  {showMoreOptions && (
+                    <div className="mt-3 space-y-4 pt-2 border-t">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-muted-foreground">Priority</span>
+                        <button
+                          onClick={() =>
+                            priorityMutation.mutate(order.priority === "URGENT" ? "NORMAL" : "URGENT")
+                          }
+                          className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                        >
+                          {order.priority === "URGENT" ? "Switch to Normal" : "Mark as Urgent"}
+                        </button>
+                      </div>
+
+                      {order.pricingStatus === "PENDING" &&
+                        ["COLLECTED", "RECEIVED", "PROCESSING", "READY"].includes(order.lifecycle) && (
+                          <div className="space-y-2">
+                            <div className="text-xs font-medium">Confirm Bill Price</div>
+                            {(settings?.addOnRates?.length || 0) > 0 && (
+                              <div className="flex gap-2">
+                                <select
+                                  value={selectedAddOnCode}
+                                  onChange={(e) => setSelectedAddOnCode(e.target.value)}
+                                  className="flex-1 rounded border px-2 py-1 text-xs bg-background"
+                                >
+                                  <option value="">No extra add-on</option>
+                                  {settings?.addOnRates.map((a) => (
+                                    <option key={a.code} value={a.code}>
+                                      {a.label} (₹{a.rate})
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="number"
+                                  value={selectedAddOnQty}
+                                  onChange={(e) => setSelectedAddOnQty(e.target.value)}
+                                  className="w-16 rounded border px-2 py-1 text-xs"
+                                />
+                              </div>
+                            )}
+                            <button
+                              onClick={() => confirmPriceMutation.mutate()}
+                              disabled={confirmPriceMutation.isPending}
+                              className="w-full rounded-lg bg-emerald-600 py-2 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              {confirmPriceMutation.isPending ? "Confirming..." : "Confirm Price & Create Bill"}
+                            </button>
+                          </div>
+                        )}
+
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-medium">Change Ready-By Time</div>
+                        <input
+                          type="datetime-local"
+                          value={newPromise}
+                          onChange={(e) => setNewPromise(e.target.value)}
+                          className="w-full rounded border px-2 py-1 text-xs"
+                        />
+                        <div className="flex gap-2">
+                          <input
+                            value={promiseReason}
+                            onChange={(e) => setPromiseReason(e.target.value)}
+                            placeholder="Reason (e.g. customer asked)"
+                            className="flex-1 rounded border px-2 py-1 text-xs"
+                          />
+                          <button
+                            onClick={() => promiseMutation.mutate()}
+                            disabled={!newPromise || !promiseReason.trim()}
+                            className="rounded border px-2.5 py-1 text-xs font-medium disabled:opacity-50"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-medium text-rose-700">Cancel Order</div>
+                        <div className="flex gap-2">
+                          <input
+                            value={cancelReason}
+                            onChange={(e) => setCancelReason(e.target.value)}
+                            placeholder="Why is this cancelled?"
+                            className="flex-1 rounded border px-2 py-1 text-xs"
+                          />
+                          <button
+                            onClick={() => cancelMutation.mutate()}
+                            disabled={!cancelReason.trim()}
+                            className="inline-flex items-center gap-1 rounded border border-rose-300 px-2.5 py-1 text-xs text-rose-700 disabled:opacity-50"
+                          >
+                            <Ban className="h-3 w-3" /> Cancel
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t">
+                        <LaundryWorkTimeline order={order} workspaceId={workspaceId} />
+                      </div>
                     </div>
-                  ))}
+                  )}
                 </div>
               )}
             </>
           )}
-        </div>
+        </aside>
       </div>
 
       {showCreate && (
@@ -554,6 +1012,7 @@ export default function LaundryOrdersPage() {
           onCreated={(created) => {
             setShowCreate(false);
             setSelectedOrderId(created._id);
+            setFeedback({ text: `Order ${created.orderNumber} created!` });
             invalidate();
           }}
         />

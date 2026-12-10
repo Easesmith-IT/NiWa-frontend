@@ -1,9 +1,10 @@
 ﻿import { apiClient } from "../../lib/api/api-client";
-import type { CrmPerson, CrmCompany, ContactRecord } from "../../lib/api/api-types";
+import type { CrmPerson, CrmCompany, ContactRecord, CrmAddressInput } from "../../lib/api/api-types";
 
 export interface ListPeopleParams {
   search?: string;
   companyId?: string;
+  source?: string;
   isArchived?: boolean;
 }
 
@@ -54,6 +55,40 @@ export const unlinkPersonCompany = async (personId: string, companyId: string) =
 export const getPersonContacts = async (personId: string) => {
   const response = await apiClient.get<{ success: boolean; data: ContactRecord[] }>(
     `/api/crm/people/${personId}/contacts`,
+  );
+  return response.data.data;
+};
+
+export const addPersonAddress = async (personId: string, payload: CrmAddressInput) => {
+  const response = await apiClient.post<{ success: boolean; data: CrmPerson }>(
+    `/api/crm/people/${personId}/addresses`,
+    payload,
+  );
+  return response.data.data;
+};
+
+export const updatePersonAddress = async (
+  personId: string,
+  addressId: string,
+  payload: Partial<CrmAddressInput>,
+) => {
+  const response = await apiClient.patch<{ success: boolean; data: CrmPerson }>(
+    `/api/crm/people/${personId}/addresses/${addressId}`,
+    payload,
+  );
+  return response.data.data;
+};
+
+export const setDefaultPersonAddress = async (personId: string, addressId: string) => {
+  const response = await apiClient.patch<{ success: boolean; data: CrmPerson }>(
+    `/api/crm/people/${personId}/addresses/${addressId}/default`,
+  );
+  return response.data.data;
+};
+
+export const deletePersonAddress = async (personId: string, addressId: string) => {
+  const response = await apiClient.delete<{ success: boolean; data: CrmPerson }>(
+    `/api/crm/people/${personId}/addresses/${addressId}`,
   );
   return response.data.data;
 };

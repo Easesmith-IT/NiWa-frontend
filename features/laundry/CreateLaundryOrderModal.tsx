@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Camera, Plus, Trash2, UserPlus, X } from "lucide-react";
+import { Camera, ChevronDown, ChevronUp, Plus, Store, Trash2, Truck, UserPlus, X, Zap } from "lucide-react";
 import {
   createLaundryOrder,
   receiveLaundryOrder,
@@ -11,11 +11,14 @@ import {
   type LaundryServiceCode,
   type LaundrySettings,
 } from "./laundry-api";
-import { createPerson } from "../people/people.api";
+import { defaultReadyByInput, getServiceLabel } from "./laundry-labels";
+import { addPersonAddress, createPerson } from "../people/people.api";
 import { uploadMedia } from "../media/media.api";
 import { apiClient } from "../../lib/api/api-client";
+import type { CrmAddress } from "../../lib/api/api-types";
+import { formatCustomerAddress, parseCoordinatesFromInput } from "../../lib/utils/google-maps-link";
 
-const SERVICE_CODES: LaundryServiceCode[] = ["WI", "PL", "WF", "SI", "DC"];
+const SERVICE_CODES: LaundryServiceCode[] = ["WI", "WF", "SI", "PL", "DC"];
 
 interface DraftGroupRow {
   code: LaundryServiceCode;
@@ -49,6 +52,7 @@ export function CreateLaundryOrderModal({
     id: string;
     label: string;
     phone?: string;
+    addresses?: CrmAddress[];
   } | null>(null);
   const [showDropdown, setShowDropdown] = useState(false);
 
@@ -57,18 +61,64 @@ export function CreateLaundryOrderModal({
   const [quickName, setQuickName] = useState("");
   const [quickPhone, setQuickPhone] = useState("");
 
-  // Order metadata
-  const [source, setSource] = useState<"PHONE" | "WHATSAPP" | "COUNTER">("PHONE");
-  const [arrivalMethod, setArrivalMethod] = useState<"HOME_PICKUP" | "COUNTER_DROP_OFF">("HOME_PICKUP");
-  const [returnMethod, setReturnMethod] = useState<"HOME_DELIVERY" | "COUNTER_COLLECTION">("HOME_DELIVERY");
+  // Default to Walk-in at Counter (simplest & fastest for counter staff)
+  const [source, setSource] = useState<"PHONE" | "WHATSAPP" | "COUNTER">("COUNTER");
+  const [arrivalMethod, setArrivalMethod] = useState<"HOME_PICKUP" | "COUNTER_DROP_OFF">("COUNTER_DROP_OFF");
+  const [returnMethod, setReturnMethod] = useState<"HOME_DELIVERY" | "COUNTER_COLLECTION">("COUNTER_COLLECTION");
   const [pickupAddress, setPickupAddress] = useState("");
   const [returnAddress, setReturnAddress] = useState("");
   const [sameAsPickup, setSameAsPickup] = useState(true);
   const [orderPriority, setOrderPriority] = useState<"NORMAL" | "URGENT">("NORMAL");
 
-  // Counter single-step receiving
+  // Quick add address
+  const [showAddAddress, setShowAddAddress] = useState(false);
+  const [newAddrLabel, setNewAddrLabel] = useState("Home");
+  const [newAddrLine1, setNewAddrLine1] = useState("");
+  const [newAddrCity, setNewAddrCity] = useState("");
+  const [newAddrPin, setNewAddrPin] = useState("");
+  const [newAddrMaps, setNewAddrMaps] = useState("");
+  const [newAddrError, setNewAddrError] = useState<string | null>(null);
+
+  const saveNewAddressMut = useMutation({
+    mutationFn: async () => {
+      if (!selectedCustomer) throw new Error("Select a customer first");
+      const coords = parseCoordinatesFromInput(newAddrMaps);
+      if (!newAddrLine1.trim() && !coords) {
+        throw new Error("Enter street address or a Google Maps URL / coordinates");
+      }
+      return addPersonAddress(selectedCustomer.id, {
+        label: newAddrLabel.trim() || "Home",
+        line1: newAddrLine1.trim(),
+        city: newAddrCity.trim(),
+        postalCode: newAddrPin.trim(),
+        country: "IN",
+        location: coords
+          ? { latitude: coords.latitude, longitude: coords.longitude }
+          : null,
+        isDefault: (selectedCustomer.addresses?.length ?? 0) === 0,
+      });
+    },
+    onSuccess: (updatedPerson) => {
+      const nextAddrs = updatedPerson.addresses ?? [];
+      setSelectedCustomer((prev) => (prev ? { ...prev, addresses: nextAddrs } : prev));
+      const latest = nextAddrs[nextAddrs.length - 1];
+      const text = latest ? formatCustomerAddress(latest) : newAddrLine1.trim();
+      if (text) setPickupAddress(text);
+      setShowAddAddress(false);
+      setNewAddrLine1("");
+      setNewAddrCity("");
+      setNewAddrPin("");
+      setNewAddrMaps("");
+      setNewAddrError(null);
+    },
+    onError: (err: any) => {
+      setNewAddrError(err?.response?.data?.message || err?.message || "Failed to save address");
+    },
+  });
+
+  // Counter single-step receiving (pre-filled Ready By so user doesn't have to fiddle with dates)
   const [receiveImmediately, setReceiveImmediately] = useState(true);
-  const [promisedReturnAt, setPromisedReturnAt] = useState("");
+  const [promisedReturnAt, setPromisedReturnAt] = useState(() => defaultReadyByInput(24));
 
   // Service groups
   const [draftGroups, setDraftGroups] = useState<DraftGroupRow[]>([
@@ -83,6 +133,7 @@ export function CreateLaundryOrderModal({
     },
   ]);
 
+  const [showOptionalExtras, setShowOptionalExtras] = useState(false);
   const [photos, setPhotos] = useState<AttachedPhoto[]>([]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [notes, setNotes] = useState("");
@@ -140,21 +191,35 @@ export function CreateLaundryOrderModal({
     }
   };
 
+  const selectOrderMode = (mode: "WALKIN" | "PICKUP") => {
+    if (mode === "WALKIN") {
+      setArrivalMethod("COUNTER_DROP_OFF");
+      setReturnMethod("COUNTER_COLLECTION");
+      setSource("COUNTER");
+      setReceiveImmediately(true);
+    } else {
+      setArrivalMethod("HOME_PICKUP");
+      setReturnMethod("HOME_DELIVERY");
+      setSource("PHONE");
+      setReceiveImmediately(false);
+    }
+  };
+
   const effectiveReturnAddress =
     arrivalMethod === "HOME_PICKUP" && returnMethod === "HOME_DELIVERY" && sameAsPickup
       ? pickupAddress
       : returnAddress;
 
   const missingRequirements: string[] = [];
-  if (!selectedCustomer) missingRequirements.push("Select or quick-add a customer");
+  if (!selectedCustomer) missingRequirements.push("1. Select or add a customer");
   if (arrivalMethod === "HOME_PICKUP" && !pickupAddress.trim()) {
-    missingRequirements.push("Enter pickup address");
+    missingRequirements.push("2. Enter pickup address");
   }
   if (returnMethod === "HOME_DELIVERY" && !effectiveReturnAddress.trim()) {
-    missingRequirements.push("Enter return delivery address");
+    missingRequirements.push("2. Enter delivery address");
   }
   if (arrivalMethod === "COUNTER_DROP_OFF" && receiveImmediately && !promisedReturnAt) {
-    missingRequirements.push("Set promised return date/time for immediate counter receiving");
+    missingRequirements.push("2. Choose Ready By date & time");
   }
 
   const createMutation = useMutation({
@@ -272,7 +337,10 @@ export function CreateLaundryOrderModal({
           baseSubtotal += amt;
           totalUnits += billableKg;
           const minNote = minKg > 0 && rawWeight < minKg ? ` (min ${minKg} kg)` : "";
-          lines.push({ label: `${g.code} (${billableKg} kg${minNote} × ₹${rate})`, amount: amt });
+          lines.push({
+            label: `${getServiceLabel(g.code, settings)} (${billableKg} kg${minNote} × ₹${rate})`,
+            amount: amt,
+          });
         }
       }
     }
@@ -292,77 +360,72 @@ export function CreateLaundryOrderModal({
     return { lines, urgentSurcharge: Number(urgentSurcharge.toFixed(2)), subtotal, gst, total };
   })();
 
+  const isWalkIn = arrivalMethod === "COUNTER_DROP_OFF" && returnMethod === "COUNTER_COLLECTION";
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
-      <div className="w-full max-w-xl rounded-xl bg-card border p-6 space-y-4 my-8">
+      <div className="w-full max-w-xl rounded-2xl bg-card border p-6 space-y-5 my-8 shadow-xl">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">New Laundry Order</h2>
-          <button type="button" onClick={onClose}>
+          <div>
+            <h2 className="text-lg font-semibold">New Laundry Order</h2>
+            <p className="text-xs text-muted-foreground">Fill in 3 quick steps to start an order.</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 hover:bg-muted">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {formError && (
-          <div className="rounded bg-red-50 border border-red-200 p-2.5 text-xs text-red-700">
+          <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
             {formError}
           </div>
         )}
 
-        <div className="space-y-3 text-sm">
-          {/* Unified searchable customer picker + Quick Add */}
-          <div className="space-y-1.5">
+        <div className="space-y-5 text-sm">
+          {/* STEP 1: Customer */}
+          <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium">Customer</label>
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                1. Who is the customer?
+              </span>
               {customerType === "PERSON" && (
                 <button
                   type="button"
                   onClick={() => setShowQuickAdd((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
-                  {showQuickAdd ? "Cancel Quick Add" : "Quick Add Person"}
+                  {showQuickAdd ? "Back to Search" : "+ New Customer"}
                 </button>
               )}
             </div>
 
             {showQuickAdd ? (
-              <div className="rounded border p-2.5 bg-muted/30 grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="rounded-xl border p-3 bg-muted/30 grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   value={quickName}
                   onChange={(e) => setQuickName(e.target.value)}
-                  placeholder="Full name *"
-                  className="rounded border px-2 py-1.5 text-xs bg-background"
+                  placeholder="Customer name *"
+                  className="rounded-lg border px-2.5 py-2 text-xs bg-background"
                 />
                 <input
                   value={quickPhone}
                   onChange={(e) => setQuickPhone(e.target.value)}
-                  placeholder="Mobile phone"
-                  className="rounded border px-2 py-1.5 text-xs bg-background"
+                  placeholder="Phone number"
+                  className="rounded-lg border px-2.5 py-2 text-xs bg-background"
                 />
                 <button
                   type="button"
                   onClick={() => quickAddMutation.mutate()}
                   disabled={!quickName.trim() || quickAddMutation.isPending}
-                  className="rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                  className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50"
                 >
-                  {quickAddMutation.isPending ? "Adding..." : "Save & Select"}
+                  {quickAddMutation.isPending ? "Saving..." : "Save & Select"}
                 </button>
               </div>
             ) : (
               <div className="relative">
-                <div className="grid grid-cols-3 gap-2">
-                  <select
-                    value={customerType}
-                    onChange={(e) => {
-                      setCustomerType(e.target.value as any);
-                      setSelectedCustomer(null);
-                      setCustomerSearch("");
-                    }}
-                    className="rounded border px-2 py-2 text-xs bg-background"
-                  >
-                    <option value="PERSON">Person</option>
-                    <option value="COMPANY">Company</option>
-                  </select>
+                <div className="flex gap-2">
                   <input
                     value={customerSearch}
                     onFocus={() => setShowDropdown(true)}
@@ -371,16 +434,30 @@ export function CreateLaundryOrderModal({
                       setSelectedCustomer(null);
                       setShowDropdown(true);
                     }}
-                    placeholder="Type name or phone to select..."
-                    className="col-span-2 rounded border px-3 py-2 text-sm bg-background"
+                    placeholder="Type customer name or phone number..."
+                    className="flex-1 rounded-lg border px-3 py-2 text-sm bg-background"
                   />
+                  <select
+                    value={customerType}
+                    onChange={(e) => {
+                      setCustomerType(e.target.value as any);
+                      setSelectedCustomer(null);
+                      setCustomerSearch("");
+                    }}
+                    className="rounded-lg border px-2.5 py-2 text-xs bg-background text-muted-foreground"
+                  >
+                    <option value="PERSON">Person</option>
+                    <option value="COMPANY">Business</option>
+                  </select>
                 </div>
                 {showDropdown && !selectedCustomer && (
-                  <div className="absolute z-20 mt-1 w-full max-h-44 overflow-y-auto rounded-lg border bg-card shadow-md divide-y text-xs">
+                  <div className="absolute z-20 mt-1 w-full max-h-44 overflow-y-auto rounded-xl border bg-card shadow-lg divide-y text-xs">
                     {loadingCustomers ? (
-                      <div className="p-2.5 text-muted-foreground">Searching...</div>
+                      <div className="p-3 text-muted-foreground">Searching...</div>
                     ) : customersData.length === 0 ? (
-                      <div className="p-2.5 text-muted-foreground">No matching customers found.</div>
+                      <div className="p-3 text-muted-foreground">
+                        No match found. Click <strong>+ New Customer</strong> above to add them.
+                      </div>
                     ) : (
                       customersData.map((c: any) => {
                         const label = c.displayName || c.name || `${c.firstName || ""} ${c.lastName || ""}`.trim();
@@ -390,12 +467,18 @@ export function CreateLaundryOrderModal({
                             key={c._id}
                             type="button"
                             onClick={() => {
-                              setSelectedCustomer({ id: c._id, label, phone });
+                              const savedAddresses: CrmAddress[] = Array.isArray(c.addresses) ? c.addresses : [];
+                              const defaultAddr =
+                                savedAddresses.find((a) => a.isDefault) || savedAddresses[0];
+                              const defaultText = defaultAddr ? formatCustomerAddress(defaultAddr) : "";
+                              setSelectedCustomer({ id: c._id, label, phone, addresses: savedAddresses });
                               setCustomerSearch(phone ? `${label} (${phone})` : label);
                               setShowDropdown(false);
-                              if (!pickupAddress && c.address) setPickupAddress(c.address);
+                              if (!pickupAddress && (defaultText || c.address)) {
+                                setPickupAddress(defaultText || c.address);
+                              }
                             }}
-                            className="w-full text-left px-3 py-2 hover:bg-muted flex justify-between"
+                            className="w-full text-left px-3 py-2.5 hover:bg-muted flex justify-between"
                           >
                             <span className="font-medium">{label}</span>
                             <span className="text-muted-foreground">{phone}</span>
@@ -409,119 +492,218 @@ export function CreateLaundryOrderModal({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-medium">Source</label>
-              <select
-                value={source}
-                onChange={(e) => setSource(e.target.value as any)}
-                className="w-full rounded border px-2 py-2 text-sm bg-background"
+          {/* STEP 2: Walk-in vs Home Pickup */}
+          <div className="space-y-2.5 border-t pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                2. Walk-in or Home Pickup?
+              </span>
+              <button
+                type="button"
+                onClick={() => setOrderPriority((p) => (p === "URGENT" ? "NORMAL" : "URGENT"))}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${
+                  orderPriority === "URGENT"
+                    ? "bg-amber-100 border-amber-300 text-amber-900"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
               >
-                <option value="PHONE">Phone</option>
-                <option value="WHATSAPP">WhatsApp</option>
-                <option value="COUNTER">Counter</option>
-              </select>
+                <Zap className="h-3 w-3" />
+                {orderPriority === "URGENT" ? "Express / Urgent ON" : "Express / Urgent?"}
+              </button>
             </div>
-            <div>
-              <label className="text-xs font-medium">Order Priority</label>
-              <select
-                value={orderPriority}
-                onChange={(e) => setOrderPriority(e.target.value as any)}
-                className="w-full rounded border px-2 py-2 text-sm bg-background"
-              >
-                <option value="NORMAL">Normal</option>
-                <option value="URGENT">Urgent (Extra Fee)</option>
-              </select>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-medium">Arrival</label>
-              <select
-                value={arrivalMethod}
-                onChange={(e) => {
-                  const val = e.target.value as any;
-                  setArrivalMethod(val);
-                  if (val === "COUNTER_DROP_OFF") setSource("COUNTER");
-                }}
-                className="w-full rounded border px-2 py-2 text-sm bg-background"
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => selectOrderMode("WALKIN")}
+                className={`rounded-xl border p-3 text-left transition-colors ${
+                  isWalkIn
+                    ? "border-primary bg-primary/5 ring-1 ring-primary"
+                    : "hover:bg-muted/40"
+                }`}
               >
-                <option value="HOME_PICKUP">Home Pickup</option>
-                <option value="COUNTER_DROP_OFF">Counter Drop-off</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-medium">Return</label>
-              <select
-                value={returnMethod}
-                onChange={(e) => setReturnMethod(e.target.value as any)}
-                className="w-full rounded border px-2 py-2 text-sm bg-background"
+                <div className="flex items-center gap-2 font-medium text-sm">
+                  <Store className="h-4 w-4 text-primary" /> Walk-in at Shop
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  Customer dropped clothes here
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => selectOrderMode("PICKUP")}
+                className={`rounded-xl border p-3 text-left transition-colors ${
+                  !isWalkIn
+                    ? "border-primary bg-primary/5 ring-1 ring-primary"
+                    : "hover:bg-muted/40"
+                }`}
               >
-                <option value="HOME_DELIVERY">Home Delivery</option>
-                <option value="COUNTER_COLLECTION">Counter Collection</option>
-              </select>
+                <div className="flex items-center gap-2 font-medium text-sm">
+                  <Truck className="h-4 w-4 text-primary" /> Home Pickup & Delivery
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  Rider will pick up or deliver
+                </div>
+              </button>
             </div>
-          </div>
 
-          {arrivalMethod === "HOME_PICKUP" && (
-            <input
-              value={pickupAddress}
-              onChange={(e) => setPickupAddress(e.target.value)}
-              placeholder="Pickup address *"
-              className="w-full rounded border px-3 py-2 text-sm"
-            />
-          )}
+            {!isWalkIn && (
+              <div className="space-y-2 pt-1">
+                {selectedCustomer && customerType === "PERSON" && (
+                  <div className="space-y-1.5 rounded-lg border bg-muted/20 p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        Customer Addresses ({selectedCustomer.addresses?.length ?? 0})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewAddrError(null);
+                          setShowAddAddress((v) => !v);
+                        }}
+                        className="text-[11px] font-medium text-primary hover:underline"
+                      >
+                        {showAddAddress ? "Cancel" : "+ Add & Save Address"}
+                      </button>
+                    </div>
 
-          {returnMethod === "HOME_DELIVERY" && (
-            <div className="space-y-1.5">
-              {arrivalMethod === "HOME_PICKUP" && (
-                <label className="inline-flex items-center gap-2 text-xs">
+                    {selectedCustomer.addresses && selectedCustomer.addresses.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {selectedCustomer.addresses.map((addr, idx) => {
+                          const text = formatCustomerAddress(addr);
+                          if (!text) return null;
+                          return (
+                            <button
+                              key={addr._id || idx}
+                              type="button"
+                              onClick={() => setPickupAddress(text)}
+                              className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
+                                pickupAddress === text
+                                  ? "border-primary bg-primary/10 text-primary font-medium"
+                                  : "border-border bg-background text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {addr.label || "Address"}
+                              {addr.isDefault ? " (Default)" : ""}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {showAddAddress && (
+                      <div className="space-y-1.5 pt-1 border-t">
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <input
+                            value={newAddrLabel}
+                            onChange={(e) => setNewAddrLabel(e.target.value)}
+                            placeholder="Label (Home)"
+                            className="rounded border px-2 py-1 text-xs bg-background"
+                          />
+                          <input
+                            value={newAddrCity}
+                            onChange={(e) => setNewAddrCity(e.target.value)}
+                            placeholder="City"
+                            className="rounded border px-2 py-1 text-xs bg-background"
+                          />
+                          <input
+                            value={newAddrPin}
+                            onChange={(e) => setNewAddrPin(e.target.value)}
+                            placeholder="PIN"
+                            className="rounded border px-2 py-1 text-xs bg-background"
+                          />
+                        </div>
+                        <input
+                          value={newAddrLine1}
+                          onChange={(e) => setNewAddrLine1(e.target.value)}
+                          placeholder="Street / House / Flat *"
+                          className="w-full rounded border px-2 py-1 text-xs bg-background"
+                        />
+                        <input
+                          value={newAddrMaps}
+                          onChange={(e) => setNewAddrMaps(e.target.value)}
+                          placeholder="Optional Google Maps URL or 'lat, lng'"
+                          className="w-full rounded border px-2 py-1 text-xs bg-background"
+                        />
+                        {newAddrError && (
+                          <p className="text-[11px] text-destructive">{newAddrError}</p>
+                        )}
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            disabled={saveNewAddressMut.isPending}
+                            onClick={() => saveNewAddressMut.mutate()}
+                            className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
+                          >
+                            {saveNewAddressMut.isPending ? "Saving..." : "Save & Use Address"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {arrivalMethod === "HOME_PICKUP" && (
                   <input
-                    type="checkbox"
-                    checked={sameAsPickup}
-                    onChange={(e) => setSameAsPickup(e.target.checked)}
+                    value={pickupAddress}
+                    onChange={(e) => setPickupAddress(e.target.value)}
+                    placeholder="Pickup address *"
+                    className="w-full rounded-lg border px-3 py-2 text-sm bg-background"
                   />
-                  Return address same as pickup address
-                </label>
-              )}
-              {(!sameAsPickup || arrivalMethod !== "HOME_PICKUP") && (
-                <input
-                  value={returnAddress}
-                  onChange={(e) => setReturnAddress(e.target.value)}
-                  placeholder="Return delivery address *"
-                  className="w-full rounded border px-3 py-2 text-sm"
-                />
-              )}
-            </div>
-          )}
+                )}
+                {returnMethod === "HOME_DELIVERY" && (
+                  <div className="space-y-1.5">
+                    {arrivalMethod === "HOME_PICKUP" && (
+                      <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={sameAsPickup}
+                          onChange={(e) => setSameAsPickup(e.target.checked)}
+                        />
+                        Deliver back to the same address
+                      </label>
+                    )}
+                    {(!sameAsPickup || arrivalMethod !== "HOME_PICKUP") && (
+                      <input
+                        value={returnAddress}
+                        onChange={(e) => setReturnAddress(e.target.value)}
+                        placeholder="Delivery address *"
+                        className="w-full rounded-lg border px-3 py-2 text-sm bg-background"
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
-          {arrivalMethod === "COUNTER_DROP_OFF" && (
-            <div className="rounded border p-2.5 bg-muted/20 space-y-2">
-              <label className="inline-flex items-center gap-2 text-xs font-medium">
-                <input
-                  type="checkbox"
-                  checked={receiveImmediately}
-                  onChange={(e) => setReceiveImmediately(e.target.checked)}
-                />
-                Receive & allocate garment tags immediately (single-step counter intake)
-              </label>
-              <div>
-                <label className="text-xs text-muted-foreground">Promised Return Date & Time</label>
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <label className="block text-xs text-muted-foreground">
+                Ready By
                 <input
                   type="datetime-local"
                   value={promisedReturnAt}
                   onChange={(e) => setPromisedReturnAt(e.target.value)}
-                  className="w-full rounded border px-2 py-1.5 text-xs bg-background"
+                  className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs text-foreground bg-background"
                 />
-              </div>
+              </label>
+              {arrivalMethod === "COUNTER_DROP_OFF" && (
+                <label className="flex items-center gap-2 text-xs pt-4 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={receiveImmediately}
+                    onChange={(e) => setReceiveImmediately(e.target.checked)}
+                  />
+                  <span>Check in & create tags right now</span>
+                </label>
+              )}
             </div>
-          )}
+          </div>
 
-          {/* Service Categories */}
-          <div className="space-y-2 border-t pt-2">
+          {/* STEP 3: What Clothes? */}
+          <div className="space-y-2.5 border-t pt-4">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold">Service Categories (Mix Kg + DC)</label>
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                3. What clothes?
+              </span>
               <button
                 type="button"
                 disabled={!nextUnusedCode}
@@ -540,16 +722,16 @@ export function CreateLaundryOrderModal({
                     },
                   ])
                 }
-                className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
               >
-                <Plus className="h-3 w-3" /> Add Group
+                <Plus className="h-3 w-3" /> Add Another Service
               </button>
             </div>
 
             {draftGroups.map((g, idx) => {
               const mapping = settings?.serviceMappings.find((m) => m.code === g.code);
               return (
-                <div key={idx} className="rounded border p-2.5 space-y-2 bg-muted/20">
+                <div key={idx} className="rounded-xl border p-3 space-y-2.5 bg-muted/20">
                   <div className="flex gap-2 items-center">
                     <select
                       value={g.code}
@@ -560,26 +742,19 @@ export function CreateLaundryOrderModal({
                           )
                         )
                       }
-                      className="flex-1 rounded border px-2 py-1 text-xs bg-background"
+                      className="flex-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium bg-background"
                     >
                       {SERVICE_CODES.map((code) => {
                         const m = settings?.serviceMappings.find((x) => x.code === code);
-                        const labelMap: Record<LaundryServiceCode, string> = {
-                          WI: "Wash & Iron",
-                          PL: "Premium Laundry",
-                          WF: "Wash & Fold",
-                          SI: "Steam Iron",
-                          DC: "Dry Clean",
-                        };
                         const suffix =
                           code === "DC"
-                            ? "(Pieces)"
+                            ? "(By piece)"
                             : m?.ratePerUnit != null
                             ? `(₹${m.ratePerUnit}/kg)`
-                            : "(Kg)";
+                            : "(By kg)";
                         return (
                           <option key={code} value={code}>
-                            {code} — {labelMap[code]} {suffix}
+                            {getServiceLabel(code, settings)} {suffix}
                           </option>
                         );
                       })}
@@ -587,25 +762,11 @@ export function CreateLaundryOrderModal({
                     {mapping?.ratePerUnit != null && g.code !== "DC" && (
                       <span className="text-[11px] text-muted-foreground">₹{mapping.ratePerUnit}/kg</span>
                     )}
-                    {orderPriority !== "URGENT" && (
-                      <label className="inline-flex items-center gap-1 text-[11px]">
-                        <input
-                          type="checkbox"
-                          checked={g.isUrgent}
-                          onChange={(e) =>
-                            setDraftGroups((prev) =>
-                              prev.map((row, i) => (i === idx ? { ...row, isUrgent: e.target.checked } : row))
-                            )
-                          }
-                        />
-                        Urgent
-                      </label>
-                    )}
                     {draftGroups.length > 1 && (
                       <button
                         type="button"
                         onClick={() => setDraftGroups((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-red-600 p-1"
+                        className="text-rose-600 p-1 hover:bg-rose-50 rounded"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -614,10 +775,10 @@ export function CreateLaundryOrderModal({
 
                   {g.code === "DC" ? (
                     (settings?.dcItemRates?.length || 0) === 0 ? (
-                      <div className="text-[11px] text-amber-700">
-                        No DC items configured yet.{" "}
-                        <Link href="/laundry/settings" className="underline">
-                          Configure in Laundry Settings
+                      <div className="text-xs text-amber-700">
+                        No Dry Clean items set up yet.{" "}
+                        <Link href="/laundry/settings" className="underline font-medium">
+                          Add prices in Settings
                         </Link>
                       </div>
                     ) : (
@@ -629,9 +790,9 @@ export function CreateLaundryOrderModal({
                               prev.map((row, i) => (i === idx ? { ...row, dcVariantId: e.target.value } : row))
                             )
                           }
-                          className="col-span-2 rounded border px-2 py-1 text-xs bg-background"
+                          className="col-span-2 rounded-lg border px-2.5 py-1.5 text-xs bg-background"
                         >
-                          <option value="">Select DC garment item...</option>
+                          <option value="">Choose item (e.g. Suit, Saree)...</option>
                           {settings?.dcItemRates.map((r) => (
                             <option key={r.productVariantId} value={r.productVariantId}>
                               {r.label} (₹{r.ratePerPiece})
@@ -647,8 +808,8 @@ export function CreateLaundryOrderModal({
                               prev.map((row, i) => (i === idx ? { ...row, dcPieces: e.target.value } : row))
                             )
                           }
-                          placeholder="Pieces"
-                          className="rounded border px-2 py-1 text-xs"
+                          placeholder="Qty"
+                          className="rounded-lg border px-2.5 py-1.5 text-xs bg-background"
                         />
                       </div>
                     )
@@ -664,8 +825,8 @@ export function CreateLaundryOrderModal({
                             prev.map((row, i) => (i === idx ? { ...row, weight: e.target.value } : row))
                           )
                         }
-                        placeholder={receiveImmediately && arrivalMethod === "COUNTER_DROP_OFF" ? "Weight (kg) *" : "Est. kg (opt)"}
-                        className="rounded border px-2 py-1 text-xs bg-background"
+                        placeholder="Weight (Kg)"
+                        className="rounded-lg border px-2.5 py-1.5 text-xs bg-background"
                       />
                       <input
                         type="number"
@@ -676,8 +837,8 @@ export function CreateLaundryOrderModal({
                             prev.map((row, i) => (i === idx ? { ...row, garmentCount: e.target.value } : row))
                           )
                         }
-                        placeholder={receiveImmediately && arrivalMethod === "COUNTER_DROP_OFF" ? "Tags count *" : "Tag count (opt)"}
-                        className="rounded border px-2 py-1 text-xs bg-background"
+                        placeholder="No. of clothes"
+                        className="rounded-lg border px-2.5 py-1.5 text-xs bg-background"
                       />
                       <input
                         value={g.garmentNote}
@@ -686,8 +847,8 @@ export function CreateLaundryOrderModal({
                             prev.map((row, i) => (i === idx ? { ...row, garmentNote: e.target.value } : row))
                           )
                         }
-                        placeholder="e.g. 4 shirts, 2 pants"
-                        className="rounded border px-2 py-1 text-xs bg-background"
+                        placeholder="e.g. 4 shirts"
+                        className="rounded-lg border px-2.5 py-1.5 text-xs bg-background"
                       />
                     </div>
                   )}
@@ -696,97 +857,124 @@ export function CreateLaundryOrderModal({
             })}
           </div>
 
-          {/* Condition photos */}
-          <div className="space-y-1.5 border-t pt-2 text-xs">
-            <div className="flex items-center justify-between">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer rounded border px-2.5 py-1 hover:bg-muted">
-                <Camera className="h-3.5 w-3.5" />
-                {uploadingPhoto ? "Uploading..." : "Attach Condition Photo"}
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handlePhotoSelect(e.target.files?.[0])}
-                />
-              </label>
-              <span className="text-muted-foreground">{photos.length} photo(s) attached</span>
-            </div>
-            {photos.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {photos.map((p) => (
-                  <span key={p.id} className="inline-flex items-center gap-1 rounded border px-2 py-0.5 bg-muted/40">
-                    {p.name}
-                    <button
-                      type="button"
-                      onClick={() => setPhotos((prev) => prev.filter((x) => x.id !== p.id))}
-                      className="text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* Optional Photos, Notes & Source */}
+          <div className="border-t pt-2">
+            <button
+              type="button"
+              onClick={() => setShowOptionalExtras((v) => !v)}
+              className="w-full flex items-center justify-between text-xs text-muted-foreground hover:text-foreground py-1"
+            >
+              <span>Add photo, special note, or order source (optional)</span>
+              {showOptionalExtras ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
 
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Instructions or garment notes"
-            className="w-full rounded border px-3 py-2 text-sm"
-            rows={2}
-          />
+            {showOptionalExtras && (
+              <div className="mt-2.5 space-y-3 text-xs">
+                <div className="grid grid-cols-3 gap-2">
+                  <select
+                    value={source}
+                    onChange={(e) => setSource(e.target.value as any)}
+                    className="rounded-lg border px-2 py-1.5 bg-background"
+                  >
+                    <option value="COUNTER">Walk-in / Counter</option>
+                    <option value="PHONE">Phone Call</option>
+                    <option value="WHATSAPP">WhatsApp</option>
+                  </select>
+                  <select
+                    value={arrivalMethod}
+                    onChange={(e) => setArrivalMethod(e.target.value as any)}
+                    className="rounded-lg border px-2 py-1.5 bg-background"
+                  >
+                    <option value="COUNTER_DROP_OFF">Customer Drops Off</option>
+                    <option value="HOME_PICKUP">Rider Picks Up</option>
+                  </select>
+                  <select
+                    value={returnMethod}
+                    onChange={(e) => setReturnMethod(e.target.value as any)}
+                    className="rounded-lg border px-2 py-1.5 bg-background"
+                  >
+                    <option value="COUNTER_COLLECTION">Customer Collects</option>
+                    <option value="HOME_DELIVERY">Rider Delivers</option>
+                  </select>
+                </div>
 
-          <div className="rounded-lg border bg-muted/30 p-3 space-y-1 text-xs">
-            <div className="font-medium text-foreground">Estimated Price (incl. 18% GST)</div>
-            {priceEstimate.lines.length === 0 ? (
-              <div className="text-muted-foreground">
-                Enter estimated kg or select a DC item to preview price &amp; 18% GST.
-              </div>
-            ) : (
-              <>
-                {priceEstimate.lines.map((line, i) => (
-                  <div key={i} className="flex justify-between text-muted-foreground">
-                    <span>{line.label}</span>
-                    <span>₹{line.amount.toFixed(2)}</span>
-                  </div>
-                ))}
-                {priceEstimate.urgentSurcharge > 0 && (
-                  <div className="flex justify-between text-amber-700">
-                    <span>Urgent Surcharge</span>
-                    <span>₹{priceEstimate.urgentSurcharge.toFixed(2)}</span>
+                <div className="flex items-center justify-between">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-lg border px-2.5 py-1.5 hover:bg-muted">
+                    <Camera className="h-3.5 w-3.5" />
+                    {uploadingPhoto ? "Uploading..." : "Attach Photo"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handlePhotoSelect(e.target.files?.[0])}
+                    />
+                  </label>
+                  <span className="text-muted-foreground">{photos.length} photo(s)</span>
+                </div>
+
+                {photos.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {photos.map((p) => (
+                      <span key={p.id} className="inline-flex items-center gap-1 rounded border px-2 py-0.5 bg-muted/40">
+                        {p.name}
+                        <button
+                          type="button"
+                          onClick={() => setPhotos((prev) => prev.filter((x) => x.id !== p.id))}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
                   </div>
                 )}
-                <div className="flex justify-between border-t pt-1 text-muted-foreground">
-                  <span>Subtotal</span>
-                  <span>₹{priceEstimate.subtotal.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between text-muted-foreground">
-                  <span>GST (18%)</span>
-                  <span>₹{priceEstimate.gst.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between border-t pt-1 font-semibold text-foreground text-sm">
-                  <span>Estimated Total</span>
-                  <span>₹{priceEstimate.total.toFixed(2)}</span>
-                </div>
-              </>
+
+                <textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Special instructions (e.g. light starch, delicate fabric)"
+                  className="w-full rounded-lg border px-3 py-2 text-xs bg-background"
+                  rows={2}
+                />
+              </div>
             )}
           </div>
+
+          {/* Live Price Preview */}
+          {priceEstimate.lines.length > 0 && (
+            <div className="rounded-xl border bg-muted/30 p-3 space-y-1 text-xs">
+              {priceEstimate.lines.map((line, i) => (
+                <div key={i} className="flex justify-between text-muted-foreground">
+                  <span>{line.label}</span>
+                  <span>₹{line.amount.toFixed(2)}</span>
+                </div>
+              ))}
+              {priceEstimate.urgentSurcharge > 0 && (
+                <div className="flex justify-between text-amber-700">
+                  <span>Express / Urgent Fee</span>
+                  <span>₹{priceEstimate.urgentSurcharge.toFixed(2)}</span>
+                </div>
+              )}
+              <div className="flex justify-between border-t pt-1 font-semibold text-foreground text-sm">
+                <span>Estimated Total (incl. 18% GST)</span>
+                <span>₹{priceEstimate.total.toFixed(2)}</span>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-2">
+        <div className="flex items-center justify-between gap-2 pt-2 border-t">
           <div className="text-xs text-muted-foreground">
-            {missingRequirements.length > 0 ? missingRequirements[0] : "Ready to create"}
+            {missingRequirements.length > 0 ? missingRequirements[0] : "Everything looks good"}
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="rounded border px-4 py-2 text-sm">
+            <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2 text-sm">
               Cancel
             </button>
             <button
               type="button"
               onClick={() => createMutation.mutate()}
               disabled={missingRequirements.length > 0 || createMutation.isPending || uploadingPhoto}
-              className="rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              className="rounded-lg bg-primary px-5 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {createMutation.isPending ? "Creating..." : "Create Order"}
             </button>

@@ -1,8 +1,25 @@
 import { apiClient } from "../../lib/api/api-client";
-import type { LoginPayload, LoginResponse, ProfileResponse } from "./auth.types";
+import type {
+  LoginPayload,
+  LoginResponse,
+  OtpRequestPayload,
+  OtpRequestResponse,
+  OtpVerifyPayload,
+  ProfileResponse,
+} from "./auth.types";
 
 export const login = async (payload: LoginPayload): Promise<LoginResponse> => {
   const { data } = await apiClient.post<LoginResponse>("/auth/login", payload);
+  return data;
+};
+
+export const requestLoginOtp = async (payload: OtpRequestPayload): Promise<OtpRequestResponse> => {
+  const { data } = await apiClient.post<OtpRequestResponse>("/auth/otp/request", payload);
+  return data;
+};
+
+export const verifyLoginOtp = async (payload: OtpVerifyPayload): Promise<LoginResponse> => {
+  const { data } = await apiClient.post<LoginResponse>("/auth/otp/verify", payload);
   return data;
 };
 

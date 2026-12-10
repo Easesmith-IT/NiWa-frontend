@@ -167,6 +167,10 @@ export default function PaymentsPage() {
         label: "Credit Card",
         className: "bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-400 border-purple-200/60 dark:border-purple-800",
       },
+      DEBIT_CARD: {
+        label: "Debit Card",
+        className: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400 border-indigo-200/60 dark:border-indigo-800",
+      },
       UPI: {
         label: "UPI",
         className: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border-amber-200/60 dark:border-amber-800",
@@ -289,6 +293,7 @@ export default function PaymentsPage() {
               <option value="CASH">Cash</option>
               <option value="BANK_TRANSFER">Bank Transfer</option>
               <option value="CREDIT_CARD">Credit Card</option>
+              <option value="DEBIT_CARD">Debit Card</option>
               <option value="UPI">UPI</option>
               <option value="OTHER">Other</option>
             </select>
@@ -657,6 +662,7 @@ export default function PaymentsPage() {
                   <option value="CASH">Cash</option>
                   <option value="BANK_TRANSFER">Bank Transfer</option>
                   <option value="CREDIT_CARD">Credit Card</option>
+              <option value="DEBIT_CARD">Debit Card</option>
                   <option value="UPI">UPI / Instant</option>
                   <option value="OTHER">Other</option>
                 </select>
