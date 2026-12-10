@@ -20,23 +20,12 @@ import { formatCustomerAddress, parseCoordinatesFromInput } from "../../lib/util
 
 const SERVICE_CODES: LaundryServiceCode[] = ["WI", "WF", "SI", "PL", "DC"];
 
-const SERVICE_ICONS: Record<LaundryServiceCode, string> = {
-  WI: "🧺",
-  WF: "🧼",
-  SI: "🔥",
-  PL: "✨",
-  DC: "👔",
-};
-
 const QUICK_WEIGHTS = ["1", "2", "3", "5"];
 
-const QUICK_CLOTHES = [
-  { icon: "👕", label: "Shirt" },
-  { icon: "👖", label: "Pant" },
-  { icon: "👗", label: "Saree" },
-  { icon: "🛏️", label: "Bedsheet" },
-  { icon: "🧥", label: "Jacket" },
-];
+const QUICK_CLOTHES = ["Shirt", "Pant", "Saree", "Bedsheet", "Jacket"];
+
+const NO_SPINNER_CLASS =
+  "[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none";
 
 function presetReadyByInput(daysAhead: number, hour = 18): string {
   const d = new Date();
@@ -449,37 +438,45 @@ export function CreateLaundryOrderModal({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-sm items-start">
             <div className="lg:col-span-5 space-y-5">
           {/* STEP 1: Customer */}
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-bold text-foreground">
-                1. Who is the Customer?
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
+                1. Customer
               </span>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = customerType === "PERSON" ? "COMPANY" : "PERSON";
-                    setCustomerType(next);
-                    setSelectedCustomer(null);
-                    setCustomerSearch("");
-                    setShowQuickAdd(false);
-                  }}
-                  className="rounded-lg border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-                >
-                  {customerType === "PERSON" ? "Switch to Business" : "Switch to Person"}
-                </button>
+                <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs">
+                  {(["PERSON", "COMPANY"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => {
+                        setCustomerType(t);
+                        setSelectedCustomer(null);
+                        setCustomerSearch("");
+                        setShowQuickAdd(false);
+                      }}
+                      className={`rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors ${
+                        customerType === t
+                          ? "bg-background text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {t === "PERSON" ? "Person" : "Business"}
+                    </button>
+                  ))}
+                </div>
                 {customerType === "PERSON" && (
                   <button
                     type="button"
                     onClick={() => setShowQuickAdd((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                       showQuickAdd
-                        ? "border bg-background text-foreground hover:bg-muted"
-                        : "bg-primary/10 text-primary border border-primary/30 hover:bg-primary/20"
+                        ? "bg-muted text-foreground"
+                        : "border-primary/40 text-primary hover:bg-primary/5"
                     }`}
                   >
-                    <UserPlus className="h-4 w-4" />
-                    {showQuickAdd ? "Back to Search" : "New Customer"}
+                    <UserPlus className="h-3.5 w-3.5" />
+                    {showQuickAdd ? "Search" : "New"}
                   </button>
                 )}
               </div>
@@ -611,56 +608,56 @@ export function CreateLaundryOrderModal({
           </div>
 
           {/* STEP 2: At Shop or Home Pickup */}
-          <div className="space-y-3 border-t pt-5">
+          <div className="space-y-3 border-t pt-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-bold text-foreground">
-                2. Shop or Home?
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
+                2. Shop or Pickup
               </span>
               <button
                 type="button"
                 onClick={() => setOrderPriority((p) => (p === "URGENT" ? "NORMAL" : "URGENT"))}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                   orderPriority === "URGENT"
-                    ? "bg-amber-100 border-amber-400 text-amber-900"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                    ? "bg-amber-50 border-amber-300 text-amber-800"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                 }`}
               >
                 <Zap className="h-3.5 w-3.5" />
-                {orderPriority === "URGENT" ? "Urgent / Fast ON" : "Urgent / Fast?"}
+                {orderPriority === "URGENT" ? "Urgent On" : "Urgent"}
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => selectOrderMode("WALKIN")}
-                className={`rounded-2xl border-2 p-3.5 text-left transition-colors ${
+                className={`rounded-xl border p-3 text-left transition-colors ${
                   isWalkIn
                     ? "border-primary bg-primary/5"
                     : "border-border hover:bg-muted/40"
                 }`}
               >
-                <div className="flex items-center gap-2 font-bold text-sm">
-                  <Store className="h-5 w-5 text-primary shrink-0" /> At Shop
+                <div className="flex items-center gap-2 font-semibold text-sm">
+                  <Store className="h-4 w-4 text-primary shrink-0" /> At Shop
                 </div>
-                <div className="text-xs text-muted-foreground mt-1">
-                  Customer brought clothes
+                <div className="text-xs text-muted-foreground mt-0.5">
+                  Customer dropped off
                 </div>
               </button>
               <button
                 type="button"
                 onClick={() => selectOrderMode("PICKUP")}
-                className={`rounded-2xl border-2 p-3.5 text-left transition-colors ${
+                className={`rounded-xl border p-3 text-left transition-colors ${
                   !isWalkIn
                     ? "border-primary bg-primary/5"
                     : "border-border hover:bg-muted/40"
                 }`}
               >
-                <div className="flex items-center gap-2 font-bold text-sm">
-                  <Truck className="h-5 w-5 text-primary shrink-0" /> Home Pickup
+                <div className="flex items-center gap-2 font-semibold text-sm">
+                  <Truck className="h-4 w-4 text-primary shrink-0" /> Home Pickup
                 </div>
-                <div className="text-xs text-muted-foreground mt-1">
-                  Rider picks up & delivers
+                <div className="text-xs text-muted-foreground mt-0.5">
+                  Rider picks up
                 </div>
               </button>
             </div>
@@ -802,12 +799,12 @@ export function CreateLaundryOrderModal({
                   {promisedReturnAt ? formatHumanDate(new Date(promisedReturnAt).toISOString()) : "Not set"}
                 </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-4 gap-1.5">
                 {(
                   [
-                    { key: "TODAY", label: "Today Evening", days: 0 },
+                    { key: "TODAY", label: "Today", days: 0 },
                     { key: "TOMORROW", label: "Tomorrow", days: 1 },
-                    { key: "2DAYS", label: "In 2 Days", days: 2 },
+                    { key: "2DAYS", label: "2 Days", days: 2 },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -818,10 +815,10 @@ export function CreateLaundryOrderModal({
                       setPromisedReturnAt(presetReadyByInput(opt.days, 18));
                       setShowCustomDate(false);
                     }}
-                    className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                    className={`rounded-lg border px-2 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
                       readyPreset === opt.key
                         ? "border-primary bg-primary/10 text-primary"
-                        : "bg-background hover:bg-muted"
+                        : "bg-background hover:bg-muted/50"
                     }`}
                   >
                     {opt.label}
@@ -833,13 +830,13 @@ export function CreateLaundryOrderModal({
                     setReadyPreset("CUSTOM");
                     setShowCustomDate((v) => !v);
                   }}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
                     readyPreset === "CUSTOM"
                       ? "border-primary bg-primary/10 text-primary"
-                      : "bg-background hover:bg-muted"
+                      : "bg-background hover:bg-muted/50"
                   }`}
                 >
-                  <Calendar className="h-3.5 w-3.5" /> Pick Date
+                  <Calendar className="h-3.5 w-3.5" /> Date
                 </button>
               </div>
               {showCustomDate && (
@@ -873,8 +870,8 @@ export function CreateLaundryOrderModal({
             <div className="lg:col-span-7 space-y-5">
           <div className="space-y-3 border-t pt-5 lg:border-t-0 lg:pt-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-bold text-foreground">
-                3. What Clothes?
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
+                3. Clothes &amp; Service
               </span>
               <button
                 type="button"
@@ -894,9 +891,9 @@ export function CreateLaundryOrderModal({
                     },
                   ])
                 }
-                className="inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold hover:bg-muted disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap hover:bg-muted/50 disabled:opacity-50"
               >
-                <Plus className="h-3.5 w-3.5" /> Add Another Service
+                <Plus className="h-3.5 w-3.5" /> Add Service
               </button>
             </div>
 
@@ -906,8 +903,8 @@ export function CreateLaundryOrderModal({
               const dcPiecesNum = Math.max(1, Number(g.dcPieces || 1));
 
               return (
-                <div key={idx} className="rounded-2xl border p-3.5 space-y-3.5 bg-muted/20">
-                  {/* Visual Service Picker */}
+                <div key={idx} className="rounded-xl border p-3.5 space-y-3.5 bg-muted/20">
+                  {/* Service Picker */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 flex-1">
                       {SERVICE_CODES.map((code) => {
@@ -928,15 +925,14 @@ export function CreateLaundryOrderModal({
                                 prev.map((row, i) => (i === idx ? { ...row, code } : row))
                               )
                             }
-                            className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                            className={`rounded-lg border px-3 py-2 text-left transition-colors ${
                               selected
-                                ? "border-primary bg-primary/10 ring-1 ring-primary"
-                                : "bg-background hover:bg-muted"
+                                ? "border-primary bg-primary/5"
+                                : "bg-background hover:bg-muted/50"
                             }`}
                           >
-                            <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-                              <span>{SERVICE_ICONS[code]}</span>
-                              <span className="truncate">{getServiceLabel(code, settings)}</span>
+                            <div className="text-xs font-semibold text-foreground leading-tight">
+                              {getServiceLabel(code, settings)}
                             </div>
                             <div className="text-[11px] text-muted-foreground mt-0.5">{priceHint}</div>
                           </button>
@@ -965,31 +961,22 @@ export function CreateLaundryOrderModal({
                       </div>
                     ) : (
                       <div className="space-y-2.5">
-                        <div className="flex flex-wrap gap-1.5">
-                          {settings?.dcItemRates.map((r) => {
-                            const active = g.dcVariantId === r.productVariantId;
-                            return (
-                              <button
-                                key={r.productVariantId}
-                                type="button"
-                                onClick={() =>
-                                  setDraftGroups((prev) =>
-                                    prev.map((row, i) =>
-                                      i === idx ? { ...row, dcVariantId: r.productVariantId } : row
-                                    )
-                                  )
-                                }
-                                className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                                  active
-                                    ? "border-primary bg-primary/10 text-primary"
-                                    : "bg-background hover:bg-muted"
-                                }`}
-                              >
-                                {r.label} · ₹{r.ratePerPiece}
-                              </button>
-                            );
-                          })}
-                        </div>
+                        <select
+                          value={g.dcVariantId}
+                          onChange={(e) =>
+                            setDraftGroups((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, dcVariantId: e.target.value } : row))
+                            )
+                          }
+                          className="w-full rounded-xl border px-3.5 py-3 text-sm font-semibold bg-background"
+                        >
+                          <option value="">Choose Dry Clean item (e.g. Suit, Saree)...</option>
+                          {settings?.dcItemRates.map((r) => (
+                            <option key={r.productVariantId} value={r.productVariantId}>
+                              {r.label} — ₹{r.ratePerPiece}
+                            </option>
+                          ))}
+                        </select>
                         <div className="flex items-center justify-between rounded-xl border bg-background px-3 py-2">
                           <span className="text-xs font-semibold text-muted-foreground">How many pieces?</span>
                           <div className="flex items-center gap-2">
@@ -1075,7 +1062,7 @@ export function CreateLaundryOrderModal({
                                 )
                               }
                               placeholder="0"
-                              className="w-12 text-center text-sm font-bold bg-transparent focus:outline-none"
+                              className={`w-12 text-center text-sm font-semibold bg-transparent focus:outline-none ${NO_SPINNER_CLASS}`}
                             />
                             <button
                               type="button"
@@ -1125,7 +1112,7 @@ export function CreateLaundryOrderModal({
                               )
                             }
                             placeholder="0"
-                            className="w-12 text-center text-sm font-bold bg-transparent focus:outline-none"
+                            className={`w-12 text-center text-sm font-semibold bg-transparent focus:outline-none ${NO_SPINNER_CLASS}`}
                           />
                           <button
                             type="button"
@@ -1143,15 +1130,15 @@ export function CreateLaundryOrderModal({
                         </div>
                       </div>
 
-                      {/* Tap-to-add cloth pictures */}
+                      {/* Quick-add clothes */}
                       <div className="space-y-1.5">
-                        <span className="text-xs font-semibold text-muted-foreground">
-                          Tap clothes to add (optional)
+                        <span className="text-xs font-medium text-muted-foreground">
+                          Quick add clothes (optional)
                         </span>
                         <div className="flex flex-wrap gap-1.5">
-                          {QUICK_CLOTHES.map((item) => (
+                          {QUICK_CLOTHES.map((label) => (
                             <button
-                              key={item.label}
+                              key={label}
                               type="button"
                               onClick={() =>
                                 setDraftGroups((prev) =>
@@ -1159,17 +1146,16 @@ export function CreateLaundryOrderModal({
                                     i === idx
                                       ? {
                                           ...row,
-                                          garmentNote: appendClothToNote(row.garmentNote, item.label),
+                                          garmentNote: appendClothToNote(row.garmentNote, label),
                                           garmentCount: String(Number(row.garmentCount || 0) + 1),
                                         }
                                       : row
                                   )
                                 )
                               }
-                              className="inline-flex items-center gap-1 rounded-xl border bg-background px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
+                              className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium hover:bg-muted/50"
                             >
-                              <span>{item.icon}</span>
-                              <span>+ {item.label}</span>
+                              + {label}
                             </button>
                           ))}
                         </div>
@@ -1325,18 +1311,18 @@ export function CreateLaundryOrderModal({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-t bg-card shrink-0">
-          <div className="text-xs font-medium text-muted-foreground">
-            {missingRequirements.length > 0 ? `👆 ${missingRequirements[0]}` : "✅ Ready to save"}
+          <div className="text-xs text-muted-foreground">
+            {missingRequirements.length > 0 ? missingRequirements[0] : "Ready to save"}
           </div>
           <div className="flex gap-2.5">
-            <button type="button" onClick={onClose} className="rounded-xl border px-4 py-3 text-sm font-semibold">
+            <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2.5 text-sm font-medium hover:bg-muted/50">
               Cancel
             </button>
             <button
               type="button"
               onClick={() => createMutation.mutate()}
               disabled={missingRequirements.length > 0 || createMutation.isPending || uploadingPhoto}
-              className="flex-1 sm:flex-none rounded-xl bg-primary px-6 py-3 text-sm font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              className="flex-1 sm:flex-none rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {createMutation.isPending ? "Saving..." : "Save Order"}
             </button>
