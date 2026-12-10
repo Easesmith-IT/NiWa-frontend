@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Loader2,
   Mail,
+  MapPin,
   MessageSquare,
   MoreHorizontal,
   Pencil,
@@ -43,6 +44,7 @@ import {
   updatePersonAddress,
 } from "../../../../features/people/people.api";
 import { createContact } from "../../../../features/contacts/contact.api";
+import { createActivity } from "../../../../features/activities/activity.api";
 import { archiveCompany, listCompanies, updateCompany } from "../../../../features/companies/company.api";
 import { archivePerson } from "../../../../features/people/people.api";
 import {
@@ -86,6 +88,8 @@ function Customer360Content() {
   const [editingPerson, setEditingPerson] = useState<any | null>(null);
   const [editingCompany, setEditingCompany] = useState<any | null>(null);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [showDeliveryReceipts, setShowDeliveryReceipts] = useState(false);
+  const [noteText, setNoteText] = useState("");
 
   const [directoryType, setDirectoryType] = useState<"Person" | "Company">(recordTypeParam);
   const [directorySearch, setDirectorySearch] = useState("");
@@ -152,6 +156,29 @@ function Customer360Content() {
   const handleOpenProfile = (type: "Person" | "Company", id: string) => {
     router.push(`/crm/customer-360?recordType=${type}&recordId=${encodeURIComponent(id)}`);
   };
+
+  const addNoteMutation = useMutation({
+    mutationFn: () =>
+      createActivity({
+        type: "NOTE",
+        subject: "Customer note",
+        description: noteText.trim(),
+        relatedRecordType: recordTypeParam,
+        relatedRecordId: recordIdParam,
+      }),
+    onSuccess: () => {
+      setNoteText("");
+      queryClient.invalidateQueries({ queryKey: ["customer-360", recordTypeParam, recordIdParam] });
+    },
+  });
+
+  const markVisitedTodayMutation = useMutation({
+    mutationFn: () => updatePerson(recordIdParam, { lastVisitAt: new Date().toISOString() }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["customer-360", "Person", recordIdParam] });
+      queryClient.invalidateQueries({ queryKey: ["crm-people"] });
+    },
+  });
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -518,10 +545,21 @@ function Customer360Content() {
       ? normalizedData.linkedEntities.companies[0]?.name
       : undefined);
 
+  const friendlySource =
+    record?.source === "contact_conversion" ? "WhatsApp" : record?.source || "";
+
+  const allActivities = Array.isArray(timeline?.activities) ? timeline.activities : [];
+  const isDeliveryReceipt = (act: any) =>
+    /^Message status changed to (read|delivered|sent)$/i.test((act?.description || "").trim());
+  const receiptCount = allActivities.filter(isDeliveryReceipt).length;
+  const visibleActivities = showDeliveryReceipts
+    ? allActivities
+    : allActivities.filter((act: any) => !isDeliveryReceipt(act));
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header Profile Bar */}
-      <div className="rounded-xl border border-[#E4E4E7] bg-white p-5 shadow-xs dark:border-[#282B2E] dark:bg-[#17191B]">
+      <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 sm:p-5 shadow-xs dark:border-[#282B2E] dark:bg-[#17191B]">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3.5">
             <Button
@@ -529,7 +567,7 @@ function Customer360Content() {
               size="sm"
               onClick={() => router.push("/crm/customer-360")}
               className="h-8 w-8 rounded-lg p-0 text-muted-foreground hover:bg-[#F4F4F5] dark:hover:bg-[#202326]"
-              aria-label="Back to Customer 360 Directory"
+              aria-label="Back to Customers"
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>
@@ -537,26 +575,28 @@ function Customer360Content() {
               {displayName.charAt(0).toUpperCase()}
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-bold text-foreground">{displayName}</h1>
-                <span className="rounded bg-[#F4F4F5] px-2 py-0.5 text-[10px] font-semibold text-muted-foreground dark:bg-[#25282B]">
-                  {normalizedData.recordType}
-                </span>
+                {friendlySource && (
+                  <span className="rounded-full bg-[#EDF8F3] px-2.5 py-0.5 text-[11px] font-semibold text-[#176B4D] dark:bg-[#15271F] dark:text-[#63B592]">
+                    {friendlySource}
+                  </span>
+                )}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                {primaryPhone && (
+                  <a href={`tel:${primaryPhone}`} className="inline-flex items-center gap-1 hover:text-foreground">
+                    <Phone className="h-3 w-3 text-[#176B4D] dark:text-[#63B592]" /> {primaryPhone}
+                  </a>
+                )}
                 {primaryEmail && (
                   <span className="inline-flex items-center gap-1">
                     <Mail className="h-3 w-3" /> {primaryEmail}
                   </span>
                 )}
-                {primaryPhone && (
-                  <span className="inline-flex items-center gap-1">
-                    <Phone className="h-3 w-3" /> {primaryPhone}
-                  </span>
-                )}
                 {companyName && (
                   <span className="inline-flex items-center gap-1">
-                    <Users className="h-3 w-3" /> {companyName}
+                    <Building2 className="h-3 w-3" /> {companyName}
                   </span>
                 )}
               </div>
@@ -564,186 +604,255 @@ function Customer360Content() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {communication?.conversations?.[0]?._id && (
+              <Button
+                onClick={() => router.push(`/inbox?conversationId=${encodeURIComponent(communication.conversations[0]._id)}`)}
+                size="sm"
+                className="bg-[#176B4D] text-xs text-white hover:bg-[#12583F] dark:bg-[#208560] dark:hover:bg-[#176B4D]"
+              >
+                <MessageSquare className="mr-1.5 h-3.5 w-3.5" /> Open WhatsApp Chat
+              </Button>
+            )}
             <Button
               onClick={() => {
-                if (recordTypeParam === "Person") {
-                  setEditingPerson(record);
-                } else {
-                  setEditingCompany(record);
-                }
+                if (recordTypeParam === "Person") setEditingPerson(record);
+                else setEditingCompany(record);
               }}
               size="sm"
               variant="outline"
               className="border-[#176B4D]/40 text-xs font-semibold text-[#176B4D] hover:bg-[#EDF8F3] dark:border-[#63B592]/40 dark:text-[#63B592]"
             >
-              <Pencil className="mr-1 h-3.5 w-3.5" /> Edit {recordTypeParam === "Person" ? "Customer" : "Company"}
+              <Pencil className="mr-1 h-3.5 w-3.5" /> Edit
             </Button>
-            <Button
-              onClick={() => setDealModalOpen(true)}
-              size="sm"
-              className="bg-[#176B4D] text-xs text-white hover:bg-[#12583F] dark:bg-[#208560] dark:hover:bg-[#176B4D]"
-            >
-              <Plus className="mr-1 h-3.5 w-3.5" /> New Deal
+            <Button onClick={() => setDealModalOpen(true)} size="sm" variant="outline" className="text-xs">
+              <Plus className="mr-1 h-3.5 w-3.5" /> Deal
             </Button>
-            <Button
-              onClick={() => setLeadModalOpen(true)}
-              size="sm"
-              variant="outline"
-              className="text-xs"
-            >
-              <Plus className="mr-1 h-3.5 w-3.5" /> New Lead
+            <Button onClick={() => setTaskModalOpen(true)} size="sm" variant="outline" className="text-xs">
+              <Plus className="mr-1 h-3.5 w-3.5" /> Task
             </Button>
-            <Button
-              onClick={() => setTaskModalOpen(true)}
-              size="sm"
-              variant="outline"
-              className="text-xs"
-            >
-              <Plus className="mr-1 h-3.5 w-3.5" /> New Task
-            </Button>
-            {communication?.conversations?.[0]?._id && (
-              <Button
-                onClick={() => router.push(`/inbox?conversationId=${encodeURIComponent(communication.conversations[0]._id)}`)}
-                size="sm"
-                variant="secondary"
-                className="text-xs"
-              >
-                <MessageSquare className="mr-1 h-3.5 w-3.5" /> Open Chat
-              </Button>
-            )}
           </div>
         </div>
       </div>
 
-      {/* Metric Stat Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 dark:border-[#282B2E] dark:bg-[#17191B]">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Open Deals</span>
-            <Briefcase className="h-4 w-4 text-[#176B4D] dark:text-[#63B592]" />
-          </div>
-          <p className="mt-2 text-xl font-bold text-foreground">
-            ${(deals?.totalOpenValue || 0).toLocaleString()}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {deals?.openCount || 0} active ({deals?.wonCount || 0} won)
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 dark:border-[#282B2E] dark:bg-[#17191B]">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Leads</span>
-            <Target className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-          </div>
-          <p className="mt-2 text-xl font-bold text-foreground">
-            {leads?.openCount || 0}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {leads?.totalCount || 0} lifetime leads
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 dark:border-[#282B2E] dark:bg-[#17191B]">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Tasks</span>
-            <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-          </div>
-          <p className="mt-2 text-xl font-bold text-foreground">
-            {tasks?.pendingCount || 0}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {tasks?.overdueCount || 0} overdue
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 dark:border-[#282B2E] dark:bg-[#17191B]">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Communication</span>
-            <MessageSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-          </div>
-          <p className="mt-2 text-xl font-bold text-foreground">
-            {communication?.conversations?.length || 0}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground truncate">
-            {communication?.lastContactedAt
-              ? `Active ${new Date(communication.lastContactedAt).toLocaleDateString()}`
-              : "No recent contact"}
-          </p>
-        </div>
-      </div>
-
-      {recordTypeParam === "Person" && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {[
-            { label: "Last Visit", value: record?.lastVisitAt },
-            { label: "Last Connect", value: record?.lastConnectedAt || communication?.lastContactedAt },
-            { label: "Last Order / Sales", value: record?.lastOrderAt },
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="rounded-xl border border-[#E4E4E7] bg-white px-4 py-3 dark:border-[#282B2E] dark:bg-[#17191B] flex items-center justify-between"
-            >
-              <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-                {item.label}
-              </span>
-              <span className="text-xs font-semibold text-foreground">
-                {item.value ? new Date(item.value).toLocaleDateString() : "—"}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Tabs */}
-      <div className="border-b border-[#E4E4E7] dark:border-[#282B2E]">
-        <nav className="flex space-x-6">
-          {[
-            { id: "overview", label: `Timeline (${timeline?.totalCount || 0})` },
-            { id: "deals", label: `Deals (${deals?.items?.length || 0})` },
-            { id: "leads", label: `Leads (${leads?.items?.length || 0})` },
-            { id: "tasks", label: `Tasks (${tasks?.items?.length || 0})` },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`pb-3 text-xs font-semibold border-b-2 transition-colors ${
-                activeTab === tab.id
-                  ? "border-[#176B4D] text-[#176B4D] dark:border-[#63B592] dark:text-[#63B592]"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </nav>
-      </div>
-
-      {/* Tab Content */}
-      <div className="space-y-4">
-        {activeTab === "overview" && (
-          <div className="rounded-xl border border-[#E4E4E7] bg-white p-5 dark:border-[#282B2E] dark:bg-[#17191B]">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Activity Timeline</h3>
-            <div className="mt-4 space-y-3">
-              {(timeline?.activities || []).length === 0 ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">No recorded activities for this customer.</p>
-              ) : (
-                (timeline?.activities || []).map((act: any) => (
-                  <div key={act._id || act.createdAt} className="flex items-start gap-3 border-b border-border/50 pb-3 last:border-0">
-                    <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EDF8F3] text-[#176B4D] dark:bg-[#15271F] dark:text-[#63B592]">
-                      <Calendar className="h-3.5 w-3.5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-medium text-foreground">{act.description || act.type}</p>
-                      <span className="text-[10px] text-muted-foreground">
-                        {new Date(act.createdAt).toLocaleString()}
-                      </span>
-                    </div>
+      {/* 2-Column Customer Workspace */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left Column: Customer Snapshot */}
+        <div className="space-y-4 lg:col-span-4">
+          {recordTypeParam === "Person" && (
+            <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 space-y-3 dark:border-[#282B2E] dark:bg-[#17191B]">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Recent Activity
+              </h3>
+              <div className="divide-y divide-[#F4F4F5] dark:divide-[#25282B]">
+                <div className="flex items-center justify-between py-2.5 first:pt-0">
+                  <div>
+                    <p className="text-xs font-medium text-foreground">Last Visit</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {record?.lastVisitAt ? new Date(record.lastVisitAt).toLocaleDateString() : "Not visited yet"}
+                    </p>
                   </div>
-                ))
+                  <button
+                    type="button"
+                    disabled={markVisitedTodayMutation.isPending}
+                    onClick={() => markVisitedTodayMutation.mutate()}
+                    className="rounded-md bg-[#EDF8F3] px-2.5 py-1 text-[11px] font-semibold text-[#176B4D] hover:bg-[#D7F0E5] dark:bg-[#15271F] dark:text-[#63B592]"
+                  >
+                    {markVisitedTodayMutation.isPending ? "Saving..." : "Visited Today"}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <p className="text-xs font-medium text-foreground">Last Message / Call</p>
+                  <span className="text-xs font-semibold text-foreground">
+                    {record?.lastConnectedAt || communication?.lastContactedAt
+                      ? new Date(record?.lastConnectedAt || communication?.lastContactedAt).toLocaleDateString()
+                      : "Not yet"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-2.5 last:pb-0">
+                  <p className="text-xs font-medium text-foreground">Last Order</p>
+                  <span className="text-xs font-semibold text-foreground">
+                    {record?.lastOrderAt ? new Date(record.lastOrderAt).toLocaleDateString() : "No orders yet"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {recordTypeParam === "Person" && (
+            <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 space-y-2.5 dark:border-[#282B2E] dark:bg-[#17191B]">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Saved Addresses
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditingPerson(record)}
+                  className="text-[11px] font-semibold text-[#176B4D] hover:underline dark:text-[#63B592]"
+                >
+                  + Add / Edit
+                </button>
+              </div>
+              {Array.isArray(record?.addresses) && record.addresses.length > 0 ? (
+                <div className="space-y-2">
+                  {record.addresses.map((addr: any, idx: number) => (
+                    <div key={addr._id || idx} className="rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] p-2.5 text-xs dark:border-[#282B2E] dark:bg-[#121416]">
+                      <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                        <MapPin className="h-3.5 w-3.5 text-[#176B4D] dark:text-[#63B592]" />
+                        <span>{addr.label || "Address"}</span>
+                        {addr.isDefault && (
+                          <span className="rounded bg-[#EDF8F3] px-1.5 py-0.5 text-[10px] text-[#176B4D]">Default</span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {addr.formattedAddress || [addr.line1, addr.line2, addr.city, addr.postalCode].filter(Boolean).join(", ")}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">No address saved yet.</p>
               )}
             </div>
+          )}
+
+          <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 space-y-2 dark:border-[#282B2E] dark:bg-[#17191B]">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Notes</h3>
+              <button
+                type="button"
+                onClick={() => (recordTypeParam === "Person" ? setEditingPerson(record) : setEditingCompany(record))}
+                className="text-[11px] font-semibold text-[#176B4D] hover:underline dark:text-[#63B592]"
+              >
+                Edit
+              </button>
+            </div>
+            <p className="text-xs text-foreground whitespace-pre-wrap">
+              {record?.notes?.trim() ? record.notes : <span className="text-muted-foreground">No notes added yet.</span>}
+            </p>
           </div>
-        )}
+        </div>
+
+        {/* Right Column: Stats, Quick Note & Clean Timeline */}
+        <div className="space-y-4 lg:col-span-8">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-[#E4E4E7] bg-white p-3.5 dark:border-[#282B2E] dark:bg-[#17191B]">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Open Deals</span>
+              <p className="mt-1 text-lg font-bold text-foreground">₹{(deals?.totalOpenValue || 0).toLocaleString("en-IN")}</p>
+              <p className="text-[11px] text-muted-foreground">{deals?.openCount || 0} active</p>
+            </div>
+            <div className="rounded-xl border border-[#E4E4E7] bg-white p-3.5 dark:border-[#282B2E] dark:bg-[#17191B]">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Leads</span>
+              <p className="mt-1 text-lg font-bold text-foreground">{leads?.openCount || 0}</p>
+              <p className="text-[11px] text-muted-foreground">{leads?.totalCount || 0} total</p>
+            </div>
+            <div className="rounded-xl border border-[#E4E4E7] bg-white p-3.5 dark:border-[#282B2E] dark:bg-[#17191B]">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Tasks</span>
+              <p className="mt-1 text-lg font-bold text-foreground">{tasks?.pendingCount || 0}</p>
+              <p className="text-[11px] text-muted-foreground">{tasks?.overdueCount || 0} overdue</p>
+            </div>
+            <div className="rounded-xl border border-[#E4E4E7] bg-white p-3.5 dark:border-[#282B2E] dark:bg-[#17191B]">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Chats</span>
+              <p className="mt-1 text-lg font-bold text-foreground">{communication?.conversations?.length || 0}</p>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {communication?.lastContactedAt ? `Last ${new Date(communication.lastContactedAt).toLocaleDateString()}` : "No chats"}
+              </p>
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="border-b border-[#E4E4E7] dark:border-[#282B2E]">
+            <nav className="flex space-x-6">
+              {[
+                { id: "overview", label: `Activity (${visibleActivities.length})` },
+                { id: "deals", label: `Deals (${deals?.items?.length || 0})` },
+                { id: "leads", label: `Leads (${leads?.items?.length || 0})` },
+                { id: "tasks", label: `Tasks (${tasks?.items?.length || 0})` },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id as any)}
+                  className={`pb-3 text-xs font-semibold border-b-2 transition-colors ${
+                    activeTab === tab.id
+                      ? "border-[#176B4D] text-[#176B4D] dark:border-[#63B592] dark:text-[#63B592]"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          {/* Tab Content */}
+          <div className="space-y-4">
+            {activeTab === "overview" && (
+              <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 sm:p-5 dark:border-[#282B2E] dark:bg-[#17191B] space-y-4">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!noteText.trim()) return;
+                    addNoteMutation.mutate();
+                  }}
+                  className="flex gap-2"
+                >
+                  <Input
+                    value={noteText}
+                    onChange={(e) => setNoteText(e.target.value)}
+                    placeholder="Write a quick note about this customer (e.g. Called, asked for pickup tomorrow)..."
+                    className="h-9 flex-1 text-xs"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={!noteText.trim() || addNoteMutation.isPending}
+                    className="bg-[#176B4D] text-xs text-white hover:bg-[#12583F]"
+                  >
+                    {addNoteMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Add Note"}
+                  </Button>
+                </form>
+
+                <div className="flex items-center justify-between pt-1">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Customer History
+                  </h3>
+                  {receiptCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowDeliveryReceipts((prev) => !prev)}
+                      className="text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                    >
+                      {showDeliveryReceipts
+                        ? `Hide delivery receipts (${receiptCount})`
+                        : `Show delivery receipts (${receiptCount})`}
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  {visibleActivities.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-muted-foreground">
+                      No customer updates yet. Add a note above or open WhatsApp chat to get started.
+                    </p>
+                  ) : (
+                    visibleActivities.map((act: any) => (
+                      <div key={act._id || act.createdAt} className="flex items-start gap-3 border-b border-border/50 pb-3 last:border-0">
+                        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EDF8F3] text-[#176B4D] dark:bg-[#15271F] dark:text-[#63B592]">
+                          <Calendar className="h-3.5 w-3.5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-medium text-foreground">
+                            {act.description || act.subject || act.type}
+                          </p>
+                          <span className="text-[10px] text-muted-foreground">
+                            {new Date(act.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
 
         {activeTab === "deals" && (
           <div className="rounded-xl border border-[#E4E4E7] bg-white p-5 dark:border-[#282B2E] dark:bg-[#17191B]">
@@ -849,6 +958,8 @@ function Customer360Content() {
             </div>
           </div>
         )}
+          </div>
+        </div>
       </div>
 
       {/* Creation Modals Pre-populated with Customer Context */}
