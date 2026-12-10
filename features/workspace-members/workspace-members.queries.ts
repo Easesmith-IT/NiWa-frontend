@@ -3,11 +3,23 @@ import { queryKeys } from "../../lib/api/query-keys";
 import { getActiveWorkspaceId } from "../../lib/workspace/workspace-state";
 import {
   addWorkspaceMember,
+  getWorkspaceAccessOptions,
   getWorkspaceMembers,
   removeWorkspaceMember,
   updateWorkspaceMember,
 } from "./workspace-members.api";
 import type { AddMemberPayload, UpdateMemberPayload } from "./workspace-members.types";
+
+export const useWorkspaceAccessOptions = (enabled = true) => {
+  const activeWorkspaceId = getActiveWorkspaceId();
+
+  return useQuery({
+    queryKey: [...queryKeys.workspaceMembers, "access-options", activeWorkspaceId],
+    queryFn: getWorkspaceAccessOptions,
+    enabled: Boolean(activeWorkspaceId) && enabled,
+    retry: false,
+  });
+};
 
 export const useWorkspaceMembers = () => {
   const activeWorkspaceId = getActiveWorkspaceId();

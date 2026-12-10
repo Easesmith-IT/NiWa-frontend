@@ -12,9 +12,13 @@ import {
   useAddWorkspaceMember,
   useRemoveWorkspaceMember,
   useUpdateWorkspaceMember,
+  useWorkspaceAccessOptions,
   useWorkspaceMembers,
 } from "../workspace-members.queries";
 import type {
+  AccessPermissionLevel,
+  MemberAccessMode,
+  MemberDataScope,
   MembershipStatus,
   WorkspaceMemberItem,
   WorkspaceRole,
@@ -37,6 +41,12 @@ export const WorkspaceMembersCard: React.FC = () => {
   const [editingMember, setEditingMember] = useState<WorkspaceMemberItem | null>(null);
   const [editRole, setEditRole] = useState<WorkspaceRole>("member");
   const [editStatus, setEditStatus] = useState<MembershipStatus>("active");
+  const [editJobTitle, setEditJobTitle] = useState("");
+  const [editPresetId, setEditPresetId] = useState<string>("");
+  const [editAccessMode, setEditAccessMode] = useState<MemberAccessMode>("FULL");
+  const [editPermissions, setEditPermissions] = useState<Record<string, AccessPermissionLevel>>({});
+  const [editCustomersScope, setEditCustomersScope] = useState<MemberDataScope["customers"]>("ALL");
+  const [editPickupScope, setEditPickupScope] = useState<MemberDataScope["pickupDelivery"]>("ALL");
   const [editManageAttendance, setEditManageAttendance] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -57,6 +67,10 @@ export const WorkspaceMembersCard: React.FC = () => {
     (activeMembership?.workspaceId === activeWorkspaceId
       ? (activeMembership.role as WorkspaceRole)
       : (activeMembership?.role as WorkspaceRole) || "viewer");
+
+  const { data: accessOptions } = useWorkspaceAccessOptions(
+    currentUserRole === "owner" || currentUserRole === "admin",
+  );
 
   const canAddMembers = currentUserRole === "owner" || currentUserRole === "admin";
 
@@ -100,8 +114,25 @@ export const WorkspaceMembersCard: React.FC = () => {
     setEditingMember(member);
     setEditRole(member.role);
     setEditStatus(member.status);
+    setEditJobTitle(member.jobTitle || "");
+    setEditPresetId(member.presetId || "");
+    setEditAccessMode(member.accessMode === "RESTRICTED" ? "RESTRICTED" : "FULL");
+    setEditPermissions(member.permissions || {});
+    setEditCustomersScope(member.dataScope?.customers || "ALL");
+    setEditPickupScope(member.dataScope?.pickupDelivery || "ALL");
     setEditManageAttendance(Boolean(member.manageAttendance));
     setEditError(null);
+  };
+
+  const handleApplyPreset = (slug: string) => {
+    setEditPresetId(slug);
+    const preset = accessOptions?.presets.find((p) => p.slug === slug);
+    if (!preset) return;
+    setEditRole(preset.baseRole);
+    setEditAccessMode(preset.accessMode);
+    setEditPermissions(preset.permissions || {});
+    setEditCustomersScope(preset.dataScope?.customers || "ALL");
+    setEditPickupScope(preset.dataScope?.pickupDelivery || "ALL");
   };
 
   const handleEditSubmit = async (e: React.FormEvent) => {
@@ -129,6 +160,14 @@ export const WorkspaceMembersCard: React.FC = () => {
         payload: {
           role: editRole,
           status: editStatus,
+          jobTitle: editJobTitle.trim() || null,
+          presetId: editPresetId || null,
+          accessMode: editRole === "owner" ? "FULL" : editAccessMode,
+          permissions: editAccessMode === "RESTRICTED" ? editPermissions : {},
+          dataScope: {
+            customers: editCustomersScope,
+            pickupDelivery: editPickupScope,
+          },
           manageAttendance: editRole === "member" && editStatus === "active" ? editManageAttendance : false,
         },
       });
@@ -294,6 +333,16 @@ export const WorkspaceMembersCard: React.FC = () => {
                         >
                           {member.role}
                         </span>
+                        {member.jobTitle && (
+                          <span className="inline-flex items-center rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                            {member.jobTitle}
+                          </span>
+                        )}
+                        {member.accessMode === "RESTRICTED" && (
+                          <span className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                            Limited Access
+                          </span>
+                        )}
                         {member.manageAttendance && member.role === "member" && (
                           <span className="inline-flex items-center rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10px] font-medium text-teal-800 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300">
                             Attendance Manager
@@ -446,7 +495,36 @@ export const WorkspaceMembersCard: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleEditSubmit} className="space-y-3.5 text-xs">
+            <form onSubmit={handleEditSubmit} className="space-y-3.5 text-xs max-h-[75vh] overflow-y-auto pr-1">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-medium text-foreground">Job Title</label>
+                  <Input
+                    placeholder="e.g. Manager, Pressman, Delivery Boy"
+                    value={editJobTitle}
+                    onChange={(e) => setEditJobTitle(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                {accessOptions && accessOptions.presets.length > 0 && editRole !== "owner" && (
+                  <div>
+                    <label className="mb-1 block font-medium text-foreground">Quick Role Preset</label>
+                    <select
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary"
+                      value={editPresetId}
+                      onChange={(e) => handleApplyPreset(e.target.value)}
+                    >
+                      <option value="">Custom</option>
+                      {accessOptions.presets.map((p) => (
+                        <option key={p.slug} value={p.slug}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="mb-1 block font-medium text-foreground">Workspace Role</label>
                 <select
@@ -473,6 +551,96 @@ export const WorkspaceMembersCard: React.FC = () => {
                   <option value="suspended">Suspended</option>
                 </select>
               </div>
+
+              {editRole !== "owner" && editStatus === "active" && (
+                <div className="space-y-2.5 rounded-md border border-border bg-muted/20 p-3">
+                  <label className="flex items-center justify-between gap-2 cursor-pointer">
+                    <div>
+                      <div className="font-medium text-foreground">Limit what this person can see &amp; do</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Turn on to hide other modules and restrict customer data.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      className="rounded border-input"
+                      checked={editAccessMode === "RESTRICTED"}
+                      onChange={(e) => setEditAccessMode(e.target.checked ? "RESTRICTED" : "FULL")}
+                    />
+                  </label>
+
+                  {editAccessMode === "RESTRICTED" && (
+                    <div className="space-y-3 border-t border-border pt-2.5">
+                      <div>
+                        <div className="mb-1.5 font-medium text-foreground">What can this person do?</div>
+                        <div className="space-y-1.5">
+                          {(accessOptions?.capabilities || []).map((cap) => {
+                            const checked =
+                              editPermissions[cap.key] === "WRITE" || editPermissions[cap.key] === "READ";
+                            return (
+                              <label
+                                key={cap.key}
+                                className="flex items-start gap-2 rounded border border-border/70 bg-background p-2 cursor-pointer"
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="mt-0.5 rounded border-input"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    const next = { ...editPermissions };
+                                    if (e.target.checked) {
+                                      next[cap.key] = cap.supportsWrite ? "WRITE" : "READ";
+                                    } else {
+                                      delete next[cap.key];
+                                    }
+                                    setEditPermissions(next);
+                                    setEditPresetId("");
+                                  }}
+                                />
+                                <div>
+                                  <div className="font-medium text-foreground">{cap.plainTitle}</div>
+                                  <div className="text-[11px] text-muted-foreground">{cap.plainDescription}</div>
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 font-medium text-foreground">Whose customer details can they see?</div>
+                        <select
+                          className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs"
+                          value={editCustomersScope}
+                          onChange={(e) => {
+                            setEditCustomersScope(e.target.value as MemberDataScope["customers"]);
+                            setEditPresetId("");
+                          }}
+                        >
+                          <option value="ALL">All customers</option>
+                          <option value="ASSIGNED_ONLY">Only customers they are delivering to / serving</option>
+                          <option value="NONE">Hide all customer details</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 font-medium text-foreground">Which pickups &amp; deliveries can they see?</div>
+                        <select
+                          className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs"
+                          value={editPickupScope}
+                          onChange={(e) => {
+                            setEditPickupScope(e.target.value as MemberDataScope["pickupDelivery"]);
+                            setEditPresetId("");
+                          }}
+                        >
+                          <option value="ALL">All pickups &amp; deliveries</option>
+                          <option value="ASSIGNED_ONLY">Only stops assigned to them</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {editRole === "member" && editStatus === "active" && (
                 <label className="flex items-start gap-2 rounded-md border border-border bg-muted/30 p-2.5 cursor-pointer">

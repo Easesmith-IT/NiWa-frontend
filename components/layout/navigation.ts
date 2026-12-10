@@ -637,6 +637,56 @@ export function filterNavigationByModules(
     .filter((group) => group.items.length > 0);
 }
 
+export interface MemberNavigationAccess {
+  role?: string;
+  accessMode?: "FULL" | "RESTRICTED";
+  permissions?: Record<string, "NONE" | "READ" | "WRITE">;
+}
+
+function resolveNavPermissionTarget(item: NavigationItem, group: NavigationGroup): string | null {
+  if (item.href === "/") return null;
+  if (item.href === "/inbox") return "communication.inbox";
+  if (
+    item.href === "/tasks" ||
+    item.href.startsWith("/crm") ||
+    item.href === "/leads" ||
+    item.href === "/deals" ||
+    item.href === "/contacts"
+  ) {
+    return "crm.customers";
+  }
+  if (item.href === "/laundry/pickup-delivery" || item.moduleKey === "pickup_delivery") {
+    return "pickup_delivery.visits";
+  }
+  if (item.href === "/laundry/washing") return "laundry.processing";
+  if (item.href === "/laundry/packing") return "laundry.packing";
+  if (item.href === "/laundry/settings") return "laundry.settings";
+  if (item.href.startsWith("/laundry") || group.moduleKey === "laundry") {
+    return "laundry.orders";
+  }
+  if (item.href.startsWith("/sales") || group.moduleKey === "sales") return "sales.billing";
+  if (item.href.startsWith("/products") || group.moduleKey === "products") return "products.catalog";
+  if (item.href.startsWith("/inventory") || group.moduleKey === "inventory") return "inventory.stock";
+  if (item.href.startsWith("/purchasing") || group.moduleKey === "purchasing") return "purchasing.orders";
+  if (item.href.startsWith("/finance") || group.moduleKey === "finance") return "finance.overview";
+  if (item.href.startsWith("/attendance") || group.moduleKey === "attendance") {
+    return item.requiresManage ? "attendance.manage" : "attendance.self";
+  }
+  return item.moduleKey || group.moduleKey || null;
+}
+
+function hasNavPermission(
+  access: MemberNavigationAccess | null | undefined,
+  target: string | null,
+): boolean {
+  if (!target || !access || access.role === "owner" || access.accessMode !== "RESTRICTED") {
+    return true;
+  }
+  const perms = access.permissions || {};
+  const level = perms[target] ?? perms[`${target.split(".")[0]}.*`];
+  return level === "READ" || level === "WRITE";
+}
+
 export function filterNavigationForExperience(
   groups: NavigationGroup[],
   options: {
@@ -644,6 +694,7 @@ export function filterNavigationForExperience(
     canManage: boolean;
     hasConnectedWhatsApp: boolean;
     isWhatsAppStatusKnown: boolean;
+    membershipAccess?: MemberNavigationAccess | null;
   },
 ): NavigationGroup[] {
   const byModules = filterNavigationByModules(groups, options.enabledModuleKeys);
@@ -656,6 +707,10 @@ export function filterNavigationForExperience(
           return false;
         }
         if (item.requiresWhatsApp && options.isWhatsAppStatusKnown && !options.hasConnectedWhatsApp) {
+          return false;
+        }
+        const target = resolveNavPermissionTarget(item, group);
+        if (!hasNavPermission(options.membershipAccess, target)) {
           return false;
         }
         return true;

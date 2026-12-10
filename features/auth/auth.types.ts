@@ -25,6 +25,16 @@ export interface LoginResponse {
     workspaceId: string;
     role: string;
     status: string;
+    jobTitle?: string | null;
+    presetId?: string | null;
+    accessMode?: "FULL" | "RESTRICTED";
+    permissions?: Record<string, "NONE" | "READ" | "WRITE">;
+    dataScope?: {
+      customers: "ALL" | "ASSIGNED_ONLY" | "NONE";
+      pickupDelivery: "ALL" | "ASSIGNED_ONLY";
+      orders: "ALL" | "ASSIGNED_ONLY" | "STAGE_ONLY" | "NONE";
+    };
+    manageAttendance?: boolean;
   } | null;
   operator?: {
     id: string;
@@ -47,6 +57,16 @@ export interface ProfileResponse {
     workspaceId: string;
     role: string;
     status: string;
+    jobTitle?: string | null;
+    presetId?: string | null;
+    accessMode?: "FULL" | "RESTRICTED";
+    permissions?: Record<string, "NONE" | "READ" | "WRITE">;
+    dataScope?: {
+      customers: "ALL" | "ASSIGNED_ONLY" | "NONE";
+      pickupDelivery: "ALL" | "ASSIGNED_ONLY";
+      orders: "ALL" | "ASSIGNED_ONLY" | "STAGE_ONLY" | "NONE";
+    };
+    manageAttendance?: boolean;
   } | null;
   operator?: {
     id: string;

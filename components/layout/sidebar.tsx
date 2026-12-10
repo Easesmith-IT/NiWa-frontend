@@ -21,7 +21,7 @@ interface SidebarProps {
 
 export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
   const pathname = usePathname();
-  const { user } = useWorkspace();
+  const { user, activeMembership } = useWorkspace();
   const isPlatformAdmin = user?.platformRole === "SUPER_ADMIN" || user?.platformRole === "SUB_ADMIN";
   const { currency, symbol } = useWorkspaceDefaultCurrency();
   const {
@@ -40,6 +40,7 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
       canManage,
       hasConnectedWhatsApp,
       isWhatsAppStatusKnown,
+      membershipAccess: activeMembership,
     });
     return filtered.map((group, idx) => {
       if (idx !== 0) return group;
@@ -59,7 +60,7 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
       }
       return { ...group, items };
     });
-  }, [enabledModuleKeys, canManage, hasConnectedWhatsApp, isWhatsAppStatusKnown, thirdDestination, copy]);
+  }, [enabledModuleKeys, canManage, hasConnectedWhatsApp, isWhatsAppStatusKnown, thirdDestination, copy, activeMembership]);
 
   return (
     <aside

@@ -3,8 +3,16 @@ import type {
   AddMemberPayload,
   GetMembersResponse,
   UpdateMemberPayload,
+  WorkspaceAccessOptionsResponse,
   WorkspaceMemberItem,
 } from "./workspace-members.types";
+
+export const getWorkspaceAccessOptions = async (): Promise<WorkspaceAccessOptionsResponse> => {
+  const { data } = await apiClient.get<WorkspaceAccessOptionsResponse>(
+    "/workspace/members/access-options",
+  );
+  return data;
+};
 
 export const getWorkspaceMembers = async (): Promise<GetMembersResponse> => {
   const { data } = await apiClient.get<GetMembersResponse>("/workspace/members");
