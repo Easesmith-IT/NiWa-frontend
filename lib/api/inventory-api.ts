@@ -217,6 +217,17 @@ export async function updateReorderSettings(
   return res.data;
 }
 
+export async function updateInventoryItemPolicies(
+  id: string,
+  data: { trackQuantity?: boolean; allowNegativeStock?: boolean }
+): Promise<{ success: boolean; data: { _id: string; trackQuantity: boolean; allowNegativeStock: boolean } }> {
+  const res = await apiClient.patch<{
+    success: boolean;
+    data: { _id: string; trackQuantity: boolean; allowNegativeStock: boolean };
+  }>(`/api/inventory/items/${id}`, data);
+  return res.data;
+}
+
 // ==========================================
 // 3. STOCK ADJUSTMENT API
 // ==========================================

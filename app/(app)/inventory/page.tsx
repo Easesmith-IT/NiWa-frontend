@@ -24,6 +24,7 @@ import {
   adjustStock,
   transferStock,
   updateReorderSettings,
+  updateInventoryItemPolicies,
   InventoryLevelItem,
   LocationItem,
 } from "lib/api/inventory-api";
@@ -173,6 +174,14 @@ function InventoryStockContent() {
       setTransferError(
         err.response?.data?.message || err.message || "Failed to transfer stock"
       );
+    },
+  });
+
+  const trackQuantityMutation = useMutation({
+    mutationFn: ({ id, trackQuantity }: { id: string; trackQuantity: boolean }) =>
+      updateInventoryItemPolicies(id, { trackQuantity }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.inventoryLevels });
     },
   });
 
@@ -571,7 +580,11 @@ function InventoryStockContent() {
                         {level.available} {unit}
                       </td>
                       <td className="px-6 py-4">
-                        {isOut ? (
+                        {level.inventoryItemId?.trackQuantity === false ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 border border-gray-200">
+                            Not tracked
+                          </span>
+                        ) : isOut ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-red-50 text-red-700 border border-red-200">
                             <XCircle className="w-3 h-3" />
                             Out of stock
@@ -654,6 +667,32 @@ function InventoryStockContent() {
                               >
                                 <span>⚙</span> Reorder Settings
                               </button>
+                              {level.inventoryItemId?._id && (
+                                <button
+                                  type="button"
+                                  disabled={trackQuantityMutation.isPending}
+                                  onClick={() => {
+                                    const current = level.inventoryItemId?.trackQuantity !== false;
+                                    setActiveDropdownRowId(null);
+                                    trackQuantityMutation.mutate({
+                                      id: level.inventoryItemId._id,
+                                      trackQuantity: !current,
+                                    });
+                                  }}
+                                  className="w-full px-3 py-1.5 text-xs text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 flex items-center justify-between gap-2 transition border-t border-gray-100 mt-1 pt-1.5"
+                                >
+                                  <span>Track Stock</span>
+                                  <span
+                                    className={`font-semibold ${
+                                      level.inventoryItemId?.trackQuantity !== false
+                                        ? "text-emerald-600"
+                                        : "text-gray-400"
+                                    }`}
+                                  >
+                                    {level.inventoryItemId?.trackQuantity !== false ? "ON" : "OFF"}
+                                  </span>
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>

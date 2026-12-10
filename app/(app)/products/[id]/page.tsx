@@ -30,6 +30,7 @@ import {
   getLocations,
   adjustStock,
   transferStock,
+  updateInventoryItemPolicies,
   InventoryLevelItem,
   LocationItem,
 } from "lib/api/inventory-api";
@@ -235,6 +236,14 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
     },
     onError: (err: any) => {
       setStockModalError(err.response?.data?.message || err.message || "Failed to update stock");
+    },
+  });
+
+  const trackQuantityMutation = useMutation({
+    mutationFn: ({ id, trackQuantity }: { id: string; trackQuantity: boolean }) =>
+      updateInventoryItemPolicies(id, { trackQuantity }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.inventoryLevels });
     },
   });
 
@@ -1624,31 +1633,56 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                         )}
 
                         {/* Contextual Quick Actions */}
-                        <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-gray-200/40">
-                          <button
-                            type="button"
-                            onClick={() => openStockModal("ADD", lvl)}
-                            className="px-2 py-0.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded transition border border-emerald-200 inline-flex items-center gap-0.5"
-                            title="Add stock (Receipt) for this variant & location"
-                          >
-                            <Plus className="w-2.5 h-2.5" /> Add
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openStockModal("REDUCE", lvl)}
-                            className="px-2 py-0.5 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded transition border border-rose-200 inline-flex items-center gap-0.5"
-                            title="Reduce stock (Sale/Damage/Wastage) for this variant & location"
-                          >
-                            <Minus className="w-2.5 h-2.5" /> Reduce
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openStockModal("TRANSFER", lvl)}
-                            className="px-2 py-0.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded transition border border-indigo-200 inline-flex items-center gap-0.5"
-                            title="Transfer stock to another location"
-                          >
-                            <ArrowRightLeft className="w-2.5 h-2.5" /> Transfer
-                          </button>
+                        <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-gray-200/40">
+                          {lvl.inventoryItemId?._id ? (
+                            <button
+                              type="button"
+                              disabled={trackQuantityMutation.isPending}
+                              onClick={() => {
+                                const current = lvl.inventoryItemId?.trackQuantity !== false;
+                                trackQuantityMutation.mutate({
+                                  id: lvl.inventoryItemId._id,
+                                  trackQuantity: !current,
+                                });
+                              }}
+                              className={`px-2 py-0.5 text-[11px] font-semibold rounded transition border ${
+                                lvl.inventoryItemId?.trackQuantity !== false
+                                  ? "text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200"
+                                  : "text-gray-600 bg-gray-100 hover:bg-gray-200 border-gray-200"
+                              }`}
+                              title="Turn stock tracking on or off for this item"
+                            >
+                              Track Stock: {lvl.inventoryItemId?.trackQuantity !== false ? "ON" : "OFF"}
+                            </button>
+                          ) : (
+                            <span />
+                          )}
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openStockModal("ADD", lvl)}
+                              className="px-2 py-0.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded transition border border-emerald-200 inline-flex items-center gap-0.5"
+                              title="Add stock (Receipt) for this variant & location"
+                            >
+                              <Plus className="w-2.5 h-2.5" /> Add
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openStockModal("REDUCE", lvl)}
+                              className="px-2 py-0.5 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded transition border border-rose-200 inline-flex items-center gap-0.5"
+                              title="Reduce stock (Sale/Damage/Wastage) for this variant & location"
+                            >
+                              <Minus className="w-2.5 h-2.5" /> Reduce
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openStockModal("TRANSFER", lvl)}
+                              className="px-2 py-0.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded transition border border-indigo-200 inline-flex items-center gap-0.5"
+                              title="Transfer stock to another location"
+                            >
+                              <ArrowRightLeft className="w-2.5 h-2.5" /> Transfer
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
