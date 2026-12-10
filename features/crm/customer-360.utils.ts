@@ -33,6 +33,28 @@ export interface Customer360Data {
     lastContactedAt: string | null;
     activeChannels: string[];
   };
+  sales: {
+    summary: {
+      totalOrders: number;
+      totalInvoiced: number;
+      totalPaid: number;
+      balanceDue: number;
+      lastOrderAt: string | null;
+    };
+    orders: Array<{
+      _id: string;
+      kind: "LAUNDRY" | "SALES";
+      orderNumber: string;
+      status: string;
+      grandTotal: number | null;
+      paymentStatus?: string | null;
+      salesOrderId?: string | null;
+      createdAt: string;
+    }>;
+    invoices: any[];
+    quotes: any[];
+    payments: any[];
+  };
 }
 
 /**
@@ -83,6 +105,11 @@ export function normalizeCustomer360Response(
       ? unwrapped.communication
       : {};
 
+  const rawSales =
+    unwrapped.sales && typeof unwrapped.sales === "object" ? unwrapped.sales : {};
+  const rawSalesSummary =
+    rawSales.summary && typeof rawSales.summary === "object" ? rawSales.summary : {};
+
   return {
     recordType,
     record,
@@ -118,6 +145,20 @@ export function normalizeCustomer360Response(
       lastContactedAt:
         typeof rawComm.lastContactedAt === "string" ? rawComm.lastContactedAt : null,
       activeChannels: Array.isArray(rawComm.activeChannels) ? rawComm.activeChannels : [],
+    },
+    sales: {
+      summary: {
+        totalOrders: Number(rawSalesSummary.totalOrders) || 0,
+        totalInvoiced: Number(rawSalesSummary.totalInvoiced) || 0,
+        totalPaid: Number(rawSalesSummary.totalPaid) || 0,
+        balanceDue: Number(rawSalesSummary.balanceDue) || 0,
+        lastOrderAt:
+          typeof rawSalesSummary.lastOrderAt === "string" ? rawSalesSummary.lastOrderAt : null,
+      },
+      orders: Array.isArray(rawSales.orders) ? rawSales.orders : [],
+      invoices: Array.isArray(rawSales.invoices) ? rawSales.invoices : [],
+      quotes: Array.isArray(rawSales.quotes) ? rawSales.quotes : [],
+      payments: Array.isArray(rawSales.payments) ? rawSales.payments : [],
     },
   };
 }

@@ -80,7 +80,7 @@ function Customer360Content() {
   const recordTypeParam = (searchParams.get("recordType") as "Person" | "Company") || "Person";
   const recordIdParam = searchParams.get("recordId") || searchParams.get("id") || "";
 
-  const [activeTab, setActiveTab] = useState<"overview" | "deals" | "leads" | "tasks" | "timeline">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "sales" | "deals" | "leads" | "tasks" | "timeline">("overview");
   const [dealModalOpen, setDealModalOpen] = useState(false);
   const [leadModalOpen, setLeadModalOpen] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
@@ -523,7 +523,7 @@ function Customer360Content() {
   }
 
   const normalizedData = normalizeCustomer360Response(customerData, recordTypeParam);
-  const { record, deals, leads, tasks, timeline, communication } = normalizedData;
+  const { record, deals, leads, tasks, timeline, communication, sales } = normalizedData;
 
   const displayName =
     record?.name ||
@@ -671,7 +671,9 @@ function Customer360Content() {
                 <div className="flex items-center justify-between py-2.5 last:pb-0">
                   <p className="text-xs font-medium text-foreground">Last Order</p>
                   <span className="text-xs font-semibold text-foreground">
-                    {record?.lastOrderAt ? new Date(record.lastOrderAt).toLocaleDateString() : "No orders yet"}
+                    {record?.lastOrderAt || sales?.summary?.lastOrderAt
+                      ? new Date(record?.lastOrderAt || sales?.summary?.lastOrderAt!).toLocaleDateString()
+                      : "No orders yet"}
                   </span>
                 </div>
               </div>
@@ -736,19 +738,29 @@ function Customer360Content() {
         <div className="space-y-4 lg:col-span-8">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-[#E4E4E7] bg-white p-3.5 dark:border-[#282B2E] dark:bg-[#17191B]">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Open Deals</span>
-              <p className="mt-1 text-lg font-bold text-foreground">₹{(deals?.totalOpenValue || 0).toLocaleString("en-IN")}</p>
-              <p className="text-[11px] text-muted-foreground">{deals?.openCount || 0} active</p>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Total Sales</span>
+              <p className="mt-1 text-lg font-bold text-foreground">₹{(sales?.summary?.totalInvoiced || 0).toLocaleString("en-IN")}</p>
+              <p className="text-[11px] text-muted-foreground">₹{(sales?.summary?.totalPaid || 0).toLocaleString("en-IN")} paid</p>
+            </div>
+            <div className={`rounded-xl border p-3.5 ${
+              (sales?.summary?.balanceDue || 0) > 0
+                ? "border-amber-200 bg-amber-50/50 dark:border-amber-900/60 dark:bg-amber-950/20"
+                : "border-[#E4E4E7] bg-white dark:border-[#282B2E] dark:bg-[#17191B]"
+            }`}>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Balance Due</span>
+              <p className={`mt-1 text-lg font-bold ${
+                (sales?.summary?.balanceDue || 0) > 0 ? "text-amber-700 dark:text-amber-400" : "text-foreground"
+              }`}>
+                ₹{(sales?.summary?.balanceDue || 0).toLocaleString("en-IN")}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {sales?.invoices?.length || 0} {(sales?.invoices?.length || 0) === 1 ? "bill" : "bills"}
+              </p>
             </div>
             <div className="rounded-xl border border-[#E4E4E7] bg-white p-3.5 dark:border-[#282B2E] dark:bg-[#17191B]">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Leads</span>
-              <p className="mt-1 text-lg font-bold text-foreground">{leads?.openCount || 0}</p>
-              <p className="text-[11px] text-muted-foreground">{leads?.totalCount || 0} total</p>
-            </div>
-            <div className="rounded-xl border border-[#E4E4E7] bg-white p-3.5 dark:border-[#282B2E] dark:bg-[#17191B]">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Tasks</span>
-              <p className="mt-1 text-lg font-bold text-foreground">{tasks?.pendingCount || 0}</p>
-              <p className="text-[11px] text-muted-foreground">{tasks?.overdueCount || 0} overdue</p>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Orders</span>
+              <p className="mt-1 text-lg font-bold text-foreground">{sales?.summary?.totalOrders || 0}</p>
+              <p className="text-[11px] text-muted-foreground">{deals?.openCount || 0} open deals</p>
             </div>
             <div className="rounded-xl border border-[#E4E4E7] bg-white p-3.5 dark:border-[#282B2E] dark:bg-[#17191B]">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Chats</span>
@@ -761,9 +773,10 @@ function Customer360Content() {
 
           {/* Tabs */}
           <div className="border-b border-[#E4E4E7] dark:border-[#282B2E]">
-            <nav className="flex space-x-6">
+            <nav className="flex flex-wrap gap-x-6 gap-y-1">
               {[
                 { id: "overview", label: `Activity (${visibleActivities.length})` },
+                { id: "sales", label: `Orders & Bills (${(sales?.orders?.length || 0) + (sales?.invoices?.length || 0)})` },
                 { id: "deals", label: `Deals (${deals?.items?.length || 0})` },
                 { id: "leads", label: `Leads (${leads?.items?.length || 0})` },
                 { id: "tasks", label: `Tasks (${tasks?.items?.length || 0})` },
@@ -853,6 +866,166 @@ function Customer360Content() {
                 </div>
               </div>
             )}
+
+        {activeTab === "sales" && (
+          <div className="space-y-4">
+            {/* Unified Orders */}
+            <div className="rounded-xl border border-[#E4E4E7] bg-white p-5 dark:border-[#282B2E] dark:bg-[#17191B]">
+              <div className="flex items-center justify-between pb-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Orders ({sales?.orders?.length || 0})
+                </h3>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => router.push("/sales/orders")}
+                  className="h-7 text-xs"
+                >
+                  Open Orders <ExternalLink className="ml-1 h-3 w-3" />
+                </Button>
+              </div>
+              <div className="space-y-2">
+                {(sales?.orders || []).length === 0 ? (
+                  <p className="py-5 text-center text-xs text-muted-foreground">No orders placed by this customer yet.</p>
+                ) : (
+                  sales.orders.map((order) => (
+                    <div
+                      key={`${order.kind}-${order._id}`}
+                      onClick={() =>
+                        router.push(order.kind === "LAUNDRY" ? "/laundry/orders" : "/sales/orders")
+                      }
+                      className="cursor-pointer flex items-center justify-between rounded-lg border border-[#E4E4E7] p-3 hover:bg-[#FAFAFA] dark:border-[#282B2E] dark:hover:bg-[#1D2022]"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-foreground">{order.orderNumber}</span>
+                          <span className="rounded bg-[#F4F4F5] px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground dark:bg-[#25282B]">
+                            {order.kind === "LAUNDRY" ? "Laundry" : "Sales"}
+                          </span>
+                          <span className="rounded bg-[#EDF8F3] px-1.5 py-0.5 text-[10px] font-semibold text-[#176B4D] dark:bg-[#15271F] dark:text-[#63B592]">
+                            {order.status}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {new Date(order.createdAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xs font-bold text-foreground">
+                          {order.grandTotal !== null ? `₹${Number(order.grandTotal).toLocaleString("en-IN")}` : "Pending bill"}
+                        </p>
+                        {order.paymentStatus && (
+                          <p className="text-[10px] text-muted-foreground">{order.paymentStatus}</p>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Invoices / Bills */}
+            <div className="rounded-xl border border-[#E4E4E7] bg-white p-5 dark:border-[#282B2E] dark:bg-[#17191B]">
+              <div className="flex items-center justify-between pb-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Bills &amp; Invoices ({sales?.invoices?.length || 0})
+                </h3>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => router.push("/sales/invoices")}
+                  className="h-7 text-xs"
+                >
+                  Open Invoices <ExternalLink className="ml-1 h-3 w-3" />
+                </Button>
+              </div>
+              <div className="space-y-2">
+                {(sales?.invoices || []).length === 0 ? (
+                  <p className="py-5 text-center text-xs text-muted-foreground">No bills or invoices yet.</p>
+                ) : (
+                  sales.invoices.map((inv: any) => {
+                    const due = Number(inv.balanceDue) || 0;
+                    return (
+                      <div
+                        key={inv._id}
+                        onClick={() => router.push("/sales/invoices")}
+                        className="cursor-pointer flex items-center justify-between rounded-lg border border-[#E4E4E7] p-3 hover:bg-[#FAFAFA] dark:border-[#282B2E] dark:hover:bg-[#1D2022]"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-foreground">{inv.invoiceId}</span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                due > 0
+                                  ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                                  : "bg-[#EDF8F3] text-[#176B4D] dark:bg-[#15271F] dark:text-[#63B592]"
+                              }`}
+                            >
+                              {due > 0 ? `₹${due.toLocaleString("en-IN")} Due` : "Paid"}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {new Date(inv.createdAt).toLocaleDateString()}
+                            {inv.dueDate ? ` • Due ${new Date(inv.dueDate).toLocaleDateString()}` : ""}
+                          </p>
+                        </div>
+                        <p className="text-xs font-bold text-foreground">
+                          ₹{(Number(inv.grandTotal) || 0).toLocaleString("en-IN")}
+                        </p>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Quotes & Payments (shown only when present) */}
+            {((sales?.quotes?.length || 0) > 0 || (sales?.payments?.length || 0) > 0) && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {(sales?.quotes?.length || 0) > 0 && (
+                  <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 dark:border-[#282B2E] dark:bg-[#17191B]">
+                    <h4 className="pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Quotes ({sales.quotes.length})
+                    </h4>
+                    <div className="space-y-2">
+                      {sales.quotes.map((q: any) => (
+                        <div key={q._id} className="flex items-center justify-between text-xs border-b border-border/40 pb-1.5 last:border-0">
+                          <div>
+                            <span className="font-semibold text-foreground">{q.quoteId}</span>
+                            <span className="ml-2 text-[10px] text-muted-foreground">{q.status}</span>
+                          </div>
+                          <span className="font-semibold">₹{(Number(q.grandTotal) || 0).toLocaleString("en-IN")}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {(sales?.payments?.length || 0) > 0 && (
+                  <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 dark:border-[#282B2E] dark:bg-[#17191B]">
+                    <h4 className="pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Payments ({sales.payments.length})
+                    </h4>
+                    <div className="space-y-2">
+                      {sales.payments.map((p: any) => (
+                        <div key={p._id} className="flex items-center justify-between text-xs border-b border-border/40 pb-1.5 last:border-0">
+                          <div>
+                            <span className="font-semibold text-foreground">{p.method || "Payment"}</span>
+                            <span className="ml-2 text-[10px] text-muted-foreground">
+                              {new Date(p.createdAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                          <span className="font-semibold text-[#176B4D] dark:text-[#63B592]">
+                            +₹{(Number(p.amount) || 0).toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {activeTab === "deals" && (
           <div className="rounded-xl border border-[#E4E4E7] bg-white p-5 dark:border-[#282B2E] dark:bg-[#17191B]">

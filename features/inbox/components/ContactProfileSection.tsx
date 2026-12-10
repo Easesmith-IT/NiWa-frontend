@@ -201,7 +201,7 @@ export function ContactProfileSection({
         <div className="flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             <UserCheck className="h-3.5 w-3.5 text-[#176B4D] dark:text-[#63B592]" />
-            CRM Customer Identity
+            CRM Customer
           </span>
           <span
             className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
@@ -238,7 +238,7 @@ export function ContactProfileSection({
               }
               className="w-full h-7 text-xs text-[#176B4D] border-[#176B4D]/30 hover:bg-[#EDF8F3] dark:text-[#63B592] dark:hover:bg-[#15271F]"
             >
-              <ExternalLink className="mr-1.5 h-3 w-3" /> Open Customer 360
+              <ExternalLink className="mr-1.5 h-3 w-3" /> Open Customer Profile
             </Button>
           </div>
         ) : (

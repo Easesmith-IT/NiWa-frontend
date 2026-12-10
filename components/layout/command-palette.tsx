@@ -34,8 +34,7 @@ const primaryActions: Array<{
   requiresManage?: boolean;
 }> = [
   { href: "/inbox", label: "Open Chats", keywords: ["conversation", "reply", "chat"] },
-  { href: "/contacts", label: "Open Customers", keywords: ["customer", "directory", "people"] },
-  { href: "/crm/customer-360", label: "Customer 360", keywords: ["customer", "profile", "overview"] },
+  { href: "/crm/customer-360", label: "Customers", keywords: ["customer", "directory", "people", "contacts", "360"] },
   { href: "/deals", label: "Open Deals Pipeline", keywords: ["sales", "pipeline", "deals", "opportunities"] },
   { href: "/leads", label: "Open Leads Management", keywords: ["prospects", "leads", "inbound"] },
   { href: "/products", label: "Product Catalog", keywords: ["inventory", "skus", "items", "goods"], moduleKey: "products" },
@@ -206,7 +205,12 @@ export const CommandPalette = ({
     }
     for (const item of visibleContacts) {
       callbacks.push(() => {
-        router.push(`/contacts?contactId=${encodeURIComponent(item.contact._id)}`);
+        const pid = (item.contact as any).personId?._id || (item.contact as any).personId;
+        router.push(
+          pid
+            ? `/crm/customer-360?recordType=Person&recordId=${encodeURIComponent(String(pid))}`
+            : `/contacts?contactId=${encodeURIComponent(item.contact._id)}`,
+        );
         onClose();
       });
     }
@@ -411,7 +415,14 @@ export const CommandPalette = ({
                       isActive && "bg-[#F4F4F5] dark:bg-[#202326] ring-1 ring-[#176B4D]/30",
                     )}
                     key={item.contact._id}
-                    onClick={() => goTo(`/contacts?contactId=${encodeURIComponent(item.contact._id)}`)}
+                    onClick={() => {
+                      const pid = (item.contact as any).personId?._id || (item.contact as any).personId;
+                      goTo(
+                        pid
+                          ? `/crm/customer-360?recordType=Person&recordId=${encodeURIComponent(String(pid))}`
+                          : `/contacts?contactId=${encodeURIComponent(item.contact._id)}`,
+                      );
+                    }}
                     onMouseEnter={() => setActiveIndex(itemIndex)}
                     type="button"
                   >
