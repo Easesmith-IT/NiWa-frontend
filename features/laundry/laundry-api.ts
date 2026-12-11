@@ -286,7 +286,7 @@ export async function counterHandover(orderId: string, payload: Record<string, u
 
 export async function listPickupDeliveryVisits(params?: Record<string, unknown>) {
   const res = await apiClient.get("/pickup-delivery/visits", { params });
-  return res.data.data as { items: PickupDeliveryVisit[]; total: number };
+  return res.data.data as { items: PickupDeliveryVisit[]; total: number; page?: number; limit?: number };
 }
 
 export async function createPickupDeliveryVisit(payload: Record<string, unknown>) {

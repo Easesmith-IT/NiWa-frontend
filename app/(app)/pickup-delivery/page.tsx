@@ -1,8 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Truck, UserCheck, AlertTriangle, CheckCircle2, XCircle, Plus, CalendarClock, MapPin, Clock, Package } from "lucide-react";
+import {
+  Truck,
+  UserCheck,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  Plus,
+  CalendarClock,
+  MapPin,
+  Clock,
+  Package,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import {
   useLaundryOrders,
   useLaundrySettings,
@@ -20,7 +34,7 @@ import {
 import { listPeople } from "../../../features/people/people.api";
 import { formatCustomerAddress } from "../../../lib/utils/google-maps-link";
 import { LaundryStageNav } from "../../../features/laundry/LaundryStageNav";
-import { defaultReadyByInput, formatHumanDate, getServiceLabel } from "../../../features/laundry/laundry-labels";
+import { defaultReadyByInput, formatHumanDate, getLocalDayRange, getServiceLabel } from "../../../features/laundry/laundry-labels";
 import { useWorkspace } from "../../../lib/workspace/workspace-context";
 import { apiClient } from "../../../lib/api/api-client";
 import { getInvoiceSettings } from "../../../lib/api/sales-api";
@@ -33,6 +47,7 @@ const VISIT_STATUS_LABELS: Record<string, string> = {
   ATTEMPTED: "Could Not Complete",
   RESCHEDULED: "Rescheduled",
   COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
 };
 
 function formatRupees(amount: number): string {
@@ -97,7 +112,15 @@ export default function PickupDeliveryPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   const qc = useQueryClient();
 
+  const [statusTab, setStatusTab] = useState<"ACTIVE" | "COMPLETED">("ACTIVE");
   const [typeFilter, setTypeFilter] = useState("");
+  const [dayFilter, setDayFilter] = useState<"ALL" | "TODAY" | "TOMORROW" | "YESTERDAY" | "DATE">("ALL");
+  const [pickedDate, setPickedDate] = useState("");
+  const [search, setSearch] = useState("");
+  const [riderFilter, setRiderFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [showAllUnscheduled, setShowAllUnscheduled] = useState(false);
+  const PAGE_SIZE = 25;
   const [assigneeByVisit, setAssigneeByVisit] = useState<Record<string, string>>({});
   const [warnings, setWarnings] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -146,10 +169,42 @@ export default function PickupDeliveryPage() {
     queryFn: () => listPeople(),
     enabled: Boolean(workspaceId && showCreate),
   });
-  const { data: ordersData } = useLaundryOrders({ limit: 50 });
-  const { data: visitsData, isLoading } = usePickupDeliveryVisits({
-    type: typeFilter || undefined,
-  });
+  const { data: ordersData } = useLaundryOrders({ limit: 200 });
+
+  const visitParams = useMemo(() => {
+    const params: Record<string, unknown> = {
+      page,
+      limit: PAGE_SIZE,
+      status:
+        statusTab === "COMPLETED"
+          ? "COMPLETED"
+          : "SCHEDULED,ASSIGNED,DISPATCHED,ATTEMPTED,RESCHEDULED",
+      sort: statusTab === "COMPLETED" ? "newest" : undefined,
+      type: typeFilter || undefined,
+      assignedUserId: riderFilter || undefined,
+      search: search.trim() || undefined,
+    };
+    if (dayFilter === "TODAY") {
+      const { from, to } = getLocalDayRange(0);
+      params.dateFrom = from;
+      params.dateTo = to;
+    } else if (dayFilter === "TOMORROW") {
+      const { from, to } = getLocalDayRange(1);
+      params.dateFrom = from;
+      params.dateTo = to;
+    } else if (dayFilter === "YESTERDAY") {
+      const { from, to } = getLocalDayRange(-1);
+      params.dateFrom = from;
+      params.dateTo = to;
+    } else if (dayFilter === "DATE" && pickedDate) {
+      const { from, to } = getLocalDayRange(pickedDate);
+      params.dateFrom = from;
+      params.dateTo = to;
+    }
+    return params;
+  }, [page, statusTab, typeFilter, riderFilter, search, dayFilter, pickedDate]);
+
+  const { data: visitsData, isLoading } = usePickupDeliveryVisits(visitParams);
 
   const { data: membersData } = useQuery({
     queryKey: ["workspace-members-list", workspaceId],
@@ -293,6 +348,8 @@ export default function PickupDeliveryPage() {
   });
 
   const visits = visitsData?.items || [];
+  const totalVisits = visitsData?.total ?? visits.length;
+  const totalPages = Math.max(1, Math.ceil(totalVisits / PAGE_SIZE));
   const ordersById = new Map((ordersData?.items || []).map((o) => [o._id, o]));
 
   const hasVisitForOrder = (orderId: string, type: "PICKUP" | "DELIVERY") =>
@@ -352,6 +409,8 @@ export default function PickupDeliveryPage() {
         return "bg-rose-50 text-rose-700 border-rose-200";
       case "ASSIGNED":
         return "bg-blue-50 text-blue-700 border-blue-200";
+      case "CANCELLED":
+        return "bg-muted text-muted-foreground border-border";
       default:
         return "bg-[#eff4ff] text-foreground border-border";
     }
@@ -379,31 +438,134 @@ export default function PickupDeliveryPage() {
         </button>
       </div>
 
-      {/* Filter Pills */}
-      <div className="bg-card border rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {[
-            { value: "", label: "All visits" },
-            { value: "PICKUP", label: "Home Pickups" },
-            { value: "DELIVERY", label: "Home Deliveries" },
-          ].map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              onClick={() => setTypeFilter(t.value)}
-              className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
-                typeFilter === t.value
-                  ? "bg-[#006948] text-white"
-                  : "bg-[#eff4ff] dark:bg-muted text-foreground hover:bg-[#dce9ff] dark:hover:bg-muted/80"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+      {/* Filters */}
+      <div className="bg-card border rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-full border bg-muted/40 p-0.5">
+              {(
+                [
+                  { value: "ACTIVE", label: "To Do" },
+                  { value: "COMPLETED", label: "Completed" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => {
+                    setStatusTab(tab.value);
+                    setPage(1);
+                  }}
+                  className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+                    statusTab === tab.value
+                      ? "bg-[#006948] text-white"
+                      : "text-foreground hover:bg-muted"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            {[
+              { value: "", label: "All visits" },
+              { value: "PICKUP", label: "Home Pickups" },
+              { value: "DELIVERY", label: "Home Deliveries" },
+            ].map((t) => (
+              <button
+                key={t.value}
+                type="button"
+                onClick={() => {
+                  setTypeFilter(t.value);
+                  setPage(1);
+                }}
+                className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+                  typeFilter === t.value
+                    ? "bg-[#006948] text-white"
+                    : "bg-[#eff4ff] dark:bg-muted text-foreground hover:bg-[#dce9ff] dark:hover:bg-muted/80"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs font-medium text-muted-foreground">
+            {totalVisits} {totalVisits === 1 ? "visit" : "visits"}
+          </span>
         </div>
-        <span className="text-xs font-medium text-muted-foreground">
-          {visits.length} {visits.length === 1 ? "visit" : "visits"}
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { value: "ALL", label: "All dates" },
+                { value: "TODAY", label: "Today" },
+                { value: "TOMORROW", label: "Tomorrow" },
+                { value: "YESTERDAY", label: "Yesterday" },
+              ] as const
+            ).map((d) => (
+              <button
+                key={d.value}
+                type="button"
+                onClick={() => {
+                  setDayFilter(d.value);
+                  setPage(1);
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors ${
+                  dayFilter === d.value
+                    ? "bg-[#006948]/10 border-[#006948] text-[#005137]"
+                    : "bg-background text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+            <input
+              type="date"
+              aria-label="Pick a date"
+              value={dayFilter === "DATE" ? pickedDate : ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                setPickedDate(val);
+                setDayFilter(val ? "DATE" : "ALL");
+                setPage(1);
+              }}
+              className={`h-8 rounded-lg border px-2.5 text-xs bg-background ${
+                dayFilter === "DATE" ? "border-[#006948] text-[#005137] font-semibold" : "text-muted-foreground"
+              }`}
+            />
+          </div>
+
+          <div className="flex flex-1 flex-wrap items-center justify-end gap-2 min-w-[240px]">
+            <div className="relative flex-1 max-w-xs min-w-[180px]">
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search customer, phone, visit #..."
+                className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-xs"
+              />
+            </div>
+            <select
+              aria-label="Filter by rider"
+              value={riderFilter}
+              onChange={(e) => {
+                setRiderFilter(e.target.value);
+                setPage(1);
+              }}
+              className="h-9 rounded-lg border bg-background px-2.5 text-xs"
+            >
+              <option value="">All riders</option>
+              {(membersData || []).map((m: any) => (
+                <option key={m.userId} value={m.userId}>
+                  {m.name || m.email || m.userId}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
       </div>
 
       {showCreate && (
@@ -529,15 +691,24 @@ export default function PickupDeliveryPage() {
         <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{errorMsg}</div>
       )}
 
-      {unscheduledItems.length > 0 && (
+      {statusTab === "ACTIVE" && unscheduledItems.length > 0 && (
         <div className="rounded-xl border border-[#006948]/25 bg-[#85f8c4]/15 overflow-hidden">
           <div className="px-5 py-3 border-b border-[#006948]/15 flex items-center justify-between">
             <span className="text-sm font-semibold text-[#005137]">
               Orders waiting for {typeFilter === "DELIVERY" ? "delivery" : typeFilter === "PICKUP" ? "pickup" : "pickup / delivery"} ({unscheduledItems.length})
             </span>
+            {unscheduledItems.length > 3 && (
+              <button
+                type="button"
+                onClick={() => setShowAllUnscheduled((v) => !v)}
+                className="text-xs font-semibold text-[#006948] hover:underline"
+              >
+                {showAllUnscheduled ? "Show fewer" : `Show all (${unscheduledItems.length})`}
+              </button>
+            )}
           </div>
           <div className="divide-y divide-[#006948]/10">
-            {unscheduledItems.map(({ order: o, visitType: vt, address }) => (
+            {(showAllUnscheduled ? unscheduledItems : unscheduledItems.slice(0, 3)).map(({ order: o, visitType: vt, address }) => (
               <div key={`${o._id}-${vt}`} className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
@@ -611,9 +782,9 @@ export default function PickupDeliveryPage() {
                 )
               : 0;
             return (
-            <div key={v._id} className="p-5 space-y-3 hover:bg-[#eff4ff]/30 dark:hover:bg-muted/20 transition-colors">
-              <div className="flex flex-wrap items-center justify-between gap-4 text-sm">
-                <div className="space-y-1.5">
+            <div key={v._id} className="p-4 sm:p-5 space-y-3 hover:bg-[#eff4ff]/30 dark:hover:bg-muted/20 transition-colors">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-sm">
+                <div className="space-y-1.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
@@ -628,6 +799,11 @@ export default function PickupDeliveryPage() {
                     <span className="font-bold text-base text-foreground">
                       {linkedOrder?.customer?.displayName || v.customer?.displayName || v.visitNumber}
                     </span>
+                    {(linkedOrder?.customer?.phone || v.customer?.phone) && (
+                      <span className="text-xs text-muted-foreground">
+                        {linkedOrder?.customer?.phone || v.customer?.phone}
+                      </span>
+                    )}
                     <span className="text-xs font-mono text-muted-foreground">
                       {linkedOrder ? `${linkedOrder.orderNumber} · ${v.visitNumber}` : v.visitNumber}
                     </span>
@@ -661,8 +837,8 @@ export default function PickupDeliveryPage() {
                   </div>
                 </div>
 
-                {v.status !== "COMPLETED" && (
-                  <div className="flex flex-wrap items-center gap-2">
+                {!["COMPLETED", "CANCELLED"].includes(v.status) && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <select
                       value={assigneeByVisit[v._id] ?? v.assignedUserId ?? ""}
                       onChange={(e) => setAssigneeByVisit((prev) => ({ ...prev, [v._id]: e.target.value }))}
@@ -685,7 +861,8 @@ export default function PickupDeliveryPage() {
                       <UserCheck className="h-3.5 w-3.5" /> Assign
                     </button>
 
-                    {["SCHEDULED", "ASSIGNED", "RESCHEDULED"].includes(v.status) && (
+                    {["SCHEDULED", "ASSIGNED", "RESCHEDULED"].includes(v.status) &&
+                      !(v.type === "DELIVERY" && linkedOrder?.lifecycle === "COMPLETED") && (
                       <button
                         onClick={() => dispatchMutation.mutate({ visitId: v._id, expectedRevision: v.revision })}
                         className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
@@ -967,6 +1144,35 @@ export default function PickupDeliveryPage() {
           })
         )}
       </div>
+
+      {totalVisits > PAGE_SIZE && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-xs">
+          <span className="text-muted-foreground">
+            Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, totalVisits)} of {totalVisits} visits
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-medium hover:bg-muted disabled:opacity-40"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" /> Previous
+            </button>
+            <span className="font-medium text-foreground">
+              Page {page} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-medium hover:bg-muted disabled:opacity-40"
+            >
+              Next <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
