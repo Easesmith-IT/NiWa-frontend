@@ -22,6 +22,7 @@ import React, { useEffect, useState } from "react";
 import { InvoiceDesignConfig, InvoiceItem } from "lib/api/sales-api";
 import { InvoiceDocumentView, BusinessInfo, PaymentInstructions } from "./InvoiceDocumentView";
 import { Printer, X, CreditCard, CheckCircle2, Download } from "lucide-react";
+import { apiClient } from "lib/api/api-client";
 
 export interface InvoicePrintPreviewModalProps {
   invoice: InvoiceItem | null;
@@ -47,6 +48,23 @@ export function InvoicePrintPreviewModal({
   design,
 }: InvoicePrintPreviewModalProps) {
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [whatsappFeedback, setWhatsappFeedback] = useState("");
+  const [isSendingWhatsApp, setIsSendingWhatsApp] = useState(false);
+  useEffect(() => {
+    setWhatsappFeedback("");
+    if (!isOpen || invoice?.status !== "ISSUED") return;
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const { data } = await apiClient.get(`/invoices/${invoice._id}/whatsapp`);
+        if (cancelled || !data.delivery) return;
+        setWhatsappFeedback(data.delivery.lastError || (data.delivery.status === "sent" ? "PDF sent to WhatsApp. Check sent messages for delivery status." : ["cancelled", "paused", "failed"].includes(data.delivery.status) ? `Invoice sending is ${data.delivery.status}.` : "Invoice PDF is waiting to be sent."));
+      } catch { /* Keep the last known delivery status if a refresh fails. */ }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [isOpen, invoice?._id, invoice?.status]);
   useEffect(() => {
     if (!isOpen) return;
 
@@ -117,6 +135,16 @@ export function InvoicePrintPreviewModal({
       );
       window.print();
     }
+  };
+
+  const sendInvoice = async () => {
+    setIsSendingWhatsApp(true);
+    try {
+      const { data } = await apiClient.post(`/invoices/${invoice._id}/whatsapp`);
+      setWhatsappFeedback(data.delivery?.lastError || (data.delivery?.status === "sent" ? "Invoice was already sent. Check sent messages for delivery status." : "Invoice queued. It will be sent as a PDF using your WhatsApp balance."));
+    } catch (error: any) {
+      setWhatsappFeedback(error.response?.data?.message || "Could not queue this invoice. Please try again.");
+    } finally { setIsSendingWhatsApp(false); }
   };
 
   const handleDownloadPdf = async () => {
@@ -227,6 +255,11 @@ export function InvoicePrintPreviewModal({
             )}
 
             {/* Download PDF Action */}
+            {invoice.status === "ISSUED" && (
+              <button type="button" onClick={sendInvoice} disabled={isSendingWhatsApp} className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white disabled:opacity-50">
+                {isSendingWhatsApp ? "Queuing..." : "Send PDF on WhatsApp"}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleDownloadPdf}
@@ -262,6 +295,7 @@ export function InvoicePrintPreviewModal({
         </div>
 
         {/* Modal Scrollable Body */}
+        {whatsappFeedback && <p role="status" className="px-4 py-2 text-sm no-print">{whatsappFeedback}</p>}
         <div className="overflow-y-auto p-4 sm:p-8 bg-neutral-100/60 dark:bg-neutral-950/50 flex-1 print:p-0 print:bg-white print:overflow-visible">
           <InvoiceDocumentView
             invoice={invoice}

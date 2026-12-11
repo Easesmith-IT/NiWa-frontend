@@ -567,6 +567,7 @@ export interface DefaultInvoiceTaxConfig {
 }
 
 export interface WorkspaceInvoiceSettings {
+  whatsappAutoSend?: boolean;
   workspaceId?: string;
   defaultCurrency?: string | null;
   businessName?: string | null;

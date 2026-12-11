@@ -56,6 +56,8 @@ export function ContactDetailDrawer({
   onSaveContact,
 }: ContactDetailDrawerProps) {
   const [isEditing, setIsEditing] = useState(false);
+  const [whatsappOptIn, setWhatsappOptIn] = useState(Boolean(contact.whatsappOptIn));
+  const [whatsappOptInSource, setWhatsappOptInSource] = useState(contact.whatsappOptInSource || "");
   const [displayName, setDisplayName] = useState(contact.displayName);
   const [company, setCompany] = useState(contact.company ?? "");
   const [email, setEmail] = useState(contact.email ?? "");
@@ -148,12 +150,15 @@ export function ContactDetailDrawer({
     setEmail(contact.email ?? "");
     setPhoneNumber(contact.phoneNumber);
     setProfileName(contact.profileName ?? "");
+    setWhatsappOptIn(Boolean(contact.whatsappOptIn));
+    setWhatsappOptInSource(contact.whatsappOptInSource || "");
     setAvatarUrl(contact.avatarUrl ?? "");
     setIsEditing(false);
   }, [contact]);
 
   const handleSave = () => {
     onSaveContact(contact._id, {
+      ...(whatsappOptIn !== Boolean(contact.whatsappOptIn) ? { whatsappOptIn, ...(whatsappOptIn ? { whatsappOptInSource } : {}) } : {}),
       avatarUrl: avatarUrl.trim() || undefined,
       company: company.trim() || undefined,
       displayName: displayName.trim(),
@@ -205,6 +210,12 @@ export function ContactDetailDrawer({
         <div className="rounded-2xl border border-[#E4E4E7] bg-white p-5 shadow-subtle text-center dark:border-[#292C2F] dark:bg-[#17191B]">
           {isEditing ? (
             <div className="space-y-3 text-left">
+              <label className="flex gap-2 text-sm">
+                <input type="checkbox" checked={whatsappOptIn} disabled={contact.whatsappOptOut} onChange={(event) => setWhatsappOptIn(event.target.checked)} />
+                Customer agreed to receive invoices, updates and offers from this business through NiWa WhatsApp
+              </label>
+              {whatsappOptIn && <Input aria-label="Where the customer gave permission" placeholder="Where and when did the customer agree?" value={whatsappOptInSource} onChange={(event) => setWhatsappOptInSource(event.target.value)} />}
+              {contact.whatsappOptOut && <p className="text-sm">This customer has stopped WhatsApp messages.</p>}
               <div>
                 <label className="mb-1 block text-xs uppercase tracking-[0.12em] text-muted-foreground">
                   Display Name

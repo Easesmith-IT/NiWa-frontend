@@ -170,6 +170,7 @@ export const InvoiceSettingsCard: React.FC = () => {
       setFormData({
         defaultCurrency: settings.defaultCurrency || "INR",
         businessName: settings.businessName || "",
+        whatsappAutoSend: settings.whatsappAutoSend || false,
         shortName: settings.shortName || "",
         address: settings.address || "",
         email: settings.email || "",
@@ -429,6 +430,10 @@ export const InvoiceSettingsCard: React.FC = () => {
                 </div>
               </div>
 
+              <label className="flex items-start gap-3 text-sm">
+                <input type="checkbox" checked={Boolean(formData.whatsappAutoSend)} onChange={(event) => setFormData((prev) => ({ ...prev, whatsappAutoSend: event.target.checked }))} />
+                <span>Automatically send issued invoices as PDFs on WhatsApp. Customer consent and WhatsApp balance are required. NiWa's number is used if you have not connected your own.</span>
+              </label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-foreground">

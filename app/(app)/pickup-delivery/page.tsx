@@ -16,6 +16,12 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
+  Receipt,
+  Printer,
+  Banknote,
+  Smartphone,
+  CreditCard,
+  Landmark,
 } from "lucide-react";
 import {
   useLaundryOrders,
@@ -29,6 +35,7 @@ import {
   recordVisitAttempt,
   reschedulePickupDeliveryVisit,
   collectVisitAndCreateOrder,
+  confirmLaundryPrice,
   type LaundryServiceCode,
 } from "../../../features/laundry/laundry-api";
 import { listPeople } from "../../../features/people/people.api";
@@ -37,7 +44,17 @@ import { LaundryStageNav } from "../../../features/laundry/LaundryStageNav";
 import { defaultReadyByInput, formatHumanDate, getLocalDayRange, getServiceLabel } from "../../../features/laundry/laundry-labels";
 import { useWorkspace } from "../../../lib/workspace/workspace-context";
 import { apiClient } from "../../../lib/api/api-client";
-import { getInvoiceSettings } from "../../../lib/api/sales-api";
+import {
+  getInvoiceSettings,
+  getInvoices,
+  createInvoiceFromSalesOrder,
+  issueInvoice,
+  recordInvoicePayment,
+  type InvoiceItem,
+  type PaymentMethod,
+} from "../../../lib/api/sales-api";
+import { InvoicePrintPreviewModal } from "../../../components/sales/InvoicePrintPreviewModal";
+import { mapInvoiceSettingsToDocumentProps } from "../../../lib/utils/invoice-settings-mapper";
 import { queryKeys } from "../../../lib/api/query-keys";
 
 const VISIT_STATUS_LABELS: Record<string, string> = {
@@ -122,6 +139,9 @@ export default function PickupDeliveryPage() {
   const [showAllUnscheduled, setShowAllUnscheduled] = useState(false);
   const PAGE_SIZE = 25;
   const [assigneeByVisit, setAssigneeByVisit] = useState<Record<string, string>>({});
+  const [paymentMethodByVisit, setPaymentMethodByVisit] = useState<Record<string, PaymentMethod>>({});
+  const [previewInvoice, setPreviewInvoice] = useState<InvoiceItem | null>(null);
+  const [billingVisitId, setBillingVisitId] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -164,6 +184,24 @@ export default function PickupDeliveryPage() {
     invoiceSettings?.defaultTax?.enabled && (invoiceSettings.defaultTax.ratePercent ?? 0) > 0
       ? Number(invoiceSettings.defaultTax.ratePercent)
       : 0;
+  const docProps = mapInvoiceSettingsToDocumentProps(invoiceSettings);
+  const allowUnpaidHandover = Boolean(settings?.policies?.allowUnpaidHandover);
+
+  const { data: invoicesData } = useQuery({
+    queryKey: ["pickup-delivery", workspaceId, "invoices"],
+    queryFn: () => getInvoices({ limit: 200 }),
+    enabled: Boolean(workspaceId),
+  });
+  const invoicesBySalesOrderId = useMemo(() => {
+    const map = new Map<string, InvoiceItem>();
+    for (const inv of invoicesData?.data || []) {
+      const soId = typeof inv.salesOrderId === "string" ? inv.salesOrderId : inv.salesOrderId?._id;
+      if (soId && (inv.status === "ISSUED" || inv.status === "DRAFT")) {
+        if (!map.has(soId)) map.set(soId, inv);
+      }
+    }
+    return map;
+  }, [invoicesData]);
   const { data: peopleList = [] } = useQuery({
     queryKey: ["crm-people"],
     queryFn: () => listPeople(),
@@ -205,6 +243,10 @@ export default function PickupDeliveryPage() {
   }, [page, statusTab, typeFilter, riderFilter, search, dayFilter, pickedDate]);
 
   const { data: visitsData, isLoading } = usePickupDeliveryVisits(visitParams);
+  const { data: allActiveVisitsData, isLoading: isLoadingActiveVisits } = usePickupDeliveryVisits({
+    status: "SCHEDULED,ASSIGNED,DISPATCHED,ATTEMPTED,RESCHEDULED",
+    limit: 200,
+  });
 
   const { data: membersData } = useQuery({
     queryKey: ["workspace-members-list", workspaceId],
@@ -215,7 +257,88 @@ export default function PickupDeliveryPage() {
     enabled: Boolean(workspaceId),
   });
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["pickup-delivery", workspaceId] });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["pickup-delivery", workspaceId] });
+    qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
+    qc.invalidateQueries({ queryKey: ["invoices"] });
+  };
+
+  const createAndIssueBillMutation = useMutation({
+    mutationFn: async ({
+      visitId,
+      orderId,
+      orderRevision,
+      pricingStatus,
+      salesOrderId,
+    }: {
+      visitId: string;
+      orderId: string;
+      orderRevision: number;
+      pricingStatus: string;
+      salesOrderId?: string | null;
+    }) => {
+      setBillingVisitId(visitId);
+      let soId = salesOrderId;
+      if (pricingStatus !== "CONFIRMED" || !soId) {
+        const res = await confirmLaundryPrice(orderId, {
+          commandId: crypto.randomUUID(),
+          expectedRevision: orderRevision,
+        });
+        soId = res?.order?.salesOrderId || res?.salesOrder?._id;
+      }
+      if (!soId) throw new Error("Failed to create bill");
+
+      const existing = await getInvoices({ salesOrderId: soId, limit: 5 });
+      let inv = (existing?.data || []).find((i) => i.status === "ISSUED" || i.status === "DRAFT");
+      if (!inv) {
+        inv = await createInvoiceFromSalesOrder(soId);
+      }
+      if (inv.status === "DRAFT") {
+        inv = await issueInvoice(inv._id);
+      }
+      return inv;
+    },
+    onSuccess: () => {
+      setBillingVisitId(null);
+      setErrorMsg(null);
+      invalidate();
+    },
+    onError: (err: any) => {
+      setBillingVisitId(null);
+      setErrorMsg(err?.response?.data?.message || err?.message || "Could not create bill");
+    },
+  });
+
+  const collectPaymentMutation = useMutation({
+    mutationFn: async ({
+      visitId,
+      invoice,
+      orderNumber,
+      method,
+    }: {
+      visitId: string;
+      invoice: InvoiceItem;
+      orderNumber: string;
+      method: PaymentMethod;
+    }) => {
+      setBillingVisitId(visitId);
+      return recordInvoicePayment(invoice._id, {
+        amount: invoice.balanceDue,
+        paymentMethod: method,
+        idempotencyKey: crypto.randomUUID(),
+        notes: `Laundry Delivery ${orderNumber}`,
+      });
+    },
+    onSuccess: () => {
+      setBillingVisitId(null);
+      setErrorMsg(null);
+      invalidate();
+    },
+    onError: (err: any) => {
+      setBillingVisitId(null);
+      setErrorMsg(err?.response?.data?.message || err?.message || "Could not save payment");
+    },
+  });
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -352,10 +475,13 @@ export default function PickupDeliveryPage() {
   const totalPages = Math.max(1, Math.ceil(totalVisits / PAGE_SIZE));
   const ordersById = new Map((ordersData?.items || []).map((o) => [o._id, o]));
 
+  const allActiveVisits = allActiveVisitsData?.items || visits;
   const hasVisitForOrder = (orderId: string, type: "PICKUP" | "DELIVERY") =>
-    visits.some((v) => v.subjectId === orderId && v.type === type);
+    allActiveVisits.some((v) => v.subjectId === orderId && v.type === type);
 
-  const unscheduledItems = (ordersData?.items || []).flatMap((o) => {
+  const unscheduledItems = isLoading || isLoadingActiveVisits
+    ? []
+    : (ordersData?.items || []).flatMap((o) => {
     const items: Array<{ order: typeof o; visitType: "PICKUP" | "DELIVERY"; address: string }> = [];
     if (
       o.arrivalMethod === "HOME_PICKUP" &&
@@ -781,6 +907,18 @@ export default function PickupDeliveryPage() {
                   0,
                 )
               : 0;
+            const activeInvoice =
+              v.type === "DELIVERY" && linkedOrder?.salesOrderId
+                ? invoicesBySalesOrderId.get(linkedOrder.salesOrderId) || null
+                : null;
+            const isPaid = Boolean(
+              activeInvoice?.status === "ISSUED" && (activeInvoice?.balanceDue ?? 0) <= 0
+            );
+            const canCompleteDelivery = allowUnpaidHandover || isPaid;
+            const selectedPayMethod: PaymentMethod = paymentMethodByVisit[v._id] || "CASH";
+            const isBillingBusy =
+              billingVisitId === v._id &&
+              (createAndIssueBillMutation.isPending || collectPaymentMutation.isPending);
             return (
             <div key={v._id} className="p-4 sm:p-5 space-y-3 hover:bg-[#eff4ff]/30 dark:hover:bg-muted/20 transition-colors">
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-sm">
@@ -821,6 +959,21 @@ export default function PickupDeliveryPage() {
                         {orderEstimate && orderEstimate.taxAmount > 0 ? ` (incl. ${taxRatePercent}% tax)` : ""}
                         {orderKg > 0 ? ` · ${orderKg} Kg` : ""}
                       </span>
+                    )}
+                    {v.type === "DELIVERY" && linkedOrder && v.status !== "CANCELLED" && (
+                      isPaid ? (
+                        <span className="text-xs rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 px-2.5 py-0.5 font-semibold">
+                          Paid (₹{formatRupees(activeInvoice!.grandTotal)})
+                        </span>
+                      ) : activeInvoice?.status === "ISSUED" && activeInvoice.balanceDue > 0 ? (
+                        <span className="text-xs rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-0.5 font-semibold">
+                          Payment Due: ₹{formatRupees(activeInvoice.balanceDue)}
+                        </span>
+                      ) : v.status !== "COMPLETED" ? (
+                        <span className="text-xs rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-0.5 font-semibold">
+                          Not Billed Yet
+                        </span>
+                      ) : null
                     )}
                   </div>
                   <div className="text-xs text-muted-foreground flex items-center gap-3 flex-wrap">
@@ -894,7 +1047,16 @@ export default function PickupDeliveryPage() {
                                 outcome: "COMPLETED",
                               })
                             }
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white"
+                            disabled={
+                              attemptMutation.isPending ||
+                              (v.type === "DELIVERY" && !canCompleteDelivery)
+                            }
+                            title={
+                              v.type === "DELIVERY" && !canCompleteDelivery
+                                ? "Create bill & collect payment first"
+                                : undefined
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-45"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" /> Mark Done
                           </button>
@@ -921,6 +1083,116 @@ export default function PickupDeliveryPage() {
                   </div>
                 )}
               </div>
+
+              {/* Delivery-time Billing & Payment */}
+              {v.type === "DELIVERY" && linkedOrder && v.status !== "CANCELLED" && (
+                <div className="rounded-xl border bg-muted/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 font-medium text-muted-foreground">
+                    <Receipt className="h-3.5 w-3.5 text-[#006948]" />
+                    <span>
+                      {isPaid
+                        ? `Bill ${activeInvoice!.invoiceId} paid`
+                        : activeInvoice?.status === "ISSUED" && activeInvoice.balanceDue > 0
+                        ? v.status === "DISPATCHED"
+                          ? "Collect payment at delivery before marking done:"
+                          : `Bill ${activeInvoice.invoiceId} ready — collect at delivery:`
+                        : "Bill not created yet — create & collect payment at delivery:"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(!activeInvoice || activeInvoice.status === "DRAFT") && v.status !== "COMPLETED" && (
+                      <button
+                        type="button"
+                        disabled={isBillingBusy}
+                        onClick={() =>
+                          createAndIssueBillMutation.mutate({
+                            visitId: v._id,
+                            orderId: linkedOrder._id,
+                            orderRevision: linkedOrder.revision,
+                            pricingStatus: linkedOrder.pricingStatus,
+                            salesOrderId: linkedOrder.salesOrderId,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#006948] hover:bg-[#00855d] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        <Receipt className="h-3.5 w-3.5" />
+                        {isBillingBusy ? "Creating Bill..." : "Create & Send Bill"}
+                      </button>
+                    )}
+
+                    {activeInvoice?.status === "ISSUED" &&
+                      activeInvoice.balanceDue > 0 &&
+                      v.status !== "COMPLETED" && (
+                        <>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {(
+                              [
+                                { value: "CASH", label: "Cash", icon: Banknote },
+                                { value: "UPI", label: "UPI", icon: Smartphone },
+                                { value: "CREDIT_CARD", label: "Credit", icon: CreditCard },
+                                { value: "DEBIT_CARD", label: "Debit", icon: CreditCard },
+                                { value: "BANK_TRANSFER", label: "Bank", icon: Landmark },
+                              ] as const
+                            ).map((opt) => {
+                              const Icon = opt.icon;
+                              const active = selectedPayMethod === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() =>
+                                    setPaymentMethodByVisit((prev) => ({
+                                      ...prev,
+                                      [v._id]: opt.value,
+                                    }))
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                    active
+                                      ? "bg-foreground text-background border-foreground"
+                                      : "bg-background text-muted-foreground hover:text-foreground hover:bg-muted"
+                                  }`}
+                                >
+                                  <Icon className="h-3 w-3" />
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isBillingBusy}
+                            onClick={() =>
+                              collectPaymentMutation.mutate({
+                                visitId: v._id,
+                                invoice: activeInvoice,
+                                orderNumber: linkedOrder.orderNumber,
+                                method: selectedPayMethod,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {isBillingBusy
+                              ? "Saving..."
+                              : `Collect ₹${formatRupees(activeInvoice.balanceDue)}`}
+                          </button>
+                        </>
+                      )}
+
+                    {activeInvoice && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewInvoice(activeInvoice)}
+                        className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-semibold hover:bg-muted"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        Print Bill
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Doorstep Collect & Create Order Form */}
               {collectVisit?.id === v._id && (
@@ -1173,6 +1445,15 @@ export default function PickupDeliveryPage() {
           </div>
         </div>
       )}
+
+      <InvoicePrintPreviewModal
+        isOpen={Boolean(previewInvoice)}
+        invoice={previewInvoice}
+        onClose={() => setPreviewInvoice(null)}
+        businessInfo={docProps.businessInfo}
+        paymentInstructions={docProps.paymentInstructions}
+        design={docProps.design}
+      />
     </div>
   );
 }

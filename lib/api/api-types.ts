@@ -42,6 +42,9 @@ export interface ContactCustomFieldRecord {
 }
 
 export interface ContactRecord extends RecordBase {
+  whatsappOptIn?: boolean;
+  whatsappOptInSource?: string | null;
+  whatsappOptOut?: boolean;
   avatarUrl?: string | null;
   channel?: "WHATSAPP" | "PHONE" | "EMAIL" | "OTHER";
   company?: string | null;

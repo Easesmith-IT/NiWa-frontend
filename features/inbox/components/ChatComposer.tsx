@@ -26,6 +26,7 @@ export interface QuickReplyItem {
 }
 
 export interface ChatComposerProps {
+  outboundOnly?: boolean;
   composerBody: string;
   onComposerBodyChange: (value: string) => void;
   onSendMessage: () => void;
@@ -67,6 +68,7 @@ export interface ChatComposerProps {
 }
 
 export function ChatComposer({
+  outboundOnly,
   composerBody,
   onComposerBodyChange,
   onSendMessage,
@@ -106,6 +108,13 @@ export function ChatComposer({
   customerName = "",
   onOpenTemplatePicker,
 }: ChatComposerProps) {
+  if (outboundOnly) return (
+    <div className="border-t p-4 space-y-3">
+      <p className="text-sm text-muted-foreground">Sent using NiWa WhatsApp. Customer replies are not shown here.</p>
+      <Button onClick={onOpenTemplatePicker} type="button">Send approved message</Button>
+      <a className="ml-3 text-sm underline" href="/settings">Connect your own WhatsApp to chat</a>
+    </div>
+  );
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();

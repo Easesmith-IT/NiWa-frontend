@@ -21,6 +21,7 @@ export interface SettingsResponse {
 }
 
 export interface WhatsAppConnectionRecord {
+  shared?: boolean;
   id: string;
   workspaceId: string;
   provider: string;

@@ -655,6 +655,15 @@ export default function LaundryPackingPage() {
                     )}
                   </div>
                 </div>
+                {isHomeDelivery && !isPaid && !isFinished && (
+                  <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                    Home delivery order — you can take payment now, or later at delivery time in{" "}
+                    <Link href="/pickup-delivery" className="font-semibold underline">
+                      4. Delivery
+                    </Link>
+                    .
+                  </div>
+                )}
               </div>
 
               {/* Step 3: Ready & Handover */}

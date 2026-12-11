@@ -54,7 +54,7 @@ export const WhatsAppSettingsModule: React.FC = () => {
           </p>
         </div>
 
-        {activeConnection && activeConnection.connectionStatus === "CONNECTED" && (
+        {activeConnection && !activeConnection.shared && activeConnection.connectionStatus === "CONNECTED" && (
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
@@ -113,6 +113,14 @@ export const WhatsAppSettingsModule: React.FC = () => {
         <Card className="p-8 text-center space-y-3">
           <RefreshCw className="w-8 h-8 animate-spin mx-auto text-emerald-600 dark:text-emerald-400" />
           <p className="text-xs text-slate-500 dark:text-slate-400">Loading WhatsApp connection status...</p>
+        </Card>
+      ) : activeConnection?.shared ? (
+        <Card className="p-6 space-y-4">
+          <h3 className="text-lg font-semibold">NiWa WhatsApp</h3>
+          <p>{activeConnection.displayPhoneNumber}</p>
+          <p className="text-sm text-muted-foreground">Send invoices and approved messages using NiWa's number. You can see your sent messages and delivery status. Customer replies are not available here.</p>
+          <p className="text-sm text-muted-foreground">Your workspace pays from its own WhatsApp balance. To receive replies and chat, connect your own account.</p>
+          <MetaEmbeddedSignup onSuccess={() => { connectionsQuery.refetch(); }} />
         </Card>
       ) : !activeConnection || activeConnection.connectionStatus === "DISCONNECTED" ? (
         /* Empty State */

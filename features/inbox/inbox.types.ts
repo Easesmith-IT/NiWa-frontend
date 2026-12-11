@@ -25,6 +25,7 @@ export interface InboxThreadDetail {
   activities: ActivityRecord[];
   contact: ContactRecord;
   conversation: ConversationRecord & {
+    outboundOnly?: boolean;
     awaitingReplyFrom?: "business" | "customer" | "none";
     customerServiceWindowClosesAt?: string | null;
     pinnedAt?: string | null;

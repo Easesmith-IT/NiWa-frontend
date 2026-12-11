@@ -177,6 +177,7 @@ export const InboxShell: React.FC<InboxShellProps> = ({ orchestration }) => {
           agents={agentsQuery.data?.agents || []}
           composer={
             <ChatComposer
+              outboundOnly={detail?.conversation.outboundOnly}
               composerBody={composerBody}
               composerFeedback={composerFeedback}
               composerMenuOpen={composerMenuOpen}
