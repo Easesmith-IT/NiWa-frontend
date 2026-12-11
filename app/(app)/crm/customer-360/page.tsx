@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -45,14 +45,14 @@ import {
   addPersonAddress,
   createPerson,
   deletePersonAddress,
-  listPeople,
+  listPeoplePaginated,
   setDefaultPersonAddress,
   updatePerson,
   updatePersonAddress,
 } from "../../../../features/people/people.api";
 import { createContact } from "../../../../features/contacts/contact.api";
 import { createActivity } from "../../../../features/activities/activity.api";
-import { archiveCompany, listCompanies, updateCompany } from "../../../../features/companies/company.api";
+import { archiveCompany, listCompaniesPaginated, updateCompany } from "../../../../features/companies/company.api";
 import { archivePerson } from "../../../../features/people/people.api";
 import {
   Customer360Data,
@@ -100,56 +100,66 @@ function Customer360Content() {
 
   const [directoryType, setDirectoryType] = useState<"Person" | "Company">(recordTypeParam);
   const [directorySearch, setDirectorySearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("ALL");
   const [activityFilter, setActivityFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(24);
 
-  const { data: peopleDirectory = [], isLoading: isLoadingPeople } = useQuery({
-    queryKey: ["crm-people"],
-    queryFn: () => listPeople(),
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(directorySearch.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [directorySearch]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [directoryType, debouncedSearch, sourceFilter, activityFilter, pageSize]);
+
+  const { data: peopleResponse, isLoading: isLoadingPeople } = useQuery({
+    queryKey: [
+      "crm-people",
+      "paginated",
+      { page, limit: pageSize, search: debouncedSearch, source: sourceFilter, activity: activityFilter },
+    ],
+    queryFn: () =>
+      listPeoplePaginated({
+        page,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        source: sourceFilter !== "ALL" ? sourceFilter : undefined,
+        activity: activityFilter !== "ALL" ? activityFilter : undefined,
+      }),
     enabled: !recordIdParam,
   });
 
-  const { data: companiesDirectory = [], isLoading: isLoadingCompanies } = useQuery({
-    queryKey: ["crm-companies"],
-    queryFn: () => listCompanies(),
+  const { data: companiesResponse, isLoading: isLoadingCompanies } = useQuery({
+    queryKey: ["crm-companies", "paginated", { page, limit: pageSize, search: debouncedSearch }],
+    queryFn: () =>
+      listCompaniesPaginated({
+        page,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+      }),
     enabled: !recordIdParam,
   });
+
+  const peopleDirectory = peopleResponse?.data || [];
+  const companiesDirectory = companiesResponse?.data || [];
+  const activePagination =
+    directoryType === "Person" ? peopleResponse?.pagination : companiesResponse?.pagination;
 
   const availableSources = useMemo(() => {
-    const list = Array.isArray(peopleDirectory) ? peopleDirectory : [];
     return Array.from(
       new Set([
         ...CUSTOMER_SOURCES.filter((s) => s !== "Other"),
-        ...list.map((p: any) => p.source?.trim()).filter((s): s is string => Boolean(s)),
+        ...peopleDirectory.map((p: any) => p.source?.trim()).filter((s): s is string => Boolean(s)),
       ]),
     );
   }, [peopleDirectory]);
 
-  const filteredDirectoryItems = useMemo(() => {
-    const term = directorySearch.trim().toLowerCase();
-    if (directoryType === "Person") {
-      return (Array.isArray(peopleDirectory) ? peopleDirectory : []).filter((p: any) => {
-        if (sourceFilter !== "ALL" && (p.source || "") !== sourceFilter) return false;
-        if (activityFilter === "HAS_VISIT" && !p.lastVisitAt) return false;
-        if (activityFilter === "HAS_CONNECT" && !p.lastConnectedAt) return false;
-        if (activityFilter === "HAS_ORDER" && !p.lastOrderAt) return false;
-        if (!term) return true;
-        const name = (p.displayName || `${p.firstName || ""} ${p.lastName || ""}`).toLowerCase();
-        const email = p.emails?.map((e: any) => e.email).join(" ").toLowerCase() || "";
-        const phone = p.phones?.map((ph: any) => ph.phone).join(" ").toLowerCase() || "";
-        const job = `${p.jobTitle || ""} ${p.department || ""}`.toLowerCase();
-        const src = (p.source || "").toLowerCase();
-        return name.includes(term) || email.includes(term) || phone.includes(term) || job.includes(term) || src.includes(term) || String(p._id).toLowerCase() === term;
-      });
-    }
-    return (Array.isArray(companiesDirectory) ? companiesDirectory : []).filter((c: any) => {
-      if (!term) return true;
-      const name = (c.name || "").toLowerCase();
-      const industry = (c.industry || "").toLowerCase();
-      const domain = (c.domain || "").toLowerCase();
-      return name.includes(term) || industry.includes(term) || domain.includes(term) || String(c._id).toLowerCase() === term;
-    });
-  }, [directoryType, directorySearch, sourceFilter, activityFilter, peopleDirectory, companiesDirectory]);
+  const filteredDirectoryItems = directoryType === "Person" ? peopleDirectory : companiesDirectory;
 
   const { data: customerData, isLoading, isError, error } = useQuery<Customer360Data>({
     queryKey: ["customer-360", recordTypeParam, recordIdParam],
@@ -290,7 +300,7 @@ function Customer360Content() {
                 }`}
               >
                 <User className="h-3.5 w-3.5" />
-                Individuals ({Array.isArray(peopleDirectory) ? peopleDirectory.length : 0})
+                Individuals ({peopleResponse?.pagination?.total ?? peopleDirectory.length})
               </button>
               <button
                 type="button"
@@ -302,7 +312,7 @@ function Customer360Content() {
                 }`}
               >
                 <Building2 className="h-3.5 w-3.5" />
-                Companies ({Array.isArray(companiesDirectory) ? companiesDirectory.length : 0})
+                Companies ({companiesResponse?.pagination?.total ?? companiesDirectory.length})
               </button>
             </div>
 
@@ -460,6 +470,65 @@ function Customer360Content() {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {activePagination && activePagination.total > 0 && (
+          <div className="mt-5 flex flex-col gap-3 rounded-xl border border-[#E4E4E7] bg-white px-4 py-3 text-xs dark:border-[#282B2E] dark:bg-[#17191B] sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+              <span>
+                Showing{" "}
+                <strong className="text-foreground">
+                  {(activePagination.page - 1) * activePagination.limit + 1}
+                </strong>
+                –
+                <strong className="text-foreground">
+                  {Math.min(activePagination.page * activePagination.limit, activePagination.total)}
+                </strong>{" "}
+                of <strong className="text-foreground">{activePagination.total}</strong>{" "}
+                {directoryType === "Person" ? "customers" : "companies"}
+              </span>
+              <select
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                aria-label="Items per page"
+                className="h-8 rounded-md border border-[#E4E4E7] bg-[#FAFAFA] px-2 text-xs text-foreground dark:border-[#303438] dark:bg-[#121416]"
+              >
+                <option value={24}>24 per page</option>
+                <option value={48}>48 per page</option>
+                <option value={96}>96 per page</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={activePagination.page <= 1}
+                onClick={() => {
+                  setPage((p) => Math.max(1, p - 1));
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className="h-8 px-3 text-xs"
+              >
+                Previous
+              </Button>
+              <span className="px-2 text-xs font-medium text-foreground">
+                Page {activePagination.page} of {activePagination.pages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={activePagination.page >= activePagination.pages}
+                onClick={() => {
+                  setPage((p) => Math.min(activePagination.pages, p + 1));
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className="h-8 px-3 text-xs"
+              >
+                Next
+              </Button>
+            </div>
           </div>
         )}
 

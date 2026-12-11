@@ -5,7 +5,20 @@ export interface ListPeopleParams {
   search?: string;
   companyId?: string;
   source?: string;
+  activity?: string;
   isArchived?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+export interface PaginatedPeopleResponse {
+  data: CrmPerson[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    pages: number;
+  };
 }
 
 export const listPeople = async (params?: ListPeopleParams) => {
@@ -13,6 +26,20 @@ export const listPeople = async (params?: ListPeopleParams) => {
     params,
   });
   return response.data.data;
+};
+
+export const listPeoplePaginated = async (params?: ListPeopleParams): Promise<PaginatedPeopleResponse> => {
+  const response = await apiClient.get<{
+    success: boolean;
+    data: CrmPerson[];
+    pagination: PaginatedPeopleResponse["pagination"];
+  }>("/api/crm/people", {
+    params: { page: 1, limit: 24, ...params },
+  });
+  return {
+    data: response.data.data,
+    pagination: response.data.pagination,
+  };
 };
 
 export const getPerson = async (id: string) => {

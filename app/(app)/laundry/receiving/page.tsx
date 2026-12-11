@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import JsBarcode from "jsbarcode";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Printer, CheckCircle2, Tag, ChevronDown, ChevronUp, SlidersHorizontal, Search } from "lucide-react";
+import { Printer, CheckCircle2, Tag, ChevronDown, ChevronUp, SlidersHorizontal, Search, Calendar, Phone } from "lucide-react";
 import {
   useLaundryOrders,
   useLaundryOrder,
@@ -26,6 +26,45 @@ import {
 } from "../../../../features/laundry/laundry-labels";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 
+type DateFilterPreset = "TODAY" | "YESTERDAY" | "LAST_7_DAYS" | "ALL" | "CUSTOM";
+type StatusFilterValue = "ALL" | "NEEDS_CHECKIN" | "RECEIVED" | "PROCESSING" | "COMPLETED";
+
+function getTodayDateString() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getDateRangeForFilter(preset: DateFilterPreset, customDate: string) {
+  if (preset === "ALL") return { createdFrom: undefined, createdTo: undefined };
+  const start = new Date();
+  const end = new Date();
+  if (preset === "TODAY") {
+    start.setHours(0, 0, 0, 0);
+    end.setHours(23, 59, 59, 999);
+  } else if (preset === "YESTERDAY") {
+    start.setDate(start.getDate() - 1);
+    start.setHours(0, 0, 0, 0);
+    end.setDate(end.getDate() - 1);
+    end.setHours(23, 59, 59, 999);
+  } else if (preset === "LAST_7_DAYS") {
+    start.setDate(start.getDate() - 6);
+    start.setHours(0, 0, 0, 0);
+    end.setHours(23, 59, 59, 999);
+  } else if (preset === "CUSTOM" && customDate) {
+    const [y, m, d] = customDate.split("-").map(Number);
+    if (y && m && d) {
+      start.setFullYear(y, m - 1, d);
+      start.setHours(0, 0, 0, 0);
+      end.setFullYear(y, m - 1, d);
+      end.setHours(23, 59, 59, 999);
+    }
+  }
+  return { createdFrom: start.toISOString(), createdTo: end.toISOString() };
+}
+
 export default function LaundryReceivingPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   const searchParams = useSearchParams();
@@ -33,6 +72,11 @@ export default function LaundryReceivingPage() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [orderSearch, setOrderSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [dateFilter, setDateFilter] = useState<DateFilterPreset>("TODAY");
+  const [customDate, setCustomDate] = useState<string>(() => getTodayDateString());
+  const [statusFilter, setStatusFilter] = useState<StatusFilterValue>("ALL");
+  const [page, setPage] = useState(1);
   const [tagLookupError, setTagLookupError] = useState<string | null>(null);
   const [groupInputs, setGroupInputs] = useState<
     Record<string, { receivedKg: string; garmentCount: string; dcVariantId: string; dcPieces: string; discrepancyReason: string }>
@@ -55,10 +99,37 @@ export default function LaundryReceivingPage() {
     if (orderId) setSelectedId(orderId);
   }, [searchParams]);
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(orderSearch.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [orderSearch]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, dateFilter, customDate, statusFilter]);
+
+  const { createdFrom, createdTo } = useMemo(
+    () => getDateRangeForFilter(dateFilter, customDate),
+    [dateFilter, customDate]
+  );
+
+  const lifecycleParam =
+    statusFilter === "ALL"
+      ? undefined
+      : statusFilter === "NEEDS_CHECKIN"
+        ? "REQUESTED,COLLECTED"
+        : statusFilter;
+
   const { data: settings } = useLaundrySettings();
-  const { data: ordersData } = useLaundryOrders({
-    limit: 50,
-    search: orderSearch.trim() || undefined,
+  const { data: ordersData, isLoading: isLoadingOrders } = useLaundryOrders({
+    limit: 25,
+    page,
+    search: debouncedSearch || undefined,
+    lifecycle: lifecycleParam,
+    createdFrom,
+    createdTo,
   });
   const { data: detail } = useLaundryOrder(selectedId);
 
@@ -78,9 +149,11 @@ export default function LaundryReceivingPage() {
   };
 
   const orders = ordersData?.items || [];
+  const totalOrders = ordersData?.total ?? orders.length;
+  const totalPages = Math.max(1, Math.ceil(totalOrders / 25));
 
   useEffect(() => {
-    if (!selectedId && orders.length > 0) {
+    if (orders.length > 0 && (!selectedId || !orders.some((o) => o._id === selectedId))) {
       const needsCheckIn = orders.find(
         (o) =>
           o.lifecycle === "COLLECTED" ||
@@ -201,18 +274,86 @@ export default function LaundryReceivingPage() {
     <div className="p-6 space-y-5 max-w-7xl mx-auto">
       <LaundryStageNav />
 
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Check-In &amp; Clothes Tags</h1>
-        <p className="text-sm text-muted-foreground">
-          Confirm the weight or number of clothes and print tags to attach to each piece.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Check-In &amp; Clothes Tags</h1>
+          <p className="text-sm text-muted-foreground">
+            Confirm the weight or number of clothes and print tags to attach to each piece.
+          </p>
+        </div>
+      </div>
+
+      {/* Date & Status Filter Bar */}
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between rounded-xl border bg-card p-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground mr-1">
+            <Calendar className="h-3.5 w-3.5" />
+            Date:
+          </span>
+          {(
+            [
+              { key: "TODAY", label: "Today" },
+              { key: "YESTERDAY", label: "Yesterday" },
+              { key: "LAST_7_DAYS", label: "Last 7 Days" },
+              { key: "ALL", label: "All Dates" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setDateFilter(item.key)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                dateFilter === item.key
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+          <input
+            type="date"
+            value={customDate}
+            onChange={(e) => {
+              setCustomDate(e.target.value);
+              setDateFilter("CUSTOM");
+            }}
+            aria-label="Pick custom date"
+            className={`rounded-lg border px-2.5 py-1 text-xs bg-background ${
+              dateFilter === "CUSTOM" ? "border-primary ring-1 ring-primary/30" : ""
+            }`}
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label htmlFor="checkin-status-filter" className="text-xs font-medium text-muted-foreground">
+            Status:
+          </label>
+          <select
+            id="checkin-status-filter"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as StatusFilterValue)}
+            className="rounded-lg border bg-background px-3 py-1.5 text-xs font-medium"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="NEEDS_CHECKIN">Needs Check-In</option>
+            <option value="RECEIVED">Checked In</option>
+            <option value="PROCESSING">Washing</option>
+            <option value="COMPLETED">Completed</option>
+          </select>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Orders list */}
-        <div className="lg:col-span-4 rounded-xl border bg-card p-3 space-y-2">
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground px-1">
-            Orders
+        <div className="lg:col-span-4 rounded-xl border bg-card p-3 space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Orders ({totalOrders})
+            </span>
+            {dateFilter === "TODAY" && (
+              <span className="text-[11px] text-muted-foreground">Today</span>
+            )}
           </div>
           <div className="flex gap-1.5">
             <div className="relative flex-1">
@@ -241,35 +382,100 @@ export default function LaundryReceivingPage() {
             )}
           </div>
           {tagLookupError && <div className="text-[11px] text-rose-600 px-1">{tagLookupError}</div>}
-          {orders.length === 0 ? (
-            <div className="p-6 text-center text-xs text-muted-foreground">No orders yet.</div>
-          ) : (
-            orders.map((o) => {
-              const ui = LIFECYCLE_UI[o.lifecycle];
-              return (
+          {isLoadingOrders ? (
+            <div className="p-6 text-center text-xs text-muted-foreground">Loading orders...</div>
+          ) : orders.length === 0 ? (
+            <div className="p-6 text-center space-y-2.5">
+              <p className="text-xs text-muted-foreground">
+                {dateFilter === "TODAY"
+                  ? "No orders found for today."
+                  : "No orders match the selected filters."}
+              </p>
+              {(dateFilter !== "ALL" || statusFilter !== "ALL" || orderSearch.trim() !== "") && (
                 <button
-                  key={o._id}
+                  type="button"
                   onClick={() => {
-                    setSelectedId(o._id);
-                    setPrintJob(null);
-                    setRetireIds([]);
-                    setErrorMsg(null);
-                    setShowIndividualTags(false);
+                    setDateFilter("ALL");
+                    setStatusFilter("ALL");
+                    setOrderSearch("");
                   }}
-                  className={`w-full text-left rounded-lg border p-3 text-sm transition-colors ${
-                    selectedId === o._id ? "border-primary bg-muted/60" : "hover:bg-muted/30"
-                  }`}
+                  className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold">{o.customer.displayName}</span>
-                    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${ui.badgeClass}`}>
-                      {ui.label}
-                    </span>
-                  </div>
-                  <div className="text-xs text-muted-foreground mt-0.5">{o.orderNumber}</div>
+                  Show All Dates
                 </button>
-              );
-            })
+              )}
+            </div>
+          ) : (
+            <div className="max-h-[calc(100vh-340px)] overflow-y-auto space-y-2 pr-0.5">
+              {orders.map((o) => {
+                const ui = LIFECYCLE_UI[o.lifecycle];
+                const totalKg = o.serviceGroups.reduce(
+                  (sum, g) => sum + (g.receivedQuantity ?? g.collectedQuantity ?? 0),
+                  0
+                );
+                const totalPieces = o.serviceGroups.reduce(
+                  (sum, g) => sum + (g.garmentCount ?? 0),
+                  0
+                );
+                return (
+                  <button
+                    key={o._id}
+                    onClick={() => {
+                      setSelectedId(o._id);
+                      setPrintJob(null);
+                      setRetireIds([]);
+                      setErrorMsg(null);
+                      setShowIndividualTags(false);
+                    }}
+                    className={`w-full text-left rounded-lg border p-3 text-sm transition-colors ${
+                      selectedId === o._id ? "border-primary bg-muted/60" : "hover:bg-muted/30"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold truncate">{o.customer.displayName}</span>
+                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${ui.badgeClass}`}>
+                        {ui.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-muted-foreground mt-1">
+                      <span>{o.orderNumber}</span>
+                      <span>
+                        {totalKg > 0 ? `${totalKg} kg` : ""}
+                        {totalKg > 0 && totalPieces > 0 ? " · " : ""}
+                        {totalPieces > 0 ? `${totalPieces} clothes` : ""}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground mt-0.5">
+                      {formatHumanDate(o.createdAt)}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between pt-2 border-t text-xs text-muted-foreground">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-md border px-2.5 py-1 hover:bg-muted disabled:opacity-40"
+              >
+                Prev
+              </button>
+              <span>
+                Page {page} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="rounded-md border px-2.5 py-1 hover:bg-muted disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
           )}
         </div>
 
@@ -285,9 +491,16 @@ export default function LaundryReceivingPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h2 className="text-lg font-semibold">{detail.order.customer.displayName}</h2>
-                    <p className="text-xs text-muted-foreground">
-                      {detail.order.orderNumber} · Ready by {formatHumanDate(detail.order.promisedReturnAt)}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground mt-0.5">
+                      <span>{detail.order.orderNumber}</span>
+                      {detail.order.customer.phone && (
+                        <span className="inline-flex items-center gap-1">
+                          <Phone className="h-3 w-3" />
+                          {detail.order.customer.phone}
+                        </span>
+                      )}
+                      <span>· Ready by {formatHumanDate(detail.order.promisedReturnAt)}</span>
+                    </div>
                   </div>
                   <span
                     className={`rounded-full border px-2.5 py-1 text-xs font-medium ${

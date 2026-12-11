@@ -4,7 +4,18 @@ import type { CrmCompany, CrmPerson, ContactRecord } from "../../lib/api/api-typ
 export interface ListCompaniesParams {
   search?: string;
   isArchived?: boolean;
+  page?: number;
   limit?: number;
+}
+
+export interface PaginatedCompaniesResponse {
+  data: CrmCompany[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    pages: number;
+  };
 }
 
 export const listCompanies = async (params?: ListCompaniesParams) => {
@@ -12,6 +23,20 @@ export const listCompanies = async (params?: ListCompaniesParams) => {
     params,
   });
   return response.data.data;
+};
+
+export const listCompaniesPaginated = async (params?: ListCompaniesParams): Promise<PaginatedCompaniesResponse> => {
+  const response = await apiClient.get<{
+    success: boolean;
+    data: CrmCompany[];
+    pagination: PaginatedCompaniesResponse["pagination"];
+  }>("/api/crm/companies", {
+    params: { page: 1, limit: 24, ...params },
+  });
+  return {
+    data: response.data.data,
+    pagination: response.data.pagination,
+  };
 };
 
 export const getCompany = async (id: string) => {
