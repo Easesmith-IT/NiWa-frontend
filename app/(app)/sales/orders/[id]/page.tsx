@@ -37,6 +37,7 @@ import {
   createInvoiceFromSalesOrder,
   fulfillSalesOrder,
   getInvoices,
+  getInvoiceSettings,
   getOrderReturns,
   getPayments,
   getSalesOrder,
@@ -56,6 +57,8 @@ import { useWorkspaceModules } from "lib/workspace/use-workspace-modules";
 import { getPerson } from "features/people/people.api";
 import { getCompany } from "features/companies/company.api";
 import { formatCurrency } from "features/sales/utils/currency-formatter";
+import { InvoicePrintPreviewModal } from "components/sales/InvoicePrintPreviewModal";
+import { mapInvoiceSettingsToDocumentProps } from "lib/utils/invoice-settings-mapper";
 
 function formatShortDateTime(value?: string | null) {
   if (!value) return "—";
@@ -181,6 +184,7 @@ export default function SalesOrderDetailPage() {
   // Confirm modal state
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [confirmLocationId, setConfirmLocationId] = useState("");
+  const [previewInvoice, setPreviewInvoice] = useState<InvoiceItem | null>(null);
 
   // Custom fields state
   const [customFields, setCustomFields] = useState<Record<string, any>>({});
@@ -217,6 +221,14 @@ export default function SalesOrderDetailPage() {
     enabled: !!order?._id,
   });
   const linkedInvoices: InvoiceItem[] = invoicesData?.data || [];
+  const activeInvoice =
+    linkedInvoices.find((inv) => inv.status !== "VOID") ?? linkedInvoices[0] ?? null;
+
+  const { data: invoiceSettings } = useQuery({
+    queryKey: queryKeys.invoiceSettings,
+    queryFn: getInvoiceSettings,
+  });
+  const docProps = mapInvoiceSettingsToDocumentProps(invoiceSettings);
 
   // Linked payments
   const { data: paymentsData } = useQuery({
@@ -508,14 +520,16 @@ export default function SalesOrderDetailPage() {
               </button>
             )}
 
-            <button
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-              title="Print Order Summary"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              Print
-            </button>
+            {activeInvoice && (
+              <button
+                onClick={() => setPreviewInvoice(activeInvoice)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                title="Print or Download Tax Invoice"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print Invoice
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -768,13 +782,23 @@ export default function SalesOrderDetailPage() {
                         </span>
                       </div>
                     </div>
-                    <Link
-                      href={`/sales/invoices?invoiceId=${encodeURIComponent(inv.invoiceId)}`}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline shrink-0"
-                    >
-                      Open Invoice
-                      <ExternalLink className="w-3 h-3" />
-                    </Link>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewInvoice(inv)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-primary"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        Print / PDF
+                      </button>
+                      <Link
+                        href={`/sales/invoices?invoiceId=${encodeURIComponent(inv.invoiceId)}`}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                      >
+                        Open Invoice
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1286,6 +1310,15 @@ export default function SalesOrderDetailPage() {
           </div>
         </div>
       )}
+
+      <InvoicePrintPreviewModal
+        isOpen={Boolean(previewInvoice)}
+        invoice={previewInvoice}
+        onClose={() => setPreviewInvoice(null)}
+        businessInfo={docProps.businessInfo}
+        paymentInstructions={docProps.paymentInstructions}
+        design={docProps.design}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   FileText,
@@ -94,7 +95,15 @@ export default function InvoicesPage() {
   }, [debouncedSearch, pageSize]);
 
   // Active drawer & modal state
-  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
+  const searchParams = useSearchParams();
+  const initialInvoiceId = searchParams.get("invoiceId");
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(initialInvoiceId);
+
+  useEffect(() => {
+    if (initialInvoiceId) {
+      setSelectedInvoiceId(initialInvoiceId);
+    }
+  }, [initialInvoiceId]);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isConvertModalOpen, setIsConvertModalOpen] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
