@@ -17,6 +17,36 @@ const isPlatformEndpoint = (url?: string): boolean => {
   return cleanUrl.startsWith("/auth/") || cleanUrl === "/auth";
 };
 
+const isPublicAuthEndpoint = (url?: string): boolean => {
+  if (!url) return false;
+  const cleanUrl = url.startsWith("/") ? url : `/${url}`;
+  return (
+    cleanUrl.startsWith("/auth/login") ||
+    cleanUrl.startsWith("/auth/register") ||
+    cleanUrl.startsWith("/auth/refresh") ||
+    cleanUrl.startsWith("/auth/logout") ||
+    cleanUrl.startsWith("/auth/otp/")
+  );
+};
+
+let refreshPromise: Promise<string | null> | null = null;
+
+const refreshAccessToken = async (): Promise<string | null> => {
+  if (!refreshPromise) {
+    refreshPromise = apiClient
+      .post("/auth/refresh")
+      .then((res) => {
+        const nextToken = res.data?.accessToken;
+        return typeof nextToken === "string" && nextToken.length > 0 ? nextToken : null;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+
+  return refreshPromise;
+};
+
 apiClient.interceptors.request.use((config) => {
   if (typeof window !== "undefined" && typeof window.location !== "undefined") {
     config.baseURL = getBaseApiUrl();
@@ -69,22 +99,24 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config as typeof error.config & { _retry?: boolean };
-    const isAuthRoute =
-      typeof originalRequest?.url === "string" && isPlatformEndpoint(originalRequest.url);
+    const isPublicAuthRoute =
+      typeof originalRequest?.url === "string" && isPublicAuthEndpoint(originalRequest.url);
 
-    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isAuthRoute) {
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isPublicAuthRoute) {
       originalRequest._retry = true;
 
       try {
-        const refreshResponse = await apiClient.post("/auth/refresh");
-        const nextAccessToken = refreshResponse.data?.accessToken;
+        const nextAccessToken = await refreshAccessToken();
 
-        if (typeof nextAccessToken === "string" && nextAccessToken.length > 0) {
+        if (nextAccessToken) {
           setAccessToken(nextAccessToken);
           originalRequest.headers = originalRequest.headers ?? {};
           originalRequest.headers.Authorization = `Bearer ${nextAccessToken}`;
           return apiClient(originalRequest);
         }
+
+        clearAccessToken();
+        redirectToLogin();
       } catch {
         clearAccessToken();
         redirectToLogin();

@@ -1,4 +1,4 @@
-import axios, { AxiosError, AxiosHeaders, InternalAxiosRequestConfig } from "axios";
+import axios, { AxiosAdapter, AxiosError, AxiosHeaders, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { apiClient } from "./api-client";
 import { clearActiveWorkspaceId, setActiveWorkspaceId } from "../workspace/workspace-state";
@@ -56,6 +56,7 @@ describe("API Client Workspace Interceptor & Scoping", () => {
 
     globalThis.window = {
       localStorage,
+      location: { pathname: "/dashboard", search: "", href: "" },
       dispatchEvent: (event: Event) => eventTarget.dispatchEvent(event),
       addEventListener: eventTarget.addEventListener.bind(eventTarget),
       removeEventListener: eventTarget.removeEventListener.bind(eventTarget),
@@ -157,5 +158,169 @@ describe("API Client Workspace Interceptor & Scoping", () => {
 
     const resPlain = await runInterceptor("/products");
     expect(resPlain.url).toBe("/products");
+  });
+});
+
+describe("API Client Token Refresh Interceptor", () => {
+  const originalWindow = globalThis.window;
+  const originalAdapter = apiClient.defaults.adapter;
+
+  beforeEach(() => {
+    const localStorage = new LocalStorageMock();
+    const eventTarget = new EventTarget();
+
+    globalThis.window = {
+      localStorage,
+      location: { pathname: "/dashboard", search: "", href: "" },
+      dispatchEvent: (event: Event) => eventTarget.dispatchEvent(event),
+      addEventListener: eventTarget.addEventListener.bind(eventTarget),
+      removeEventListener: eventTarget.removeEventListener.bind(eventTarget),
+    } as unknown as Window & typeof globalThis;
+  });
+
+  afterEach(() => {
+    apiClient.defaults.adapter = originalAdapter;
+    clearActiveWorkspaceId();
+    globalThis.window = originalWindow;
+  });
+
+  it("10. Refreshes token on 401 for /auth/profile and retries with new accessToken", async () => {
+    window.localStorage.setItem("niwa.accessToken", "expired-token");
+    let refreshCalls = 0;
+
+    const adapter: AxiosAdapter = async (config) => {
+      if (config.url === "/auth/refresh") {
+        refreshCalls += 1;
+        return {
+          data: { accessToken: "fresh-token" },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+
+      if (config.url === "/auth/profile" && config.headers?.Authorization === "Bearer expired-token") {
+        throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: {},
+          config,
+          data: { message: "Token expired" },
+        });
+      }
+
+      return {
+        data: { user: { id: "u_1" } },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    };
+
+    apiClient.defaults.adapter = adapter;
+
+    const response = await apiClient.get("/auth/profile");
+    expect(response.status).toBe(200);
+    expect(refreshCalls).toBe(1);
+    expect(window.localStorage.getItem("niwa.accessToken")).toBe("fresh-token");
+  });
+
+  it("11. Shares a single /auth/refresh call across concurrent 401 responses", async () => {
+    window.localStorage.setItem("niwa.accessToken", "expired-token");
+    setActiveWorkspaceId("ws_concurrent");
+    let refreshCalls = 0;
+
+    const adapter: AxiosAdapter = async (config) => {
+      if (config.url === "/auth/refresh") {
+        refreshCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return {
+          data: { accessToken: "fresh-shared-token" },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+
+      if (config.headers?.Authorization === "Bearer expired-token") {
+        throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: {},
+          config,
+          data: { message: "Token expired" },
+        });
+      }
+
+      return {
+        data: { ok: true },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    };
+
+    apiClient.defaults.adapter = adapter;
+
+    const [r1, r2, r3] = await Promise.all([
+      apiClient.get("/contacts"),
+      apiClient.get("/conversations"),
+      apiClient.get("/auth/profile"),
+    ]);
+
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(r3.status).toBe(200);
+    expect(refreshCalls).toBe(1);
+    expect(window.localStorage.getItem("niwa.accessToken")).toBe("fresh-shared-token");
+  });
+
+  it("12. Does not trigger refresh loop on 401 for /auth/login or /auth/refresh", async () => {
+    window.localStorage.setItem("niwa.accessToken", "stale-token");
+    let refreshCalls = 0;
+
+    const adapter: AxiosAdapter = async (config) => {
+      if (config.url === "/auth/refresh") {
+        refreshCalls += 1;
+      }
+      throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+        status: 401,
+        statusText: "Unauthorized",
+        headers: {},
+        config,
+        data: { message: "Unauthorized" },
+      });
+    };
+
+    apiClient.defaults.adapter = adapter;
+
+    await expect(apiClient.post("/auth/login", {})).rejects.toThrow(AxiosError);
+    expect(refreshCalls).toBe(0);
+    expect(window.localStorage.getItem("niwa.accessToken")).toBeNull();
+  });
+
+  it("13. Clears access token and redirects to login when /auth/refresh fails", async () => {
+    window.localStorage.setItem("niwa.accessToken", "expired-token");
+    setActiveWorkspaceId("ws_fail_refresh");
+
+    const adapter: AxiosAdapter = async (config) => {
+      throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, undefined, {
+        status: 401,
+        statusText: "Unauthorized",
+        headers: {},
+        config,
+        data: { message: "Unauthorized" },
+      });
+    };
+
+    apiClient.defaults.adapter = adapter;
+
+    await expect(apiClient.get("/contacts")).rejects.toThrow(AxiosError);
+    expect(window.localStorage.getItem("niwa.accessToken")).toBeNull();
+    expect(window.location.href).toContain("/login?next=");
   });
 });
