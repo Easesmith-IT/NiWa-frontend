@@ -198,7 +198,9 @@ export default function LaundryProcessingPage() {
       }
     }
     return Array.from(groups.entries()).map(([orderId, data]) => {
-      const pending = data.garments.filter((g) => g.processingStatus !== "PROCESSING_COMPLETE");
+      const pending = data.garments.filter(
+        (g) => !["PROCESSING_COMPLETE", "PACKED", "HANDED_OVER", "RETIRED"].includes(g.processingStatus),
+      );
       return {
         orderId,
         ...data,
@@ -741,8 +743,10 @@ export default function LaundryProcessingPage() {
                             </div>
                           </div>
                           <span className="text-[11px] text-muted-foreground">
-                            {g.processingStatus === "PROCESSING_COMPLETE"
-                              ? "Ready"
+                            {["PROCESSING_COMPLETE", "PACKED", "HANDED_OVER"].includes(g.processingStatus)
+                              ? g.processingStatus === "PACKED"
+                                ? "Packed"
+                                : "Ready"
                               : g.activeStage
                                 ? STAGE_LABELS[g.activeStage] || g.activeStage
                                 : "Not Started"}

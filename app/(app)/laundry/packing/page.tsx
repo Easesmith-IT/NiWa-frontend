@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Package, ScanLine, CheckCircle2, HandHeart, Receipt, CreditCard, Printer, Banknote, Smartphone, Landmark, Calendar, Phone } from "lucide-react";
@@ -187,6 +188,28 @@ export default function LaundryPackingPage() {
       setFeedback({ text: toSimpleErrorMessage(err, "Could not mark ready. Please try again."), isError: true }),
   });
 
+  const packAndReadyMutation = useMutation({
+    mutationFn: async () => {
+      const unpackable = (detail?.garments || []).filter((g) => !g.packageId && g.processingStatus !== "RETIRED");
+      if (unpackable.length > 0) {
+        const pkg = await createLaundryPackage(detail!.order._id, {
+          commandId: crypto.randomUUID(),
+          garmentIds: unpackable.map((g) => g._id),
+        });
+        setActivePackageId(pkg._id);
+      }
+      return markLaundryOrderReady(detail!.order._id, { expectedRevision: detail!.order.revision });
+    },
+    onSuccess: () => {
+      setFeedback({ text: "Packed and marked Ready for Customer!" });
+      invalidate();
+    },
+    onError: (err: any) => {
+      invalidate();
+      setFeedback({ text: toSimpleErrorMessage(err, "Could not pack & mark ready. Please try again."), isError: true });
+    },
+  });
+
   const handoverMutation = useMutation({
     mutationFn: (packageIds: string[]) =>
       counterHandover(detail!.order._id, {
@@ -259,6 +282,10 @@ export default function LaundryPackingPage() {
   const unpackedCount = (detail?.garments || []).filter(
     (g) => !g.packageId && g.processingStatus !== "RETIRED"
   ).length;
+  const isPacked = Boolean(detail && detail.packages.length > 0 && unpackedCount === 0);
+  const isPaid = Boolean(activeInvoice?.status === "ISSUED" && (activeInvoice?.balanceDue ?? 0) <= 0);
+  const isReady = order ? ["READY", "PARTIALLY_HANDED_OVER", "COMPLETED"].includes(order.lifecycle) : false;
+  const isHomeDelivery = order?.returnMethod === "HOME_DELIVERY";
 
   return (
     <div className="p-6 space-y-5 max-w-7xl mx-auto">
@@ -444,32 +471,6 @@ export default function LaundryPackingPage() {
                     <span>{detail.garments.length} clothes · {detail.packages.length} bag(s)</span>
                   </div>
                 </div>
-
-                {/* Only show Pack / Mark Ready when the order is NOT already finished or ready */}
-                {!isFinished && (
-                  <div className="flex flex-wrap gap-2">
-                    {unpackedCount > 0 && (
-                      <button
-                        onClick={() => createPkgMutation.mutate()}
-                        disabled={createPkgMutation.isPending}
-                        className="inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium hover:bg-muted"
-                      >
-                        <Package className="h-3.5 w-3.5" />
-                        {createPkgMutation.isPending ? "Packing..." : `Pack ${unpackedCount} Clothes`}
-                      </button>
-                    )}
-                    {order.lifecycle !== "READY" && order.lifecycle !== "PARTIALLY_HANDED_OVER" && (
-                      <button
-                        onClick={() => readyMutation.mutate()}
-                        disabled={readyMutation.isPending}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-700"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {readyMutation.isPending ? "Saving..." : "Mark Ready for Customer"}
-                      </button>
-                    )}
-                  </div>
-                )}
               </div>
 
               {/* Optional Barcode Scanner (hidden by default for non-technical users) */}
@@ -497,21 +498,79 @@ export default function LaundryPackingPage() {
                 </div>
               )}
 
-              {/* Bill & Payment Card */}
-              <div className="rounded-xl border bg-muted/20 p-4 space-y-3 text-xs">
+              {/* Step 1: Pack Clothes */}
+              <div
+                className={`rounded-xl border p-4 space-y-3 text-xs ${
+                  !isPacked && !isFinished ? "border-primary bg-primary/5" : "bg-muted/20"
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-semibold text-sm">
-                    <Receipt className="h-4 w-4 text-muted-foreground" />
+                    {isPacked ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    ) : (
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
+                        1
+                      </span>
+                    )}
+                    <span>Pack Clothes</span>
+                    {isPacked && (
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                        Packed ({detail.packages.length} bag{detail.packages.length === 1 ? "" : "s"} · {detail.garments.length} clothes)
+                      </span>
+                    )}
+                  </div>
+
+                  {!isFinished && unpackedCount > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => packAndReadyMutation.mutate()}
+                        disabled={packAndReadyMutation.isPending || createPkgMutation.isPending}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {packAndReadyMutation.isPending ? "Saving..." : "Pack & Mark Ready"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => createPkgMutation.mutate()}
+                        disabled={createPkgMutation.isPending || packAndReadyMutation.isPending}
+                        className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                      >
+                        <Package className="h-3.5 w-3.5" />
+                        {createPkgMutation.isPending ? "Packing..." : `Pack ${unpackedCount} (Split into Bags)`}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Step 2: Customer Bill */}
+              <div
+                className={`rounded-xl border p-4 space-y-3 text-xs ${
+                  isPacked && !isPaid && !isFinished ? "border-primary bg-primary/5" : "bg-muted/20"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-semibold text-sm">
+                    {isPaid ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    ) : (
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[11px] font-bold text-foreground">
+                        2
+                      </span>
+                    )}
                     <span>Customer Bill</span>
                     {activeInvoice ? (
                       <span
                         className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                          activeInvoice.status === "ISSUED" && activeInvoice.balanceDue <= 0
+                          isPaid
                             ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                             : "border-amber-200 bg-amber-50 text-amber-700"
                         }`}
                       >
-                        {activeInvoice.balanceDue <= 0
+                        {isPaid
                           ? `Paid (₹${activeInvoice.grandTotal.toFixed(2)})`
                           : `Payment Due: ₹${activeInvoice.balanceDue.toFixed(2)}`}
                       </span>
@@ -528,7 +587,11 @@ export default function LaundryPackingPage() {
                         type="button"
                         onClick={() => generateAndIssueMutation.mutate()}
                         disabled={generateAndIssueMutation.isPending}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium disabled:opacity-50 ${
+                          isPacked
+                            ? "bg-primary text-primary-foreground"
+                            : "border bg-background hover:bg-muted"
+                        }`}
                       >
                         <Receipt className="h-3.5 w-3.5" />
                         {generateAndIssueMutation.isPending ? "Creating Bill..." : "Create & Send Bill"}
@@ -584,7 +647,7 @@ export default function LaundryPackingPage() {
                       <button
                         type="button"
                         onClick={() => setPreviewInvoice(activeInvoice)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold hover:bg-muted"
+                        className="inline-flex items-center gap-1.5 rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold hover:bg-muted"
                       >
                         <Printer className="h-4 w-4" />
                         Print Bill
@@ -592,63 +655,121 @@ export default function LaundryPackingPage() {
                     )}
                   </div>
                 </div>
-                {!canHandover && !isFinished && (
-                  <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800">
-                    👆 First collect payment above before giving clothes to the customer.
-                  </div>
-                )}
               </div>
 
-              {/* Packed Bags */}
-              <div className="space-y-2.5 border-t pt-4">
-                <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Packed Bags ({detail.packages.length})
-                </div>
-                {detail.packages.length === 0 ? (
-                  <div className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">
-                    No bags packed yet. Click <strong>Pack Clothes</strong> above when washing is done.
+              {/* Step 3: Ready & Handover */}
+              <div
+                className={`rounded-xl border p-4 space-y-3 text-xs ${
+                  isPacked && (!isReady || !isFinished) ? "border-primary bg-primary/5" : "bg-muted/20"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-semibold text-sm">
+                    {isFinished ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    ) : (
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[11px] font-bold text-foreground">
+                        3
+                      </span>
+                    )}
+                    <span>Ready &amp; Handover</span>
                   </div>
-                ) : (
-                  detail.packages.map((p: any, idx: number) => (
-                    <div
-                      key={p._id}
-                      onClick={() => setActivePackageId(p._id)}
-                      className={`rounded-xl border p-3.5 text-xs flex items-center justify-between cursor-pointer ${
-                        (activePackageId || detail.packages[0]?._id) === p._id ? "border-primary bg-muted/30" : ""
+
+                  {!isFinished && !isReady && (
+                    <button
+                      type="button"
+                      onClick={() => readyMutation.mutate()}
+                      disabled={!isPacked || readyMutation.isPending}
+                      title={!isPacked ? "Pack clothes in Step 1 first" : undefined}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold disabled:opacity-45 ${
+                        isPacked
+                          ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                          : "border bg-background text-muted-foreground"
                       }`}
                     >
-                      <div>
-                        <div className="font-semibold text-sm">
-                          Bag #{idx + 1} <span className="text-xs font-normal text-muted-foreground">({p.packageNumber})</span>
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {readyMutation.isPending ? "Saving..." : "Mark Ready for Customer"}
+                    </button>
+                  )}
+                </div>
+
+                {!isFinished && !isPacked && !isReady && (
+                  <div className="text-muted-foreground">
+                    Pack clothes in Step 1 first before marking ready.
+                  </div>
+                )}
+
+                {isReady && !isFinished && isHomeDelivery && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800 flex flex-wrap items-center justify-between gap-2">
+                    <span>Ready for delivery — go to 4. Delivery to start trip.</span>
+                    <Link
+                      href="/pickup-delivery"
+                      className="inline-flex items-center rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                    >
+                      Go to 4. Delivery
+                    </Link>
+                  </div>
+                )}
+
+                {isReady && !isFinished && !isHomeDelivery && !canHandover && (
+                  <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800">
+                    👆 First collect payment in Step 2 before giving clothes to the customer.
+                  </div>
+                )}
+
+                {detail.packages.length === 0 ? (
+                  <div className="rounded-lg border border-dashed p-4 text-center text-muted-foreground">
+                    No bags packed yet.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {detail.packages.map((p: any, idx: number) => (
+                      <div
+                        key={p._id}
+                        onClick={() => setActivePackageId(p._id)}
+                        className={`rounded-xl border bg-background p-3.5 text-xs flex items-center justify-between cursor-pointer ${
+                          (activePackageId || detail.packages[0]?._id) === p._id ? "border-primary ring-1 ring-primary/30" : ""
+                        }`}
+                      >
+                        <div>
+                          <div className="font-semibold text-sm">
+                            Bag #{idx + 1} <span className="text-xs font-normal text-muted-foreground">({p.packageNumber})</span>
+                          </div>
+                          <div className="text-muted-foreground mt-0.5">
+                            {p.garmentIds?.length || 0} clothes ·{" "}
+                            {p.status === "HANDED_OVER"
+                              ? "Given to customer"
+                              : p.status === "READY"
+                              ? "Ready for pickup"
+                              : p.status === "DISPATCHED"
+                              ? "Out for delivery"
+                              : p.status === "PACKING"
+                              ? "Packed (not ready yet)"
+                              : p.status}
+                          </div>
                         </div>
-                        <div className="text-muted-foreground mt-0.5">
-                          {p.garmentIds?.length || 0} clothes ·{" "}
-                          {p.status === "HANDED_OVER"
-                            ? "Given to customer"
-                            : p.status === "READY"
-                            ? "Ready for pickup"
-                            : p.status}
-                        </div>
+                        {p.status === "READY" && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handoverMutation.mutate([p._id]);
+                            }}
+                            disabled={!canHandover || handoverMutation.isPending}
+                            title={!canHandover ? "Collect payment first" : undefined}
+                            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors disabled:opacity-45 ${
+                              isHomeDelivery
+                                ? "border bg-background text-foreground hover:bg-muted"
+                                : canHandover
+                                ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                                : "bg-primary text-primary-foreground"
+                            }`}
+                          >
+                            <HandHeart className="h-4 w-4" /> Give to Customer
+                          </button>
+                        )}
                       </div>
-                      {p.status === "READY" && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handoverMutation.mutate([p._id]);
-                          }}
-                          disabled={!canHandover || handoverMutation.isPending}
-                          title={!canHandover ? "Collect payment first" : undefined}
-                          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors disabled:opacity-45 ${
-                            canHandover
-                              ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                              : "bg-primary text-primary-foreground"
-                          }`}
-                        >
-                          <HandHeart className="h-4 w-4" /> Give to Customer
-                        </button>
-                      )}
-                    </div>
-                  ))
+                    ))}
+                  </div>
                 )}
               </div>
             </>
