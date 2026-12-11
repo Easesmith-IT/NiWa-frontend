@@ -45,7 +45,7 @@ function computeOrderEstimate(
     collectedQuantity?: number | null;
     receivedQuantity?: number | null;
     billableQuantity?: number | null;
-    dcItems?: Array<{ productVariantId: string; pieces: number }>;
+    dcItems?: Array<{ itemId?: string | null; productVariantId?: string | null; pieces: number }>;
   }>,
   settings: any,
   isUrgent: boolean,
@@ -58,7 +58,9 @@ function computeOrderEstimate(
     if (g.code === "DC") {
       for (const item of g.dcItems || []) {
         const dcRate = settings.dcItemRates?.find(
-          (r: any) => r.productVariantId === item.productVariantId,
+          (r: any) =>
+            (item.itemId && r.itemId === item.itemId) ||
+            (item.productVariantId && r.productVariantId === item.productVariantId),
         );
         if (dcRate && item.pieces > 0) {
           base += item.pieces * dcRate.ratePerPiece;
@@ -189,12 +191,21 @@ export default function PickupDeliveryPage() {
         collectService === "DC"
           ? {
               code: "DC",
-              dcItems: [
-                {
-                  productVariantId: collectDcVariantId || settings?.dcItemRates?.[0]?.productVariantId,
-                  pieces: Number(collectDcPieces || 1),
-                },
-              ],
+              dcItems: (() => {
+                const selectedDc =
+                  settings?.dcItemRates?.find(
+                    (r: any) => (r.itemId || r.productVariantId || "") === collectDcVariantId
+                  ) || settings?.dcItemRates?.[0];
+                if (!selectedDc) return [];
+                return [
+                  {
+                    ...(selectedDc.itemId
+                      ? { itemId: selectedDc.itemId }
+                      : { productVariantId: selectedDc.productVariantId }),
+                    pieces: Number(collectDcPieces || 1),
+                  },
+                ];
+              })(),
             }
           : {
               code: collectService,
@@ -762,15 +773,23 @@ export default function PickupDeliveryPage() {
                     {collectService === "DC" ? (
                       <>
                         <select
-                          value={collectDcVariantId || settings?.dcItemRates?.[0]?.productVariantId || ""}
+                          value={
+                            collectDcVariantId ||
+                            settings?.dcItemRates?.[0]?.itemId ||
+                            settings?.dcItemRates?.[0]?.productVariantId ||
+                            ""
+                          }
                           onChange={(e) => setCollectDcVariantId(e.target.value)}
                           className="h-10 rounded-lg border px-2.5 bg-background"
                         >
-                          {(settings?.dcItemRates || []).map((r) => (
-                            <option key={r.productVariantId} value={r.productVariantId}>
-                              {r.label} (₹{r.ratePerPiece})
-                            </option>
-                          ))}
+                          {(settings?.dcItemRates || []).map((r, dcIdx) => {
+                            const dcKey = r.itemId || r.productVariantId || `dc-${dcIdx}`;
+                            return (
+                              <option key={dcKey} value={dcKey}>
+                                {r.label} (₹{r.ratePerPiece})
+                              </option>
+                            );
+                          })}
                         </select>
                         <input
                           type="number"
@@ -820,14 +839,24 @@ export default function PickupDeliveryPage() {
                         <span className="font-medium">Express / Urgent</span>
                       </label>
                       {(() => {
-                        const dcId = collectDcVariantId || settings?.dcItemRates?.[0]?.productVariantId || "";
+                        const selectedDc =
+                          settings?.dcItemRates?.find(
+                            (r: any) => (r.itemId || r.productVariantId || "") === collectDcVariantId
+                          ) || settings?.dcItemRates?.[0];
                         const est = computeOrderEstimate(
                           [
                             collectService === "DC"
                               ? {
                                   code: "DC",
-                                  dcItems: dcId
-                                    ? [{ productVariantId: dcId, pieces: Math.max(0, Number(collectDcPieces || 0)) }]
+                                  dcItems: selectedDc
+                                    ? [
+                                        {
+                                          ...(selectedDc.itemId
+                                            ? { itemId: selectedDc.itemId }
+                                            : { productVariantId: selectedDc.productVariantId }),
+                                          pieces: Math.max(0, Number(collectDcPieces || 0)),
+                                        },
+                                      ]
                                     : [],
                                 }
                               : {

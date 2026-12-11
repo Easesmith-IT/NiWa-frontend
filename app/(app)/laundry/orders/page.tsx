@@ -181,16 +181,28 @@ export default function LaundryOrdersPage() {
         const entry = collectGroupInputs[g.groupId] || {
           weight: g.collectedQuantity != null ? String(g.collectedQuantity) : (g.receivedQuantity != null ? String(g.receivedQuantity) : ""),
           note: g.garmentCountNote || "",
-          dcVariantId: g.dcItems?.[0]?.productVariantId || settings?.dcItemRates?.[0]?.productVariantId || "",
+          dcVariantId:
+            g.dcItems?.[0]?.itemId ||
+            g.dcItems?.[0]?.productVariantId ||
+            settings?.dcItemRates?.[0]?.itemId ||
+            settings?.dcItemRates?.[0]?.productVariantId ||
+            "",
           dcPieces: String(g.dcItems?.[0]?.pieces || 1),
         };
         if (g.code === "DC") {
+          const matchedDc = settings?.dcItemRates?.find(
+            (r) => (r.itemId || r.productVariantId || "") === entry.dcVariantId
+          );
           return {
             groupId: g.groupId,
             code: "DC",
             dcItems: g.dcItems?.length
               ? g.dcItems
-              : [{ productVariantId: entry.dcVariantId, pieces: Number(entry.dcPieces || 1) }],
+              : [
+                  matchedDc?.itemId
+                    ? { itemId: matchedDc.itemId, pieces: Number(entry.dcPieces || 1) }
+                    : { productVariantId: entry.dcVariantId, pieces: Number(entry.dcPieces || 1) },
+                ],
           };
         }
         return {
@@ -760,7 +772,12 @@ export default function LaundryOrdersPage() {
                       const entry = collectGroupInputs[g.groupId] || {
                         weight: g.collectedQuantity != null ? String(g.collectedQuantity) : (g.receivedQuantity != null ? String(g.receivedQuantity) : ""),
                         note: g.garmentCountNote || "",
-                        dcVariantId: g.dcItems?.[0]?.productVariantId || settings?.dcItemRates?.[0]?.productVariantId || "",
+                        dcVariantId:
+                          g.dcItems?.[0]?.itemId ||
+                          g.dcItems?.[0]?.productVariantId ||
+                          settings?.dcItemRates?.[0]?.itemId ||
+                          settings?.dcItemRates?.[0]?.productVariantId ||
+                          "",
                         dcPieces: String(g.dcItems?.[0]?.pieces || 1),
                       };
                       return (
@@ -779,11 +796,14 @@ export default function LaundryOrdersPage() {
                                 className="col-span-2 rounded border px-2 py-1.5 text-xs bg-background"
                               >
                                 <option value="">Select item...</option>
-                                {(settings?.dcItemRates || []).map((r) => (
-                                  <option key={r.productVariantId} value={r.productVariantId}>
-                                    {r.label}
-                                  </option>
-                                ))}
+                                {(settings?.dcItemRates || []).map((r, dcIdx) => {
+                                  const dcKey = r.itemId || r.productVariantId || `dc-${dcIdx}`;
+                                  return (
+                                    <option key={dcKey} value={dcKey}>
+                                      {r.label}
+                                    </option>
+                                  );
+                                })}
                               </select>
                               <input
                                 type="number"

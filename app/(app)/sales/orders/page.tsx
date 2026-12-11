@@ -49,6 +49,8 @@ import { productsApi, ProductItem } from "lib/api/products-api";
 import { getLocations, LocationItem } from "lib/api/inventory-api";
 import { apiClient } from "lib/api/api-client";
 import { queryKeys } from "lib/api/query-keys";
+import { useWorkspaceModules } from "lib/workspace/use-workspace-modules";
+import { useWorkspace } from "lib/workspace/workspace-context";
 import { listContacts, createPersonFromContact } from "features/contacts/contact.api";
 import type { ContactRecord } from "features/contacts/contact.types";
 import { formatCurrency, getCurrencySymbol, COMMON_CURRENCIES } from "features/sales/utils/currency-formatter";
@@ -119,12 +121,20 @@ export default function SalesOrdersPage() {
   const [isCreatingPerson, setIsCreatingPerson] = useState(false);
   const [quickPersonError, setQuickPersonError] = useState("");
 
+  const { activeWorkspaceId } = useWorkspace();
+  const { isConfirmed: isModulesConfirmed, isModuleEnabled } = useWorkspaceModules();
+  const isProductsEnabled = isModulesConfirmed && isModuleEnabled("products");
+  const isInventoryEnabled = isModulesConfirmed && isModuleEnabled("inventory");
+
   const [orderLocationId, setOrderLocationId] = useState<string>("");
   const [orderCurrency, setOrderCurrency] = useState<string>("INR");
   const [orderNotes, setOrderNotes] = useState<string>("");
   const [orderLines, setOrderLines] = useState<
     Array<{
-      productVariantId: string;
+      lineType?: "CATALOG" | "SERVICE";
+      productVariantId?: string;
+      description?: string;
+      unitCode?: string;
       variantName: string;
       quantity: number;
       unitPrice: number;
@@ -132,6 +142,10 @@ export default function SalesOrdersPage() {
       discountValue: number;
     }>
   >([]);
+  const [serviceDesc, setServiceDesc] = useState("");
+  const [serviceUnit, setServiceUnit] = useState("SERVICE");
+  const [serviceQty, setServiceQty] = useState("1");
+  const [servicePrice, setServicePrice] = useState("");
 
   // Operational / Custom fields state
   const [orderCustomFields, setOrderCustomFields] = useState<Record<string, any>>({});
@@ -169,13 +183,15 @@ export default function SalesOrdersPage() {
   const relatedReturns: SalesReturnItem[] = relatedReturnsData?.data || [];
 
   const { data: locationsData } = useQuery({
-    queryKey: queryKeys.locations,
+    queryKey: [...queryKeys.locations, activeWorkspaceId],
     queryFn: () => getLocations({ limit: 100 }),
+    enabled: isModulesConfirmed && isInventoryEnabled,
   });
 
   const { data: productsData } = useQuery({
-    queryKey: queryKeys.products,
+    queryKey: [...queryKeys.products, activeWorkspaceId],
     queryFn: () => productsApi.getProducts({ limit: 100 }),
+    enabled: isCreateModalOpen && isProductsEnabled,
   });
 
   const { data: peopleData } = useQuery({
@@ -320,9 +336,19 @@ export default function SalesOrdersPage() {
     }
   };
 
+  function isServiceOnlyOrder(order: SalesOrderItem) {
+    return (
+      order.fulfillmentPolicy === "SERVICE_ONLY" ||
+      (order.lines.length > 0 &&
+        order.lines.every((l) => l.lineType === "SERVICE" || l.stockPolicy === "NONE"))
+    );
+  }
+
   function handleAddLine(variant: any, product: ProductItem) {
     // Check if variant already added
-    const existingIndex = orderLines.findIndex((l) => l.productVariantId === variant._id);
+    const existingIndex = orderLines.findIndex(
+      (l) => l.lineType !== "SERVICE" && l.productVariantId === variant._id
+    );
     if (existingIndex >= 0) {
       const updated = [...orderLines];
       updated[existingIndex].quantity += 1;
@@ -331,6 +357,7 @@ export default function SalesOrdersPage() {
       setOrderLines([
         ...orderLines,
         {
+          lineType: "CATALOG",
           productVariantId: variant._id,
           variantName: `${product.name} - ${variant.name}`,
           quantity: 1,
@@ -340,6 +367,42 @@ export default function SalesOrdersPage() {
         },
       ]);
     }
+  }
+
+  function handleAddServiceLine() {
+    const desc = serviceDesc.trim();
+    const unit = serviceUnit.trim() || "SERVICE";
+    const qty = Number(serviceQty);
+    const price = Number(servicePrice);
+    if (!desc) {
+      setActionError("Please enter a service description.");
+      return;
+    }
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setActionError("Quantity must be greater than 0.");
+      return;
+    }
+    if (servicePrice.trim() === "" || !Number.isFinite(price) || price < 0) {
+      setActionError("Please enter a valid unit price (0 or more).");
+      return;
+    }
+    setActionError(null);
+    setOrderLines((prev) => [
+      ...prev,
+      {
+        lineType: "SERVICE",
+        description: desc,
+        unitCode: unit,
+        variantName: `${desc} (${unit})`,
+        quantity: qty,
+        unitPrice: price,
+        taxRatePercent: 0,
+        discountValue: 0,
+      },
+    ]);
+    setServiceDesc("");
+    setServiceQty("1");
+    setServicePrice("");
   }
 
   function handleRemoveLine(index: number) {
@@ -471,18 +534,31 @@ export default function SalesOrdersPage() {
       }
     }
 
-    const payloadLines: CreateOrderLineInput[] = orderLines.map((l) => ({
-      productVariantId: l.productVariantId,
-      quantity: l.quantity,
-      customUnitPrice: l.unitPrice,
-      taxRatePercent: l.taxRatePercent || 0,
-      discount: l.discountValue > 0 ? { type: "FIXED", value: l.discountValue } : null,
-    }));
+    const payloadLines: CreateOrderLineInput[] = orderLines.map((l) =>
+      l.lineType === "SERVICE"
+        ? {
+            lineType: "SERVICE",
+            description: l.description || l.variantName,
+            unitCode: l.unitCode || "SERVICE",
+            unitPrice: l.unitPrice,
+            quantity: l.quantity,
+            taxRatePercent: l.taxRatePercent || 0,
+            discount: l.discountValue > 0 ? { type: "FIXED", value: l.discountValue } : null,
+          }
+        : {
+            productVariantId: l.productVariantId!,
+            quantity: l.quantity,
+            customUnitPrice: l.unitPrice,
+            taxRatePercent: l.taxRatePercent || 0,
+            discount: l.discountValue > 0 ? { type: "FIXED", value: l.discountValue } : null,
+          }
+    );
+    const hasCatalogLine = orderLines.some((l) => l.lineType !== "SERVICE");
 
     createOrderMutation.mutate({
       customerType,
       customerId: resolvedCustomerId,
-      locationId: orderLocationId || null,
+      locationId: hasCatalogLine ? orderLocationId || null : null,
       currency: orderCurrency,
       notes: orderNotes || null,
       lines: payloadLines,
@@ -523,13 +599,14 @@ export default function SalesOrdersPage() {
   function handleConfirmSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!confirmOrderTarget) return;
-    if (!confirmLocationId) {
+    const serviceOnly = isServiceOnlyOrder(confirmOrderTarget);
+    if (!serviceOnly && !confirmLocationId) {
       setActionError("Please select a fulfillment warehouse location.");
       return;
     }
     confirmOrderMutation.mutate({
       id: confirmOrderTarget.orderId,
-      locationId: confirmLocationId,
+      locationId: serviceOnly ? undefined : confirmLocationId,
     });
   }
 
@@ -1002,23 +1079,37 @@ export default function SalesOrdersPage() {
 
               {/* Location & Currency Selectors */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                    2. Fulfillment Location
-                  </label>
-                  <select
-                    value={orderLocationId}
-                    onChange={(e) => setOrderLocationId(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                  >
-                    <option value="">Select warehouse location (can set on confirmation)...</option>
-                    {(locationsData?.data || []).map((loc) => (
-                      <option key={loc._id} value={loc._id}>
-                        {loc.name} {loc.code ? `(${loc.code})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {isInventoryEnabled &&
+                (orderLines.length === 0 || orderLines.some((l) => l.lineType !== "SERVICE")) ? (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                      2. Fulfillment Location
+                    </label>
+                    <select
+                      value={orderLocationId}
+                      onChange={(e) => setOrderLocationId(e.target.value)}
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="">Select warehouse location (optional for services)...</option>
+                      {(locationsData?.data || []).map((loc) => (
+                        <option key={loc._id} value={loc._id}>
+                          {loc.name} {loc.code ? `(${loc.code})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                      2. Fulfillment
+                    </label>
+                    <div className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 text-slate-500">
+                      {isInventoryEnabled
+                        ? "No warehouse needed for service-only orders."
+                        : "Service order — no warehouse stock tracking needed."}
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
@@ -1060,38 +1151,90 @@ export default function SalesOrdersPage() {
                   </label>
                 </div>
 
-                {/* Catalog Quick Add */}
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200 dark:border-slate-800">
-                  <div className="text-xs font-medium text-slate-500 mb-2">Available Catalog Products:</div>
-                  <div className="max-h-32 overflow-y-auto space-y-1.5">
-                    {(productsData?.data || []).flatMap((p) =>
-                      (p.variants || []).map((v) => (
-                        <div
-                          key={v._id}
-                          className="flex justify-between items-center text-xs py-1 px-2 hover:bg-white dark:hover:bg-slate-800 rounded transition-colors"
-                        >
-                          <div>
-                            <span className="font-semibold text-slate-800 dark:text-slate-200">{p.name}</span>{" "}
-                            <span className="text-slate-500">— {v.name}</span>{" "}
-                            <span className="text-primary font-mono">{formatCurrency(v.sellingPrice, orderCurrency)}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleAddLine(v, p)}
-                            className="px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary font-medium"
-                          >
-                            + Add
-                          </button>
-                        </div>
-                      ))
-                    )}
+                {/* Independent Service Entry */}
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="text-xs font-medium text-slate-600 dark:text-slate-300">Add Service / Custom Item</div>
+                  <div className="grid grid-cols-12 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Service description (e.g. Tailoring, Cleaning)"
+                      value={serviceDesc}
+                      onChange={(e) => setServiceDesc(e.target.value)}
+                      className="col-span-5 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Unit"
+                      value={serviceUnit}
+                      onChange={(e) => setServiceUnit(e.target.value)}
+                      className="col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                    <input
+                      type="number"
+                      min={0.01}
+                      step="any"
+                      placeholder="Qty"
+                      value={serviceQty}
+                      onChange={(e) => setServiceQty(e.target.value)}
+                      className="col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.01}
+                      placeholder="Price"
+                      value={servicePrice}
+                      onChange={(e) => setServicePrice(e.target.value)}
+                      className="col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleAddServiceLine}
+                      className="px-2.5 py-1 rounded bg-primary/10 hover:bg-primary/20 text-primary text-xs font-medium"
+                    >
+                      + Add Service
+                    </button>
                   </div>
                 </div>
+
+                {/* Catalog Quick Add */}
+                {isProductsEnabled && (
+                  <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200 dark:border-slate-800">
+                    <div className="text-xs font-medium text-slate-500 mb-2">Available Catalog Products:</div>
+                    <div className="max-h-32 overflow-y-auto space-y-1.5">
+                      {(productsData?.data || []).flatMap((p) =>
+                        (p.variants || []).map((v) => (
+                          <div
+                            key={v._id}
+                            className="flex justify-between items-center text-xs py-1 px-2 hover:bg-white dark:hover:bg-slate-800 rounded transition-colors"
+                          >
+                            <div>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">{p.name}</span>{" "}
+                              <span className="text-slate-500">— {v.name}</span>{" "}
+                              <span className="text-primary font-mono">{formatCurrency(v.sellingPrice, orderCurrency)}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleAddLine(v, p)}
+                              className="px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary font-medium"
+                            >
+                              + Add
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Selected Lines Table */}
                 {orderLines.length === 0 ? (
                   <div className="text-xs text-center py-4 text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
-                    No items added yet. Click "+ Add" above to select products.
+                    {isProductsEnabled
+                      ? 'No items added yet. Add a service above or click "+ Add" to select products.'
+                      : "No items added yet. Add a service or item above."}
                   </div>
                 ) : (
                   <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
@@ -1294,64 +1437,77 @@ export default function SalesOrdersPage() {
       )}
 
       {/* CONFIRM ORDER MODAL */}
-      {isConfirmModalOpen && confirmOrderTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-md p-6 border border-slate-200 dark:border-slate-800 space-y-4">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-blue-600" />
-              Confirm Sales Order: {confirmOrderTarget.orderId}
-            </h3>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Confirming this order locks the commercial agreement and synchronously deducts stock from inventory for every line item.
-            </p>
+      {isConfirmModalOpen && confirmOrderTarget && (() => {
+        const serviceOnly = isServiceOnlyOrder(confirmOrderTarget);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-md p-6 border border-slate-200 dark:border-slate-800 space-y-4">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-blue-600" />
+                Confirm Sales Order: {confirmOrderTarget.orderId}
+              </h3>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                {serviceOnly
+                  ? "Confirming this service order locks the agreed items and prices. No warehouse or stock deduction is required."
+                  : "Confirming this order locks the commercial agreement and deducts stock from inventory for tracked product lines."}
+              </p>
 
-            {actionError && (
-              <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-lg text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{actionError}</span>
-              </div>
-            )}
+              {actionError && (
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-lg text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{actionError}</span>
+                </div>
+              )}
 
-            <form onSubmit={handleConfirmSubmit} className="space-y-4 pt-2">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Select Fulfillment Warehouse:
-                </label>
-                <select
-                  required
-                  value={confirmLocationId}
-                  onChange={(e) => setConfirmLocationId(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                >
-                  <option value="">Select location...</option>
-                  {(locationsData?.data || []).map((loc) => (
-                    <option key={loc._id} value={loc._id}>
-                      {loc.name} {loc.code ? `(${loc.code})` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <form onSubmit={handleConfirmSubmit} className="space-y-4 pt-2">
+                {!serviceOnly && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Select Fulfillment Warehouse:
+                    </label>
+                    <select
+                      required
+                      value={confirmLocationId}
+                      onChange={(e) => setConfirmLocationId(e.target.value)}
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="">Select location...</option>
+                      {(locationsData?.data || []).map((loc) => (
+                        <option key={loc._id} value={loc._id}>
+                          {loc.name} {loc.code ? `(${loc.code})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsConfirmModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={confirmOrderMutation.isPending || !confirmLocationId}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {confirmOrderMutation.isPending ? "Deducting Stock..." : "Confirm & Deduct Stock"}
-                </button>
-              </div>
-            </form>
+                <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setIsConfirmModalOpen(false)}
+                    className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={confirmOrderMutation.isPending || (!serviceOnly && !confirmLocationId)}
+                    className="px-4 py-2 text-xs font-semibold rounded-lg text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {confirmOrderMutation.isPending
+                      ? serviceOnly
+                        ? "Confirming..."
+                        : "Deducting Stock..."
+                      : serviceOnly
+                        ? "Confirm Service Order"
+                        : "Confirm & Deduct Stock"}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ORDER DETAIL DRAWER */}
       {selectedOrderId && (
@@ -1453,7 +1609,7 @@ export default function SalesOrdersPage() {
                             <tr key={i}>
                               <td className="p-2.5">
                                 <div className="font-medium text-slate-900 dark:text-white">
-                                  {line.variantName}
+                                  {line.variantName || line.productName}
                                 </div>
                                 {line.sku && <div className="text-[10px] text-slate-400">SKU: {line.sku}</div>}
                               </td>

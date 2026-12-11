@@ -55,7 +55,7 @@ export default function LaundryPackingPage() {
   const qc = useQueryClient();
 
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [dateFilter, setDateFilter] = useState<"TODAY" | "YESTERDAY" | "CUSTOM" | "ALL">("TODAY");
+  const [dateFilter, setDateFilter] = useState<"TODAY" | "YESTERDAY" | "CUSTOM" | "ALL">("ALL");
   const [customDate, setCustomDate] = useState<string>(() => todayYmd());
   const [statusTab, setStatusTab] = useState<"ACTIVE" | "DONE">("ACTIVE");
   const [scanToken, setScanToken] = useState("");
@@ -308,9 +308,9 @@ export default function LaundryPackingPage() {
             <div className="grid grid-cols-4 gap-1.5">
               {(
                 [
+                  { key: "ALL", label: "All" },
                   { key: "TODAY", label: "Today" },
                   { key: "YESTERDAY", label: "Yesterday" },
-                  { key: "ALL", label: "All" },
                 ] as const
               ).map((opt) => (
                 <button

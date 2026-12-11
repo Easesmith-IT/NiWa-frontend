@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Save, Loader2, Plus, Trash2 } from "lucide-react";
 import { useLaundrySettings } from "../../../../features/laundry/laundry.queries";
 import {
@@ -11,7 +11,6 @@ import {
 } from "../../../../features/laundry/laundry-api";
 import { getServiceLabel } from "../../../../features/laundry/laundry-labels";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
-import { apiClient } from "../../../../lib/api/api-client";
 
 export default function LaundrySettingsPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
@@ -20,34 +19,12 @@ export default function LaundrySettingsPage() {
 
   const [tab, setTab] = useState<"PRICES" | "ADVANCED">("PRICES");
 
-  const { data: serviceProducts } = useQuery({
-    queryKey: ["laundry-service-variants", workspaceId],
-    queryFn: async () => {
-      const res = await apiClient.get("/products", { params: { productType: "SERVICE", limit: 100 } });
-      const products = res.data?.data || [];
-      const variants: Array<{ id: string; label: string }> = [];
-      for (const p of products) {
-        if (p.defaultVariant?._id) {
-          variants.push({ id: p.defaultVariant._id, label: `${p.name} — ${p.defaultVariant.name}` });
-        }
-        for (const v of p.variants || []) {
-          if (!variants.some((x) => x.id === v._id)) {
-            variants.push({ id: v._id, label: `${p.name} — ${v.name}` });
-          }
-        }
-      }
-      return variants;
-    },
-    enabled: Boolean(workspaceId),
-  });
-
   const [timezone, setTimezone] = useState("Asia/Calcutta");
   const [mappings, setMappings] = useState<LaundryServiceMapping[]>([]);
   const [dcItemRates, setDcItemRates] = useState<LaundrySettings["dcItemRates"]>([]);
   const [addOnRates, setAddOnRates] = useState<LaundrySettings["addOnRates"]>([]);
   const [urgentMode, setUrgentMode] = useState<"FLAT" | "PERCENT" | "PER_UNIT">("FLAT");
   const [urgentValue, setUrgentValue] = useState("0");
-  const [urgentVariantId, setUrgentVariantId] = useState("");
   const [allowPartialUrgency, setAllowPartialUrgency] = useState(true);
   const [allowPartialHandover, setAllowPartialHandover] = useState(true);
   const [allowUnpaidHandover, setAllowUnpaidHandover] = useState(false);
@@ -63,7 +40,6 @@ export default function LaundrySettingsPage() {
     setAddOnRates(settings.addOnRates || []);
     setUrgentMode(settings.urgentFeePolicy?.mode || "FLAT");
     setUrgentValue(String(settings.urgentFeePolicy?.value ?? 0));
-    setUrgentVariantId(settings.urgentFeePolicy?.productVariantId || "");
     setAllowPartialUrgency(Boolean(settings.urgentFeePolicy?.allowPartialUrgency ?? true));
     setAllowPartialHandover(Boolean(settings.policies?.allowPartialHandover));
     setAllowUnpaidHandover(Boolean(settings.policies?.allowUnpaidHandover));
@@ -82,7 +58,7 @@ export default function LaundrySettingsPage() {
         urgentFeePolicy: {
           mode: urgentMode,
           value: Number(urgentValue || 0),
-          productVariantId: urgentVariantId || null,
+          productVariantId: settings?.urgentFeePolicy?.productVariantId || null,
           allowPartialUrgency,
         },
         policies: {
@@ -228,7 +204,7 @@ export default function LaundrySettingsPage() {
                 onClick={() =>
                   setDcItemRates((prev) => [
                     ...prev,
-                    { productVariantId: serviceProducts?.[0]?.id || "", label: "Garment", ratePerPiece: 70, isActive: true },
+                    { label: "Garment", ratePerPiece: 70, isActive: true },
                   ])
                 }
                 className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
@@ -307,7 +283,6 @@ export default function LaundrySettingsPage() {
                       code: `ADDON_${prev.length + 1}`,
                       label: "Starch",
                       billingMode: "PIECE",
-                      productVariantId: serviceProducts?.[0]?.id || null,
                       rate: 20,
                       isActive: true,
                     },
@@ -352,75 +327,6 @@ export default function LaundrySettingsPage() {
       ) : (
         /* ADVANCED & HARDWARE TAB */
         <div className="space-y-6">
-          <div className="rounded-xl border bg-card p-5 space-y-4">
-            <div>
-              <h2 className="font-semibold text-sm">Catalog / Billing Product Links</h2>
-              <p className="text-xs text-muted-foreground">
-                Link each laundry service to a SERVICE item in your catalog for invoicing.
-              </p>
-            </div>
-            <div className="space-y-2">
-              {mappings.map((m, idx) => (
-                <div key={m.code} className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center border rounded-lg p-3 text-xs">
-                  <div className="font-semibold">
-                    {m.code} — {m.label} ({m.billingMode})
-                  </div>
-                  <select
-                    value={m.productVariantId || ""}
-                    disabled={m.billingMode === "PIECE"}
-                    onChange={(e) =>
-                      setMappings((prev) =>
-                        prev.map((row, i) =>
-                          i === idx ? { ...row, productVariantId: e.target.value || null } : row
-                        )
-                      )
-                    }
-                    className="w-full rounded-lg border px-2.5 py-1.5 bg-background disabled:opacity-50"
-                  >
-                    <option value="">{m.billingMode === "PIECE" ? "Linked per Dry Clean item" : "Select SERVICE product..."}</option>
-                    {(serviceProducts || []).map((v) => (
-                      <option key={v.id} value={v.id}>{v.label}</option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-
-              {dcItemRates.map((item, idx) => (
-                <div key={`dc-${idx}`} className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center border rounded-lg p-3 text-xs">
-                  <div className="font-semibold">Dry Clean: {item.label}</div>
-                  <select
-                    value={item.productVariantId}
-                    onChange={(e) =>
-                      setDcItemRates((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, productVariantId: e.target.value } : r))
-                      )
-                    }
-                    className="w-full rounded-lg border px-2.5 py-1.5 bg-background"
-                  >
-                    <option value="">Select SERVICE product...</option>
-                    {(serviceProducts || []).map((v) => (
-                      <option key={v.id} value={v.id}>{v.label}</option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center border rounded-lg p-3 text-xs">
-                <div className="font-semibold">Urgent Fee Billing Item</div>
-                <select
-                  value={urgentVariantId}
-                  onChange={(e) => setUrgentVariantId(e.target.value)}
-                  className="w-full rounded-lg border px-2.5 py-1.5 bg-background"
-                >
-                  <option value="">Select SERVICE product...</option>
-                  {(serviceProducts || []).map((v) => (
-                    <option key={v.id} value={v.id}>{v.label}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
           <div className="rounded-xl border bg-card p-5 space-y-4">
             <h2 className="font-semibold text-sm">Tag Printer &amp; Shop Policies</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">

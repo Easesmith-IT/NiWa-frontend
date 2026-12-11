@@ -130,7 +130,7 @@ export default function LaundryProcessingPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   const qc = useQueryClient();
 
-  const [tab, setTab] = useState<FilterTab>("PENDING");
+  const [tab, setTab] = useState<FilterTab>("ALL");
   const [search, setSearch] = useState("");
   const [pickTagsOrderIds, setPickTagsOrderIds] = useState<Record<string, boolean>>({});
   const [historyOrderIds, setHistoryOrderIds] = useState<Record<string, boolean>>({});
@@ -343,7 +343,7 @@ export default function LaundryProcessingPage() {
         <div>
           <h1 className="text-2xl font-semibold">Washing &amp; Ironing</h1>
           <p className="text-sm text-muted-foreground">
-            Click one button on each order to move clothes from Wash → Dry → Iron → Ready.
+            Tap the green button or any step to update clothes.
           </p>
         </div>
         {orderCounts.done > 0 && (
@@ -374,11 +374,20 @@ export default function LaundryProcessingPage() {
 
       {/* Simple Tabs + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border bg-muted/40 p-1 text-xs font-medium">
+        <div className="inline-flex rounded-xl border bg-muted/40 p-1 text-sm font-medium">
+          <button
+            type="button"
+            onClick={() => setTab("ALL")}
+            className={`rounded-lg px-3.5 py-1.5 transition-colors ${
+              tab === "ALL" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"
+            }`}
+          >
+            All Orders ({orderCounts.all})
+          </button>
           <button
             type="button"
             onClick={() => setTab("PENDING")}
-            className={`rounded-lg px-3 py-1.5 transition-colors ${
+            className={`rounded-lg px-3.5 py-1.5 transition-colors ${
               tab === "PENDING" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"
             }`}
           >
@@ -387,20 +396,11 @@ export default function LaundryProcessingPage() {
           <button
             type="button"
             onClick={() => setTab("DONE")}
-            className={`rounded-lg px-3 py-1.5 transition-colors ${
+            className={`rounded-lg px-3.5 py-1.5 transition-colors ${
               tab === "DONE" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"
             }`}
           >
             Ready to Pack ({orderCounts.done})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("ALL")}
-            className={`rounded-lg px-3 py-1.5 transition-colors ${
-              tab === "ALL" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"
-            }`}
-          >
-            All Orders ({orderCounts.all})
           </button>
         </div>
 
@@ -409,8 +409,8 @@ export default function LaundryProcessingPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search customer or order #..."
-            className="w-full rounded-xl border bg-background pl-9 pr-3 py-2 text-xs"
+            placeholder="Search name or order #..."
+            className="w-full rounded-xl border bg-background pl-9 pr-3 py-2 text-sm"
           />
         </div>
       </div>
@@ -520,25 +520,49 @@ export default function LaundryProcessingPage() {
                       )}
                     </div>
 
-                    {/* Visual 4-Step Progress Strip */}
+                    {/* Visual 4-Step Progress Strip (clickable to jump to any step) */}
                     <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
                       {WORK_STEPS.map((s, idx) => {
                         const isDone = badge.stepIndex > idx || (isReadyForPacking && idx === 3);
                         const isCurrent = !isReadyForPacking && badge.stepIndex === idx;
+                        const canClick = !isReadyForPacking && !opMutation.isPending;
+                        const targetStage =
+                          s.key === "WASHING" &&
+                          pendingGarments.length > 0 &&
+                          pendingGarments.every((g) => g.serviceCode === "DC")
+                            ? "DRY_CLEANING"
+                            : s.key;
                         return (
-                          <span
+                          <button
                             key={s.key}
-                            className={`rounded-md px-2 py-0.5 text-[11px] border ${
+                            type="button"
+                            disabled={!canClick}
+                            onClick={() => {
+                              if (!canClick) return;
+                              opMutation.mutate(
+                                s.key === "DONE"
+                                  ? {
+                                      action: "MARK_PROCESSING_COMPLETE",
+                                      garmentIds: pendingGarments.map((g) => g._id),
+                                    }
+                                  : {
+                                      action: "START",
+                                      garmentIds: pendingGarments.map((g) => g._id),
+                                      stageOverride: targetStage,
+                                    },
+                              );
+                            }}
+                            className={`rounded-md px-2.5 py-1 text-xs border transition-colors ${
                               isDone
                                 ? "bg-emerald-50 border-emerald-200 text-emerald-700 font-medium"
                                 : isCurrent
                                   ? "bg-amber-50 border-amber-300 text-amber-800 font-semibold"
                                   : "bg-muted/30 border-border text-muted-foreground"
-                            }`}
+                            } ${canClick ? "hover:border-emerald-400 hover:bg-emerald-50/60 cursor-pointer" : "cursor-default"}`}
                           >
                             {isDone ? "✓ " : ""}
                             {s.label}
-                          </span>
+                          </button>
                         );
                       })}
                     </div>
@@ -557,22 +581,22 @@ export default function LaundryProcessingPage() {
                             stageOverride: nextStep.stage,
                           })
                         }
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                       >
                         {nextStep.action === "MARK_PROCESSING_COMPLETE" ? (
                           <CheckCircle2 className="h-4 w-4" />
                         ) : (
-                          <Play className="h-3.5 w-3.5" />
+                          <Play className="h-4 w-4" />
                         )}
                         {nextStep.label}
                       </button>
                     ) : (
                       <Link
                         href="/laundry/packing"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Ready for Packing →
+                        <CheckCircle2 className="h-4 w-4" />
+                        Pack &amp; Bill →
                       </Link>
                     )}
 

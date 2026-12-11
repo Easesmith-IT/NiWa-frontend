@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { getDueDateStatus } from "../utils/due-date-helper";
-import { InvoiceStatus, PaymentStatus } from "lib/api/sales-api";
+import { InvoiceStatus, PaymentStatus, type CreateOrderLineInput, type ReturnableLineQuantity } from "lib/api/sales-api";
 
 describe("Invoice Document Presentation & Due Date Tests", () => {
   describe("getDueDateStatus", () => {
@@ -283,6 +283,33 @@ describe("Invoice Document Presentation & Due Date Tests", () => {
       expect(handleBackdropClick("backdrop", "backdrop")).toBe(true);
       expect(handleBackdropClick("modal-card", "backdrop")).toBe(false);
       expect(handleBackdropClick("button", "backdrop")).toBe(false);
+    });
+  });
+
+  describe("Non-Catalog Service Line & Return Selection Contract", () => {
+    it("accepts non-catalog SERVICE line inputs without productVariantId and renders primary title without blank variant", () => {
+      const serviceInput: CreateOrderLineInput = {
+        lineType: "SERVICE",
+        description: "Dry Clean — Suit 2pc",
+        unitCode: "PIECE",
+        unitPrice: 250,
+        quantity: 2,
+        taxRatePercent: 0,
+      };
+      expect(serviceInput.lineType).toBe("SERVICE");
+      expect("productVariantId" in serviceInput).toBe(false);
+
+      const renderedTitle = (line: { productName: string; variantName: string }) =>
+        line.variantName || line.productName;
+      expect(renderedTitle({ productName: "Dry Clean — Suit 2pc", variantName: "" })).toBe("Dry Clean — Suit 2pc");
+      expect(renderedTitle({ productName: "Detergent", variantName: "1L Bottle" })).toBe("1L Bottle");
+    });
+
+    it("keys returnable lines by sourceLineId with legacy productVariantId fallback", () => {
+      const getReturnKey = (l: Pick<ReturnableLineQuantity, "sourceLineId" | "productVariantId">) =>
+        l.sourceLineId || l.productVariantId || "";
+      expect(getReturnKey({ sourceLineId: "line_1", productVariantId: null })).toBe("line_1");
+      expect(getReturnKey({ sourceLineId: undefined, productVariantId: "var_1" })).toBe("var_1");
     });
   });
 });

@@ -282,9 +282,18 @@ export function CreateLaundryOrderModal({
           priority: orderPriority === "URGENT" || g.isUrgent ? "URGENT" : "NORMAL",
         };
         if (g.code === "DC") {
-          const variantId = g.dcVariantId || settings?.dcItemRates?.[0]?.productVariantId;
-          if (variantId) {
-            row.dcItems = [{ productVariantId: variantId, pieces: Number(g.dcPieces || 1) }];
+          const selectedDc =
+            settings?.dcItemRates?.find((r) => (r.itemId || r.productVariantId || "") === g.dcVariantId) ||
+            settings?.dcItemRates?.[0];
+          if (selectedDc) {
+            row.dcItems = [
+              {
+                ...(selectedDc.itemId
+                  ? { itemId: selectedDc.itemId }
+                  : { productVariantId: selectedDc.productVariantId }),
+                pieces: Number(g.dcPieces || 1),
+              },
+            ];
           }
         } else {
           if (g.weight && Number(g.weight) > 0) {
@@ -365,8 +374,9 @@ export function CreateLaundryOrderModal({
 
     for (const g of draftGroups) {
       if (g.code === "DC") {
-        const variantId = g.dcVariantId || settings?.dcItemRates?.[0]?.productVariantId;
-        const dcItem = settings?.dcItemRates?.find((r) => r.productVariantId === variantId);
+        const dcItem =
+          settings?.dcItemRates?.find((r) => (r.itemId || r.productVariantId || "") === g.dcVariantId) ||
+          settings?.dcItemRates?.[0];
         const pieces = Math.max(1, Number(g.dcPieces || 1));
         if (dcItem) {
           const amt = pieces * dcItem.ratePerPiece;
@@ -971,11 +981,14 @@ export function CreateLaundryOrderModal({
                           className="w-full rounded-xl border px-3.5 py-3 text-sm font-semibold bg-background"
                         >
                           <option value="">Choose Dry Clean item (e.g. Suit, Saree)...</option>
-                          {settings?.dcItemRates.map((r) => (
-                            <option key={r.productVariantId} value={r.productVariantId}>
-                              {r.label} — ₹{r.ratePerPiece}
-                            </option>
-                          ))}
+                          {settings?.dcItemRates.map((r, dcIdx) => {
+                            const dcKey = r.itemId || r.productVariantId || `dc-${dcIdx}`;
+                            return (
+                              <option key={dcKey} value={dcKey}>
+                                {r.label} — ₹{r.ratePerPiece}
+                              </option>
+                            );
+                          })}
                         </select>
                         <div className="flex items-center justify-between rounded-xl border bg-background px-3 py-2">
                           <span className="text-xs font-semibold text-muted-foreground">How many pieces?</span>

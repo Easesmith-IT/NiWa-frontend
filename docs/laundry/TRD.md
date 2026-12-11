@@ -42,7 +42,7 @@ Paths are relative to this document. Findings describe inspected source, not run
 | [Workspace onboarding model](../../NiWa-backend/src/models/workspace-onboarding.model.ts) | businessTypeId and workflow preset/version are persisted. | Keep stable business type and use a new laundry preset version. |
 | [Web experience](../../NiWa-frontend/lib/workspace/use-workspace-experience.ts) | Laundry shares unsupported booking mapping. | Add a laundry-only experience branch gated by enabled capability. |
 | [Navigation](../../NiWa-frontend/components/layout/navigation.ts) | Entries carry moduleKey and management flags. | Add module-aware laundry links through this metadata. |
-| [Product](../../NiWa-backend/src/models/product.model.ts) and [variant](../../NiWa-backend/src/models/product-variant.model.ts) | SERVICE exists; variants require sellingPrice and unitId. | Reuse service products and variants, with laundry-specific service mapping. |
+| [Product](../../NiWa-backend/src/models/product.model.ts) and [variant](../../NiWa-backend/src/models/product-variant.model.ts) | SERVICE exists; variants require sellingPrice and unitId. | **Amended (11 Dec 2026):** Sales supports validated non-catalog `SERVICE` lines (`lineType: "SERVICE"`). Laundry maintains its own services, DC `itemId` rates, add-ons and urgent fees without requiring `Products` or `SERVICE` variants. |
 | [Sales lines](../../NiWa-backend/src/models/shared/sales-line.schema.ts) | Product/variant snapshots, units, quantity >= 0.001, taxes and discounts. | Reuse money/quantity contracts. Laundry adds category validation at its own boundary. |
 | [Sales validator](../../NiWa-backend/src/modules/sales/sales.validator.ts) | Customers are workspace-scoped PERSON or COMPANY with snapshots. | Reuse canonical customer validation rather than creating laundry customers. |
 | [Order service](../../NiWa-backend/src/modules/sales/orders.service.ts) | Confirmation requires inventory location and adjusts every line; cancellation restores lines. Confirmed orders restrict edits. | Add explicit laundry-linked service-only behavior across lifecycle paths with legacy fallback. |
@@ -63,7 +63,7 @@ The record-type specification is more restrictive than some current Sales custom
 
 ### 4.1 Proposed module keys
 
-- `laundry` owns intake, receiving, garment identity, batches, tracking, packing and operational settings. Dependency is `sales`, whose existing dependency brings `products`.
+- `laundry` owns intake, receiving, garment identity, batches, tracking, packing and operational settings. Dependency is `sales` (catalog-independent; `products` is optional).
 - `pickup_delivery` owns visits, assignment, custody and attempts. Initial supported subject is a validated laundry order. Dependency is existing CRM capability.
 - `attendance` stays the existing independent module and is recommended in the laundry preset.
 
@@ -91,7 +91,7 @@ All names below are new proposed contracts. Use existing Mongoose timestamps, wo
 
 ### 5.1 LaundrySettings
 
-One document per workspace. Fields include schemaVersion, serviceMappings, processingStage configuration, tracking preferences, printing layout, policy selections and effective timezone. Service mapping identifies fixed category code, billing mode, existing service product/variant references and readiness. DC maps garment options to variants. Never silently seed unconfirmed prices from images.
+One document per workspace. Fields include schemaVersion, serviceMappings, processingStage configuration, tracking preferences, printing layout, policy selections and effective timezone. Service mapping identifies fixed category code, billing mode, rate/minimum-weight rules and readiness. DC garment options carry a stable laundry-owned embedded `itemId` (`dc_<hex>`). Legacy `productVariantId` fields remain optional compatibility metadata only. Never silently seed unconfirmed prices from images.
 
 Settings snapshot/version is stored with each order so later pricing or workflow changes do not reinterpret existing records. Bounded embedded configuration is appropriate. Store agreed policy changes in audit history.
 
@@ -106,7 +106,7 @@ Settings snapshot/version is stored with each order so later pricing or workflow
 | Addresses | pickup and return address snapshots; required for corresponding home visits |
 | Time | collectedAt, receivedAt, promisedReturnAt UTC plus captured timezone, actualClosedAt |
 | Service groups | Stable embedded group IDs; code; notes; billing mode; collected quantity; received quantity; garment count; verified DC item rows |
-| Pricing | pricingStatus PENDING/CONFIRMED, settings version, selected variant IDs, agreed custom prices where authorized, surcharge breakdown; commercial totals derive from Sales |
+| Pricing | pricingStatus PENDING/CONFIRMED, settings version, DC `itemId` references (legacy `productVariantId` fallback), agreed custom prices where authorized, surcharge breakdown; commercial totals derive from Sales |
 | Priority | NORMAL/URGENT, affected group/garment scope, agreed deadline, surcharge scope |
 | Links | nullable salesOrderId until commercial finalization; existing invoice/payment links resolved through Sales |
 | Operations | lifecycle, disposition, discrepancy flags, derived counts and revision |
@@ -201,27 +201,40 @@ Packing invariants require exact order membership, distinct garment IDs and no u
 
 ## 7. Billing and shared Sales changes
 
-### 7.1 Commercial mapping
+### 7.1 Commercial mapping (Amended 11 Dec 2026 — Catalog-Independent)
 
-Map PL/WI/WF/SI service groups to existing SERVICE product variants with kg units. Map DC garment options to SERVICE variants with piece units. Use Sales validators and money utilities for rates, discounts, rounding and taxes.
+**Supersession note:** The prior requirement that every laundry weight service, DC item, add-on and urgent charge reference a `SERVICE` product variant is superseded by the user-authorized Global Laundry, Sales and Finance Decoupling Plan (11 Dec 2026).
 
-Do not assign taxes based on a photo. Use workspace billing configuration. Rate ranges require an explicit agreed amount. Missing rates remain pending rather than zero/free. Preserve agreed prices in Sales snapshots.
+Laundry maintains PL/WI/WF/SI service rates and minimum-weight rules, DC garment items (`itemId`), add-on rates and urgent fee policies directly in `LaundrySettings`. At `confirm-price`, Laundry constructs validated non-catalog Sales lines (`lineType: "SERVICE"`, `stockPolicy: "NONE"`) using Laundry's own descriptions, units (`KG` / `PCS` / `JOB` / `SVC`), quantities and agreed rates, without resolving live `Products` or `Units`.
 
-Workspace admins configure service rates, pricing rules, urgent fees and add-on charges in Laundry settings. Apply the configured urgent fee through a SERVICE variant. Keep allocation scope in LaundryOrder. Add-ons follow the same validated service mechanism using their configured rates and units. Repeated submission must not duplicate surcharge lines.
+Do not assign taxes based on a photo. Use workspace billing configuration. Rate ranges require an explicit agreed amount. Missing rates remain pending rather than zero/free. Preserve agreed prices in Sales snapshots (`agreedRatePerUnit` / `dcItems[].agreedRate` captured at intake are preserved across subsequent settings edits).
 
-### 7.2 Scoped stock behavior
+Workspace admins configure service rates, pricing rules, urgent fees and add-on charges in Laundry settings. Apply the configured urgent fee and add-ons as non-catalog `SERVICE` Sales lines using their configured rates and units. Keep allocation scope in LaundryOrder. Repeated submission must not duplicate surcharge lines. Legacy `productVariantId` fields remain optional compatibility metadata for migration and legacy mobile payload resolution.
 
-Proposed minimal shared extension: optional server-owned SalesOrder `fulfillmentPolicy` with values LEGACY and SERVICE_ONLY, absent interpreted as LEGACY. Existing order creation continues its current behavior. The laundry orchestration service sets SERVICE_ONLY only while linking a validated LaundryOrder and only after validating all lines as service variants.
+### 7.2 Scoped stock behavior and additive Sales/Return contracts
 
-Public Sales DTOs must not accept a caller-controlled stock-bypass flag. The effective policy is persisted before confirmation, immutable after confirmation, and independent of the workspace's current business type. Additive schema/type support is required in SalesOrder only; avoid propagating laundry fields into the shared sales-line schema.
+Additive shared extensions:
+- `SalesLineSnapshot` (`src/models/shared/sales-line.schema.ts`, `src/modules/sales/sales.types.ts`):
+  - `lineType`: `"CATALOG" | "SERVICE"` (default `"CATALOG"` for historical compatibility).
+  - `stockPolicy`: `"TRACKED" | "NONE"` (persisted per line on new/edited/converted documents; absent on historical documents to preserve legacy `LEGACY`/`SERVICE_ONLY` interpretation).
+  - `sourceLineId`: nullable `ObjectId` linking converted/direct invoice lines back to their source `SalesOrder` line `_id`.
+  - `productId`, `productVariantId`: nullable `ObjectId` (`default: null`), required only for `"CATALOG"` lines and prohibited on `"SERVICE"` lines.
+  - `variantName`: string (`default: ""`), empty for `"SERVICE"` lines so service `productName` (description) renders once.
+- `BuildLineSnapshotInput`:
+  - Catalog alternative: `{ lineType?: "CATALOG", productVariantId, quantity, customUnitPrice?, discount?, taxRatePercent? }`.
+  - Non-catalog service alternative: `{ lineType: "SERVICE", description, unitCode, unitPrice, quantity, discount?, taxRatePercent? }` (explicit zero `unitPrice: 0` is valid; omitted price or conflicting `productVariantId`/`productId` is rejected).
+- `ReturnLineSnapshot` & `CreateReturnLineInput` (`src/models/sales-return.model.ts`, `src/modules/sales/sales.types.ts`):
+  - `sourceLineId`: `ObjectId` identifying the exact `SalesOrder` line `_id` (required for new return requests and non-catalog lines; legacy `productVariantId` requests are accepted only when they resolve uniquely to a single order line).
+  - `lineType`, `stockPolicy`, nullable `productId`/`productVariantId`, `variantName` (`default: ""`).
+- `SalesOrder` `fulfillmentPolicy` (`LEGACY` | `SERVICE_ONLY`):
+  - Derived server-side (`SERVICE_ONLY` when all lines have `stockPolicy === "NONE"`, `LEGACY` otherwise); internal callers (Laundry) may still pass `fulfillmentPolicy: "SERVICE_ONLY"`, while public Sales APIs continue to reject caller-supplied `fulfillmentPolicy`.
+  - Quote-to-order conversion derives `fulfillmentPolicy` from the quote lines and preserves `lineType`/`stockPolicy`.
 
-For SERVICE_ONLY, confirmation skips inventory location requirements and stock adjustment, while retaining pricing/state/audit validation. Cancellation produces no stock restoration. Existing LEGACY records retain current behavior, including existing service records created through old routes. Physical products added through ordinary Sales retain legacy handling.
+For `SERVICE_ONLY` and per-line `stockPolicy === "NONE"` lines (including mixed goods + service orders), confirmation, cancellation, returns, reversals, and Finance COGS/restock valuation skip inventory location checks, `adjustStock`, `InventoryItem` creation, and cost-layer operations for service lines while preserving full tracked-goods stock/COGS behavior on `TRACKED` lines.
 
-Validate all generic update paths for linked orders so a physical line cannot be inserted into SERVICE_ONLY. Protect order/price/fulfillment mutations that would desynchronize laundry facts. Existing Sales routes can return a 409 directing a linked record to its laundry action while keeping reads and established invoice/payment actions available.
+Validate all generic update paths for linked orders so a physical line cannot be inserted into Laundry-linked `SERVICE_ONLY` orders. Protect order/price/fulfillment mutations that would desynchronize laundry facts. Existing Sales routes return 409 directing a linked record to its laundry action while keeping reads and established invoice/payment actions available.
 
-Review cancellation, returns and refunds as one lifecycle. Service-only financial refunds must not create RETURN_IN movements. Inspect sales-returns.service.ts and refunds.service.ts before implementing the exact targeted change. Preserve legacy stock reversal based on original policy/movement history, even if product type changes later.
-
-This is a narrow new policy for explicitly linked new records. A universal change to how all existing SERVICE products behave requires separate authorization and regression analysis.
+Review cancellation, returns and refunds as one lifecycle. Service-only financial refunds must not create `RETURN_IN` movements or restock valuations. Preserve legacy stock reversal based on original policy/movement history, even if product type or module enablement changes later.
 
 ### 7.3 Commercial finalization and amendments
 
@@ -445,7 +458,7 @@ Proposed collection example, with identifiers shown as placeholders:
   "timezone": "Asia/Calcutta",
   "serviceGroups": [
     { "groupId": "existing-group-1", "code": "WI", "collectedQuantity": 5.25, "garmentCountNote": "6 shirts, 4 pants" },
-    { "groupId": "existing-group-2", "code": "DC", "items": [{ "productVariantId": "validated-variant-id", "pieces": 2 }] }
+    { "groupId": "existing-group-2", "code": "DC", "dcItems": [{ "itemId": "dc_item_id", "pieces": 2 }] }
   ],
   "priority": "NORMAL"
 }

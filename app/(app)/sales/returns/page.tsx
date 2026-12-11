@@ -72,7 +72,7 @@ export default function SalesReturnsPage() {
   const [returnDate, setReturnDate] = useState<string>(new Date().toISOString().split("T")[0]);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Line selection state inside Create Return modal
+  // Line selection state inside Create Return modal (keyed by sourceLineId || productVariantId)
   const [selectedLineInputs, setSelectedLineInputs] = useState<
     Record<
       string,
@@ -80,6 +80,8 @@ export default function SalesReturnsPage() {
         selected: boolean;
         quantity: number;
         condition: ReturnItemCondition;
+        sourceLineId?: string | null;
+        productVariantId?: string | null;
       }
     >
   >({});
@@ -143,50 +145,61 @@ export default function SalesReturnsPage() {
     setActionError(null);
   };
 
+  const getReturnLineKey = (line: ReturnableLineQuantity) =>
+    line.sourceLineId || line.productVariantId || "";
+
   // Initialize Line Selection when returnableData loads
   const handleToggleLine = (line: ReturnableLineQuantity) => {
-    const prev = selectedLineInputs[line.productVariantId];
+    const key = getReturnLineKey(line);
+    if (!key) return;
+    const prev = selectedLineInputs[key];
     if (prev?.selected) {
       setSelectedLineInputs((curr) => ({
         ...curr,
-        [line.productVariantId]: {
-          ...curr[line.productVariantId],
+        [key]: {
+          ...curr[key],
           selected: false,
         },
       }));
     } else {
       setSelectedLineInputs((curr) => ({
         ...curr,
-        [line.productVariantId]: {
+        [key]: {
           selected: true,
           quantity: Math.min(1, line.remainingReturnableQuantity),
           condition: "RESTOCKABLE",
+          sourceLineId: line.sourceLineId || null,
+          productVariantId: line.productVariantId || null,
         },
       }));
     }
   };
 
   const handleLineQtyChange = (line: ReturnableLineQuantity, val: string) => {
+    const key = getReturnLineKey(line);
+    if (!key) return;
     const parsed = parseFloat(val) || 0;
     const bounded = Math.min(Math.max(0, parsed), line.remainingReturnableQuantity);
     setSelectedLineInputs((curr) => ({
       ...curr,
-      [line.productVariantId]: {
+      [key]: {
         selected: true,
         quantity: bounded,
-        condition: curr[line.productVariantId]?.condition || "RESTOCKABLE",
+        condition: curr[key]?.condition || "RESTOCKABLE",
+        sourceLineId: line.sourceLineId || null,
+        productVariantId: line.productVariantId || null,
       },
     }));
   };
 
   const handleLineConditionChange = (
-    variantId: string,
+    lineKey: string,
     condition: ReturnItemCondition
   ) => {
     setSelectedLineInputs((curr) => ({
       ...curr,
-      [variantId]: {
-        ...curr[variantId],
+      [lineKey]: {
+        ...curr[lineKey],
         condition,
       },
     }));
@@ -195,7 +208,7 @@ export default function SalesReturnsPage() {
   // Calculate estimated refund preview
   const previewRefundAmount = (returnableData?.returnableLines || []).reduce(
     (acc, rLine) => {
-      const state = selectedLineInputs[rLine.productVariantId];
+      const state = selectedLineInputs[getReturnLineKey(rLine)];
       if (state?.selected && state.quantity > 0) {
         return acc + state.quantity * rLine.unitPrice;
       }
@@ -292,8 +305,10 @@ export default function SalesReturnsPage() {
 
     const linesToSubmit = Object.entries(selectedLineInputs)
       .filter(([_, state]) => state.selected && state.quantity > 0)
-      .map(([variantId, state]) => ({
-        productVariantId: variantId,
+      .map(([key, state]) => ({
+        ...(state.sourceLineId
+          ? { sourceLineId: state.sourceLineId }
+          : { productVariantId: state.productVariantId || key }),
         quantity: state.quantity,
         condition: state.condition,
       }));
@@ -609,7 +624,7 @@ export default function SalesReturnsPage() {
                         <div key={idx} className="p-3.5 bg-white dark:bg-slate-900 text-xs flex justify-between items-center">
                           <div className="space-y-1">
                             <div className="font-medium text-slate-900 dark:text-white">
-                              {line.productName} — {line.variantName}
+                              {line.variantName ? `${line.productName} — ${line.variantName}` : line.productName}
                             </div>
                             <div className="font-mono text-slate-400 flex items-center gap-2">
                               <span>SKU: {line.sku || "N/A"}</span>
@@ -663,50 +678,61 @@ export default function SalesReturnsPage() {
             </div>
 
             {/* Drawer Footer Actions */}
-            {activeReturn && (
-              <div className="p-5 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 bg-slate-50 dark:bg-slate-900/50">
-                {activeReturn.status === "DRAFT" && (
-                  <>
-                    <button
-                      onClick={() => setIsCancelModalOpen(true)}
-                      disabled={confirmMutation.isPending || cancelMutation.isPending}
-                      className="px-4 py-2 text-xs font-semibold rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-rose-200 dark:border-rose-800"
-                    >
-                      Cancel Return
-                    </button>
-                    <button
-                      onClick={() => confirmMutation.mutate(activeReturn._id)}
-                      disabled={confirmMutation.isPending || cancelMutation.isPending}
-                      className="px-4 py-2 text-xs font-semibold rounded-lg text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
-                    >
-                      {confirmMutation.isPending ? "Confirming & Restocking..." : "Confirm & Restock"}
-                    </button>
-                  </>
-                )}
+            {activeReturn && (() => {
+              const hasTrackedReturnLines = activeReturn.lines.some(
+                (l) => l.lineType !== "SERVICE" && l.stockPolicy !== "NONE"
+              );
+              return (
+                <div className="p-5 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 bg-slate-50 dark:bg-slate-900/50">
+                  {activeReturn.status === "DRAFT" && (
+                    <>
+                      <button
+                        onClick={() => setIsCancelModalOpen(true)}
+                        disabled={confirmMutation.isPending || cancelMutation.isPending}
+                        className="px-4 py-2 text-xs font-semibold rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-rose-200 dark:border-rose-800"
+                      >
+                        Cancel Return
+                      </button>
+                      <button
+                        onClick={() => confirmMutation.mutate(activeReturn._id)}
+                        disabled={confirmMutation.isPending || cancelMutation.isPending}
+                        className="px-4 py-2 text-xs font-semibold rounded-lg text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        {confirmMutation.isPending
+                          ? hasTrackedReturnLines
+                            ? "Confirming & Restocking..."
+                            : "Confirming..."
+                          : hasTrackedReturnLines
+                            ? "Confirm & Restock"
+                            : "Confirm Return"}
+                      </button>
+                    </>
+                  )}
 
-                {activeReturn.status === "CONFIRMED" && (
-                  <>
-                    <button
-                      onClick={() => setIsCancelModalOpen(true)}
-                      disabled={cancelMutation.isPending || refundMutation.isPending}
-                      className="px-4 py-2 text-xs font-semibold rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-rose-200 dark:border-rose-800"
-                    >
-                      Cancel Return (Reverse Stock)
-                    </button>
-                    <button
-                      onClick={() => {
-                        setRefundAmount(activeReturn.refundAmount);
-                        setIsRefundModalOpen(true);
-                      }}
-                      disabled={cancelMutation.isPending || refundMutation.isPending}
-                      className="px-4 py-2 text-xs font-semibold rounded-lg text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
-                    >
-                      Issue Customer Refund
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+                  {activeReturn.status === "CONFIRMED" && (
+                    <>
+                      <button
+                        onClick={() => setIsCancelModalOpen(true)}
+                        disabled={cancelMutation.isPending || refundMutation.isPending}
+                        className="px-4 py-2 text-xs font-semibold rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-rose-200 dark:border-rose-800"
+                      >
+                        {hasTrackedReturnLines ? "Cancel Return (Reverse Stock)" : "Cancel Return"}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setRefundAmount(activeReturn.refundAmount);
+                          setIsRefundModalOpen(true);
+                        }}
+                        disabled={cancelMutation.isPending || refundMutation.isPending}
+                        className="px-4 py-2 text-xs font-semibold rounded-lg text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        Issue Customer Refund
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -768,14 +794,16 @@ export default function SalesReturnsPage() {
 
                   <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-60 overflow-y-auto">
                     {(returnableData?.returnableLines || []).map((line) => {
-                      const isSelected = !!selectedLineInputs[line.productVariantId]?.selected;
-                      const currentQty = selectedLineInputs[line.productVariantId]?.quantity ?? 0;
+                      const lineKey = getReturnLineKey(line);
+                      const isSelected = !!selectedLineInputs[lineKey]?.selected;
+                      const currentQty = selectedLineInputs[lineKey]?.quantity ?? 0;
                       const currentCondition =
-                        selectedLineInputs[line.productVariantId]?.condition || "RESTOCKABLE";
+                        selectedLineInputs[lineKey]?.condition || "RESTOCKABLE";
+                      const isServiceLine = line.lineType === "SERVICE" || line.stockPolicy === "NONE";
 
                       return (
                         <div
-                          key={line.productVariantId}
+                          key={lineKey}
                           className={`p-3 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
                             line.remainingReturnableQuantity <= 0 ? "opacity-50 bg-slate-50 dark:bg-slate-900" : ""
                           }`}
@@ -790,7 +818,7 @@ export default function SalesReturnsPage() {
                             />
                             <div>
                               <div className="font-semibold text-slate-900 dark:text-white">
-                                {line.productName} — {line.variantName}
+                                {line.variantName ? `${line.productName} — ${line.variantName}` : line.productName}
                               </div>
                               <div className="text-slate-400 font-mono">
                                 Sold: {line.soldQuantity} | Returned: {line.confirmedReturnedQuantity} | Remaining:{" "}
@@ -817,19 +845,21 @@ export default function SalesReturnsPage() {
                                 />
                               </div>
 
-                              <select
-                                value={currentCondition}
-                                onChange={(e) =>
-                                  handleLineConditionChange(
-                                    line.productVariantId,
-                                    e.target.value as ReturnItemCondition
-                                  )
-                                }
-                                className="px-2 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-xs"
-                              >
-                                <option value="RESTOCKABLE">Restockable</option>
-                                <option value="DAMAGED">Damaged</option>
-                              </select>
+                              {!isServiceLine && (
+                                <select
+                                  value={currentCondition}
+                                  onChange={(e) =>
+                                    handleLineConditionChange(
+                                      lineKey,
+                                      e.target.value as ReturnItemCondition
+                                    )
+                                  }
+                                  className="px-2 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-xs"
+                                >
+                                  <option value="RESTOCKABLE">Restockable</option>
+                                  <option value="DAMAGED">Damaged</option>
+                                </select>
+                              )}
                             </div>
                           )}
                         </div>

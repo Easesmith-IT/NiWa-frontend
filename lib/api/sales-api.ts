@@ -12,11 +12,18 @@ export interface CustomerSnapshot {
   shippingAddress?: string | null;
 }
 
+export type SalesLineType = "CATALOG" | "SERVICE";
+export type SalesLineStockPolicy = "TRACKED" | "NONE";
+export type OrderFulfillmentPolicy = "LEGACY" | "SERVICE_ONLY";
+
 export interface SalesOrderLineItem {
   _id?: string;
-  productId: string;
+  lineType?: SalesLineType;
+  stockPolicy?: SalesLineStockPolicy;
+  sourceLineId?: string | null;
+  productId: string | null;
   productName: string;
-  productVariantId: string;
+  productVariantId: string | null;
   variantName: string;
   sku?: string;
   unitId?: string | null;
@@ -38,6 +45,7 @@ export interface SalesOrderItem {
   _id: string;
   orderId: string;
   quoteId?: string | null;
+  fulfillmentPolicy?: OrderFulfillmentPolicy;
   locationId?: string | { _id: string; name: string; locationId: string } | null;
   customer: CustomerSnapshot;
   lines: SalesOrderLineItem[];
@@ -58,13 +66,25 @@ export interface SalesOrderItem {
   customFields?: Record<string, any>;
 }
 
-export interface CreateOrderLineInput {
-  productVariantId: string;
-  quantity: number;
-  customUnitPrice?: number | null;
-  discount?: { type: "PERCENT" | "FIXED"; value: number } | null;
-  taxRatePercent?: number | null;
-}
+export type CreateOrderLineInput =
+  | {
+      lineType?: "CATALOG";
+      productVariantId: string;
+      quantity: number;
+      customUnitPrice?: number | null;
+      discount?: { type: "PERCENT" | "FIXED"; value: number } | null;
+      taxRatePercent?: number | null;
+    }
+  | {
+      lineType: "SERVICE";
+      description: string;
+      unitCode: string;
+      unitPrice: number;
+      quantity: number;
+      sku?: string | null;
+      discount?: { type: "PERCENT" | "FIXED"; value: number } | null;
+      taxRatePercent?: number | null;
+    };
 
 export interface CreateSalesOrderInput {
   customerType: "PERSON" | "COMPANY";
@@ -387,8 +407,11 @@ export type ReturnItemCondition = "RESTOCKABLE" | "DAMAGED";
 
 export interface SalesReturnLineItem {
   _id?: string;
-  productVariantId: string;
-  productId: string;
+  sourceLineId?: string | null;
+  lineType?: SalesLineType;
+  stockPolicy?: SalesLineStockPolicy;
+  productVariantId: string | null;
+  productId: string | null;
   sku: string;
   productName: string;
   variantName: string;
@@ -423,7 +446,8 @@ export interface SalesReturnItem {
 }
 
 export interface CreateReturnLineInput {
-  productVariantId: string;
+  sourceLineId?: string;
+  productVariantId?: string | null;
   quantity: number;
   condition?: ReturnItemCondition;
 }
@@ -458,7 +482,10 @@ export interface PaginatedReturnsResponse {
 }
 
 export interface ReturnableLineQuantity {
-  productVariantId: string;
+  sourceLineId?: string;
+  lineType?: SalesLineType;
+  stockPolicy?: SalesLineStockPolicy;
+  productVariantId: string | null;
   sku: string;
   productName: string;
   variantName: string;

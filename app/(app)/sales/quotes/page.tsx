@@ -28,6 +28,8 @@ import {
   DialogTitle,
 } from "../../../../components/ui/dialog";
 import { productsApi, type ProductItem } from "../../../../lib/api/products-api";
+import { useWorkspaceModules } from "../../../../lib/workspace/use-workspace-modules";
+import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 import type { CrmPerson, CrmCompany } from "../../../../lib/api/api-types";
 import { listContacts, createPersonFromContact } from "../../../../features/contacts/contact.api";
 import { fetchQuotes } from "../../../../features/sales/quotes.api";
@@ -49,13 +51,23 @@ interface CreateQuotePayload {
   validUntil: string | null;
   notes?: string | null;
   terms?: string | null;
-  lines: Array<{
-    productId?: string;
-    productVariantId: string;
-    quantity: number;
-    customUnitPrice: number;
-    taxRatePercent: number;
-  }>;
+  lines: Array<
+    | {
+        productId?: string;
+        productVariantId: string;
+        quantity: number;
+        customUnitPrice: number;
+        taxRatePercent: number;
+      }
+    | {
+        lineType: "SERVICE";
+        description: string;
+        unitCode: string;
+        unitPrice: number;
+        quantity: number;
+        taxRatePercent: number;
+      }
+  >;
 }
 
 export default function QuotesPage() {
@@ -129,15 +141,25 @@ export default function QuotesPage() {
   });
   const [quoteNotes, setQuoteNotes] = useState("");
   const [quoteTerms, setQuoteTerms] = useState("");
+  const { activeWorkspaceId } = useWorkspace();
+  const { isConfirmed: isModulesConfirmed, isModuleEnabled } = useWorkspaceModules();
+  const isProductsEnabled = isModulesConfirmed && isModuleEnabled("products");
   const [quoteLines, setQuoteLines] = useState<
     Array<{
-      productVariantId: string;
+      lineType?: "CATALOG" | "SERVICE";
+      productVariantId?: string;
+      description?: string;
+      unitCode?: string;
       variantName: string;
       quantity: number;
       unitPrice: number;
       taxRatePercent: number;
     }>
   >([]);
+  const [serviceDesc, setServiceDesc] = useState("");
+  const [serviceUnit, setServiceUnit] = useState("SERVICE");
+  const [serviceQty, setServiceQty] = useState("1");
+  const [servicePrice, setServicePrice] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
 
   const { data: peopleData } = useQuery({
@@ -171,8 +193,9 @@ export default function QuotesPage() {
   );
 
   const { data: productsData } = useQuery({
-    queryKey: ["products-list"],
+    queryKey: ["products-list", activeWorkspaceId],
     queryFn: () => productsApi.getProducts({ limit: 100 }),
+    enabled: isCreateModalOpen && isProductsEnabled,
   });
 
   const resetCreateForm = () => {
@@ -185,6 +208,10 @@ export default function QuotesPage() {
     setQuoteNotes("");
     setQuoteTerms("");
     setQuoteLines([]);
+    setServiceDesc("");
+    setServiceUnit("SERVICE");
+    setServiceQty("1");
+    setServicePrice("");
     setCreateError(null);
   };
 
@@ -219,7 +246,9 @@ export default function QuotesPage() {
   });
 
   const handleAddQuoteLine = (variant: any, product: ProductItem) => {
-    const existingIndex = quoteLines.findIndex((l) => l.productVariantId === variant._id);
+    const existingIndex = quoteLines.findIndex(
+      (l) => l.lineType !== "SERVICE" && l.productVariantId === variant._id
+    );
     if (existingIndex >= 0) {
       const updated = [...quoteLines];
       updated[existingIndex].quantity += 1;
@@ -228,6 +257,7 @@ export default function QuotesPage() {
       setQuoteLines([
         ...quoteLines,
         {
+          lineType: "CATALOG",
           productVariantId: variant._id,
           variantName: `${product.name} - ${variant.name}`,
           quantity: 1,
@@ -236,6 +266,41 @@ export default function QuotesPage() {
         },
       ]);
     }
+  };
+
+  const handleAddServiceQuoteLine = () => {
+    const desc = serviceDesc.trim();
+    const unit = serviceUnit.trim() || "SERVICE";
+    const qty = Number(serviceQty);
+    const price = Number(servicePrice);
+    if (!desc) {
+      setCreateError("Please enter a service description.");
+      return;
+    }
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setCreateError("Quantity must be greater than 0.");
+      return;
+    }
+    if (servicePrice.trim() === "" || !Number.isFinite(price) || price < 0) {
+      setCreateError("Please enter a valid price (0 or more).");
+      return;
+    }
+    setCreateError(null);
+    setQuoteLines((prev) => [
+      ...prev,
+      {
+        lineType: "SERVICE",
+        description: desc,
+        unitCode: unit,
+        variantName: `${desc} (${unit})`,
+        quantity: qty,
+        unitPrice: price,
+        taxRatePercent: 0,
+      },
+    ]);
+    setServiceDesc("");
+    setServiceQty("1");
+    setServicePrice("");
   };
 
   const handleRemoveQuoteLine = (index: number) => {
@@ -313,12 +378,23 @@ export default function QuotesPage() {
       validUntil: quoteValidUntil ? new Date(quoteValidUntil).toISOString() : null,
       notes: quoteNotes.trim() || null,
       terms: quoteTerms.trim() || null,
-      lines: quoteLines.map((l) => ({
-        productVariantId: l.productVariantId,
-        quantity: l.quantity,
-        customUnitPrice: l.unitPrice,
-        taxRatePercent: l.taxRatePercent || 0,
-      })),
+      lines: quoteLines.map((l) =>
+        l.lineType === "SERVICE"
+          ? {
+              lineType: "SERVICE" as const,
+              description: l.description || l.variantName,
+              unitCode: l.unitCode || "SERVICE",
+              unitPrice: l.unitPrice,
+              quantity: l.quantity,
+              taxRatePercent: l.taxRatePercent || 0,
+            }
+          : {
+              productVariantId: l.productVariantId!,
+              quantity: l.quantity,
+              customUnitPrice: l.unitPrice,
+              taxRatePercent: l.taxRatePercent || 0,
+            }
+      ),
     };
 
     createQuoteMutation.mutate(payload);
@@ -779,44 +855,92 @@ export default function QuotesPage() {
               </div>
             </div>
 
-            {/* Product Items Selection */}
-            <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block mb-1">
-                Add Products & Line Items *
+            {/* Items & Services Selection */}
+            <div className="space-y-3">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+                Add Services or Items *
               </label>
+
+              {/* Service Item Entry */}
               <div className="border border-[#E4E4E7] dark:border-[#303438] rounded-lg p-3 bg-[#FAFAFA] dark:bg-[#17191B] space-y-2">
-                <div className="max-h-28 overflow-y-auto space-y-1 niwa-scrollbar">
-                  {(productsData?.data || []).flatMap((p) =>
-                    (p.variants || []).map((v) => (
-                      <div
-                        key={v._id}
-                        className="flex justify-between items-center text-xs py-1 px-2 hover:bg-white dark:hover:bg-[#202326] rounded transition-colors"
-                      >
-                        <div className="truncate mr-2">
-                          <span className="font-semibold text-foreground">{p.name}</span>{" "}
-                          <span className="text-muted-foreground">— {v.name}</span>{" "}
-                          <span className="font-mono text-emerald-700 dark:text-emerald-400">
-                            ₹{v.sellingPrice || p.sellingPrice || 0}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleAddQuoteLine(v, p)}
-                          className="shrink-0 px-2 py-0.5 rounded bg-[#176B4D]/10 hover:bg-[#176B4D]/20 text-[#176B4D] dark:text-[#63B592] font-medium text-xs"
-                        >
-                          + Add
-                        </button>
-                      </div>
-                    ))
-                  )}
+                <div className="text-xs font-medium text-foreground">Add Service / Custom Item</div>
+                <div className="grid grid-cols-12 gap-2">
+                  <Input
+                    placeholder="Service description (e.g. Alteration, Consulting)"
+                    value={serviceDesc}
+                    onChange={(e) => setServiceDesc(e.target.value)}
+                    className="col-span-5 h-8 text-xs"
+                  />
+                  <Input
+                    placeholder="Unit"
+                    value={serviceUnit}
+                    onChange={(e) => setServiceUnit(e.target.value)}
+                    className="col-span-2 h-8 text-xs"
+                  />
+                  <Input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    placeholder="Qty"
+                    value={serviceQty}
+                    onChange={(e) => setServiceQty(e.target.value)}
+                    className="col-span-2 h-8 text-xs"
+                  />
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Price"
+                    value={servicePrice}
+                    onChange={(e) => setServicePrice(e.target.value)}
+                    className="col-span-3 h-8 text-xs"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <Button type="button" size="sm" variant="outline" onClick={handleAddServiceQuoteLine} className="h-7 text-xs">
+                    <Plus className="mr-1 h-3 w-3" /> Add Service
+                  </Button>
                 </div>
               </div>
+
+              {isProductsEnabled && (
+                <div className="border border-[#E4E4E7] dark:border-[#303438] rounded-lg p-3 bg-[#FAFAFA] dark:bg-[#17191B] space-y-2">
+                  <div className="text-xs font-medium text-muted-foreground">Catalog Products</div>
+                  <div className="max-h-28 overflow-y-auto space-y-1 niwa-scrollbar">
+                    {(productsData?.data || []).flatMap((p) =>
+                      (p.variants || []).map((v) => (
+                        <div
+                          key={v._id}
+                          className="flex justify-between items-center text-xs py-1 px-2 hover:bg-white dark:hover:bg-[#202326] rounded transition-colors"
+                        >
+                          <div className="truncate mr-2">
+                            <span className="font-semibold text-foreground">{p.name}</span>{" "}
+                            <span className="text-muted-foreground">— {v.name}</span>{" "}
+                            <span className="font-mono text-emerald-700 dark:text-emerald-400">
+                              ₹{v.sellingPrice || p.sellingPrice || 0}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleAddQuoteLine(v, p)}
+                            className="shrink-0 px-2 py-0.5 rounded bg-[#176B4D]/10 hover:bg-[#176B4D]/20 text-[#176B4D] dark:text-[#63B592] font-medium text-xs"
+                          >
+                            + Add
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Selected Lines Table */}
             {quoteLines.length === 0 ? (
               <div className="text-xs text-center py-4 text-muted-foreground border border-dashed border-[#E4E4E7] dark:border-[#303438] rounded-lg">
-                No items added yet. Click &quot;+ Add&quot; above to select products.
+                {isProductsEnabled
+                  ? 'No items added yet. Add a service above or click "+ Add" on a catalog product.'
+                  : "No items added yet. Add a service or item above."}
               </div>
             ) : (
               <div className="border border-[#E4E4E7] dark:border-[#303438] rounded-lg overflow-hidden">
@@ -833,7 +957,7 @@ export default function QuotesPage() {
                   </thead>
                   <tbody className="divide-y divide-[#E4E4E7] dark:divide-[#303438]">
                     {quoteLines.map((line, idx) => (
-                      <tr key={line.productVariantId + idx}>
+                      <tr key={(line.productVariantId || line.description || "line") + idx}>
                         <td className="p-2 font-medium text-foreground">{line.variantName}</td>
                         <td className="p-2">
                           <Input

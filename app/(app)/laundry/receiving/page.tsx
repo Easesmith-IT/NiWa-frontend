@@ -84,17 +84,29 @@ export default function LaundryReceivingPage() {
                 ? String(g.receivedQuantity)
                 : "",
           garmentCount: defaultCount != null ? String(defaultCount) : "",
-          dcVariantId: g.dcItems?.[0]?.productVariantId || settings?.dcItemRates?.[0]?.productVariantId || "",
+          dcVariantId:
+            g.dcItems?.[0]?.itemId ||
+            g.dcItems?.[0]?.productVariantId ||
+            settings?.dcItemRates?.[0]?.itemId ||
+            settings?.dcItemRates?.[0]?.productVariantId ||
+            "",
           dcPieces: String(g.dcItems?.[0]?.pieces || 1),
           discrepancyReason: "",
         };
         if (g.code === "DC") {
+          const matchedDc = settings?.dcItemRates?.find(
+            (r) => (r.itemId || r.productVariantId || "") === entry.dcVariantId
+          );
           return {
             groupId: g.groupId,
             code: "DC",
             dcItems: g.dcItems?.length
               ? g.dcItems
-              : [{ productVariantId: entry.dcVariantId, pieces: Number(entry.dcPieces || 1) }],
+              : [
+                  matchedDc?.itemId
+                    ? { itemId: matchedDc.itemId, pieces: Number(entry.dcPieces || 1) }
+                    : { productVariantId: entry.dcVariantId, pieces: Number(entry.dcPieces || 1) },
+                ],
             discrepancyReason: entry.discrepancyReason || undefined,
           };
         }
@@ -340,7 +352,12 @@ export default function LaundryReceivingPage() {
                               ? String(g.receivedQuantity)
                               : "",
                         garmentCount: defaultCount != null ? String(defaultCount) : "",
-                        dcVariantId: g.dcItems?.[0]?.productVariantId || settings?.dcItemRates?.[0]?.productVariantId || "",
+                        dcVariantId:
+                          g.dcItems?.[0]?.itemId ||
+                          g.dcItems?.[0]?.productVariantId ||
+                          settings?.dcItemRates?.[0]?.itemId ||
+                          settings?.dcItemRates?.[0]?.productVariantId ||
+                          "",
                         dcPieces: String(g.dcItems?.[0]?.pieces || 1),
                         discrepancyReason: "",
                       };
@@ -361,11 +378,14 @@ export default function LaundryReceivingPage() {
                                   className="rounded-lg border px-2.5 py-2 text-xs bg-background"
                                 >
                                   <option value="">Choose item...</option>
-                                  {(settings?.dcItemRates || []).map((r) => (
-                                    <option key={r.productVariantId} value={r.productVariantId}>
-                                      {r.label} (₹{r.ratePerPiece})
-                                    </option>
-                                  ))}
+                                  {(settings?.dcItemRates || []).map((r, dcIdx) => {
+                                    const dcKey = r.itemId || r.productVariantId || `dc-${dcIdx}`;
+                                    return (
+                                      <option key={dcKey} value={dcKey}>
+                                        {r.label} (₹{r.ratePerPiece})
+                                      </option>
+                                    );
+                                  })}
                                 </select>
                                 <input
                                   type="number"

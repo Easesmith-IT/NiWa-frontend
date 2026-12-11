@@ -15,7 +15,7 @@ export interface LaundryServiceMapping {
   code: LaundryServiceCode;
   label: string;
   billingMode: "KG" | "PIECE";
-  productVariantId: string | null;
+  productVariantId?: string | null;
   ratePerUnit: number | null;
   minimumBillingWeightKg: number | null;
   isActive: boolean;
@@ -27,7 +27,8 @@ export interface LaundrySettings {
   timezone: string;
   serviceMappings: LaundryServiceMapping[];
   dcItemRates: Array<{
-    productVariantId: string;
+    itemId?: string;
+    productVariantId?: string | null;
     label: string;
     ratePerPiece: number;
     isActive: boolean;
@@ -36,14 +37,14 @@ export interface LaundrySettings {
     code: string;
     label: string;
     billingMode: "KG" | "PIECE" | "FIXED";
-    productVariantId: string | null;
+    productVariantId?: string | null;
     rate: number;
     isActive: boolean;
   }>;
   urgentFeePolicy: {
     mode: "FLAT" | "PERCENT" | "PER_UNIT";
     value: number;
-    productVariantId: string | null;
+    productVariantId?: string | null;
     allowPartialUrgency: boolean;
   };
   policies: {
@@ -90,7 +91,7 @@ export interface LaundryOrder {
     garmentCountNote?: string | null;
     discrepancyReason?: string | null;
     priority: "NORMAL" | "URGENT";
-    dcItems: Array<{ productVariantId: string; label: string; pieces: number; agreedRate?: number | null }>;
+    dcItems: Array<{ itemId?: string | null; productVariantId?: string | null; label: string; pieces: number; agreedRate?: number | null }>;
   }>;
   createdAt: string;
   updatedAt?: string;

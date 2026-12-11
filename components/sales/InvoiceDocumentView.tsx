@@ -410,9 +410,9 @@ export function InvoiceDocumentView({
                 <td className="py-3 px-2 text-center text-neutral-400">{index + 1}</td>
                 <td className="py-3 px-3">
                   <div className="font-semibold text-neutral-900 text-xs">
-                    {line.variantName}
+                    {line.variantName || line.productName}
                   </div>
-                  {line.productName && line.productName !== line.variantName && (
+                  {line.variantName && line.productName && line.productName !== line.variantName && (
                     <div className="text-[11px] text-neutral-500">{line.productName}</div>
                   )}
                   {showSku && line.sku && (

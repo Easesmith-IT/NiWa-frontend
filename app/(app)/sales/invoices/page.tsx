@@ -42,6 +42,8 @@ import {
 import { productsApi, ProductItem } from "lib/api/products-api";
 import { apiClient } from "lib/api/api-client";
 import { queryKeys } from "lib/api/query-keys";
+import { useWorkspaceModules } from "lib/workspace/use-workspace-modules";
+import { useWorkspace } from "lib/workspace/workspace-context";
 import { InvoicePrintPreviewModal } from "components/sales/InvoicePrintPreviewModal";
 import { mapInvoiceSettingsToDocumentProps } from "lib/utils/invoice-settings-mapper";
 import { getDueDateStatus } from "features/sales/utils/due-date-helper";
@@ -93,6 +95,10 @@ export default function InvoicesPage() {
   const [convertNotes, setConvertNotes] = useState<string>("");
 
   // Create Invoice form state
+  const { activeWorkspaceId } = useWorkspace();
+  const { isConfirmed: isModulesConfirmed, isModuleEnabled } = useWorkspaceModules();
+  const isProductsEnabled = isModulesConfirmed && isModuleEnabled("products");
+
   const [customerType, setCustomerType] = useState<"PERSON" | "COMPANY">("PERSON");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
   const [invoiceDueDate, setInvoiceDueDate] = useState<string>("");
@@ -100,7 +106,10 @@ export default function InvoicesPage() {
   const [invoiceNotes, setInvoiceNotes] = useState<string>("");
   const [invoiceLines, setInvoiceLines] = useState<
     Array<{
-      productVariantId: string;
+      lineType?: "CATALOG" | "SERVICE";
+      productVariantId?: string;
+      description?: string;
+      unitCode?: string;
       variantName: string;
       quantity: number;
       unitPrice: number;
@@ -108,6 +117,10 @@ export default function InvoicesPage() {
       discountValue: number;
     }>
   >([]);
+  const [serviceDesc, setServiceDesc] = useState("");
+  const [serviceUnit, setServiceUnit] = useState("SERVICE");
+  const [serviceQty, setServiceQty] = useState("1");
+  const [servicePrice, setServicePrice] = useState("");
 
   // Payment form state
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -170,9 +183,9 @@ export default function InvoicesPage() {
 
   // Query Catalog Products & Variants for modal
   const { data: productsData } = useQuery({
-    queryKey: queryKeys.products,
+    queryKey: [...queryKeys.products, activeWorkspaceId],
     queryFn: () => productsApi.getProducts({ limit: 100 }),
-    enabled: isCreateModalOpen,
+    enabled: isCreateModalOpen && isProductsEnabled,
   });
 
   // Query Confirmed/Fulfilled Sales Orders for conversion modal
@@ -316,6 +329,10 @@ export default function InvoicesPage() {
     setInvoiceCurrency(invoiceSettings?.defaultCurrency || "INR");
     setInvoiceNotes("");
     setInvoiceLines([]);
+    setServiceDesc("");
+    setServiceUnit("SERVICE");
+    setServiceQty("1");
+    setServicePrice("");
     setActionError(null);
   }
 
@@ -323,6 +340,7 @@ export default function InvoicesPage() {
     setInvoiceLines((prev) => [
       ...prev,
       {
+        lineType: "CATALOG",
         productVariantId: variant._id,
         variantName: `${product.name} — ${variant.name}`,
         quantity: 1,
@@ -331,6 +349,42 @@ export default function InvoicesPage() {
         discountValue: 0,
       },
     ]);
+  }
+
+  function handleAddServiceLine() {
+    const desc = serviceDesc.trim();
+    const unit = serviceUnit.trim() || "SERVICE";
+    const qty = Number(serviceQty);
+    const price = Number(servicePrice);
+    if (!desc) {
+      setActionError("Please enter a service description.");
+      return;
+    }
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setActionError("Quantity must be greater than 0.");
+      return;
+    }
+    if (servicePrice.trim() === "" || !Number.isFinite(price) || price < 0) {
+      setActionError("Please enter a valid price (0 or more).");
+      return;
+    }
+    setActionError(null);
+    setInvoiceLines((prev) => [
+      ...prev,
+      {
+        lineType: "SERVICE",
+        description: desc,
+        unitCode: unit,
+        variantName: `${desc} (${unit})`,
+        quantity: qty,
+        unitPrice: price,
+        taxRatePercent: 0,
+        discountValue: 0,
+      },
+    ]);
+    setServiceDesc("");
+    setServiceQty("1");
+    setServicePrice("");
   }
 
   function handleUpdateLineQuantity(index: number, quantity: number) {
@@ -745,8 +799,8 @@ export default function InvoicesPage() {
                           {activeInvoice.lines.map((line, idx) => (
                             <tr key={idx}>
                               <td className="p-2.5 font-medium text-neutral-800 dark:text-neutral-200">
-                                {line.variantName}
-                                <div className="text-[10px] text-neutral-400 font-mono">{line.sku}</div>
+                                {line.variantName || line.productName}
+                                {line.sku && <div className="text-[10px] text-neutral-400 font-mono">{line.sku}</div>}
                               </td>
                               <td className="p-2.5 text-right">{line.quantity}</td>
                               <td className="p-2.5 text-right">{formatCurrency(line.unitPrice, activeInvoice.currency)}</td>
@@ -1125,42 +1179,94 @@ export default function InvoicesPage() {
 
             {/* Line Items Section */}
             <div className="space-y-3 pt-2 border-t border-neutral-200 dark:border-neutral-800">
-              <h4 className="text-sm font-semibold text-neutral-800 dark:text-neutral-200">Catalog Products</h4>
+              <h4 className="text-sm font-semibold text-neutral-800 dark:text-neutral-200">Services &amp; Items</h4>
 
-              {/* Quick Add from Catalog */}
-              <div className="p-3 bg-neutral-50 dark:bg-neutral-800/40 rounded-lg border border-neutral-200 dark:border-neutral-800">
-                <div className="text-xs font-medium text-neutral-500 mb-2">Available Products & Variants:</div>
-                <div className="max-h-36 overflow-y-auto space-y-1.5">
-                  {(productsData?.data || []).flatMap((p: ProductItem) =>
-                    (p.variants || []).map((v: VariantOption) => (
-                      <div
-                        key={v._id}
-                        className="flex justify-between items-center text-xs py-1 px-2 hover:bg-white dark:hover:bg-neutral-800 rounded transition"
-                      >
-                        <div>
-                          <span className="font-semibold text-neutral-800 dark:text-neutral-200">{p.name}</span>{" "}
-                          <span className="text-neutral-500">— {v.name}</span>{" "}
-                          <span className="font-mono text-emerald-600 dark:text-emerald-400">
-                            {formatCurrency(v.sellingPrice, invoiceCurrency)}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleAddLine(v, p)}
-                          className="px-2.5 py-0.5 rounded bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-medium"
-                        >
-                          + Add
-                        </button>
-                      </div>
-                    ))
-                  )}
+              {/* Add Service / Custom Item */}
+              <div className="p-3 bg-neutral-50 dark:bg-neutral-800/40 rounded-lg border border-neutral-200 dark:border-neutral-800 space-y-2">
+                <div className="text-xs font-medium text-neutral-700 dark:text-neutral-300">Add Service / Custom Item</div>
+                <div className="grid grid-cols-12 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Service description (e.g. Delivery fee, Repair)"
+                    value={serviceDesc}
+                    onChange={(e) => setServiceDesc(e.target.value)}
+                    className="col-span-5 px-2.5 py-1.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Unit"
+                    value={serviceUnit}
+                    onChange={(e) => setServiceUnit(e.target.value)}
+                    className="col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900"
+                  />
+                  <input
+                    type="number"
+                    min={0.01}
+                    step="any"
+                    placeholder="Qty"
+                    value={serviceQty}
+                    onChange={(e) => setServiceQty(e.target.value)}
+                    className="col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    placeholder="Price"
+                    value={servicePrice}
+                    onChange={(e) => setServicePrice(e.target.value)}
+                    className="col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleAddServiceLine}
+                    className="px-2.5 py-1 rounded bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 text-xs font-medium"
+                  >
+                    + Add Service
+                  </button>
                 </div>
               </div>
+
+              {/* Quick Add from Catalog */}
+              {isProductsEnabled && (
+                <div className="p-3 bg-neutral-50 dark:bg-neutral-800/40 rounded-lg border border-neutral-200 dark:border-neutral-800">
+                  <div className="text-xs font-medium text-neutral-500 mb-2">Available Products & Variants:</div>
+                  <div className="max-h-36 overflow-y-auto space-y-1.5">
+                    {(productsData?.data || []).flatMap((p: ProductItem) =>
+                      (p.variants || []).map((v: VariantOption) => (
+                        <div
+                          key={v._id}
+                          className="flex justify-between items-center text-xs py-1 px-2 hover:bg-white dark:hover:bg-neutral-800 rounded transition"
+                        >
+                          <div>
+                            <span className="font-semibold text-neutral-800 dark:text-neutral-200">{p.name}</span>{" "}
+                            <span className="text-neutral-500">— {v.name}</span>{" "}
+                            <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                              {formatCurrency(v.sellingPrice, invoiceCurrency)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleAddLine(v, p)}
+                            className="px-2.5 py-0.5 rounded bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-medium"
+                          >
+                            + Add
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Added lines list */}
               {invoiceLines.length === 0 ? (
                 <div className="text-xs text-center py-4 text-neutral-400 border border-dashed border-neutral-200 dark:border-neutral-800 rounded-lg">
-                  No items added yet. Click &quot;+ Add&quot; above to select products.
+                  {isProductsEnabled
+                    ? 'No items added yet. Add a service above or click "+ Add" to select products.'
+                    : "No items added yet. Add a service or item above."}
                 </div>
               ) : (
                 <div className="rounded-lg border border-neutral-200 dark:border-neutral-800 overflow-x-auto text-xs">
@@ -1293,13 +1399,25 @@ export default function InvoicesPage() {
                     dueDate: invoiceDueDate || null,
                     notes: invoiceNotes || null,
                     currency: invoiceCurrency,
-                    lines: invoiceLines.map((l) => ({
-                      productVariantId: l.productVariantId,
-                      quantity: l.quantity,
-                      customUnitPrice: l.unitPrice,
-                      discount: l.discountValue ? { type: "PERCENT", value: l.discountValue } : null,
-                      taxRatePercent: l.taxRatePercent,
-                    })),
+                    lines: invoiceLines.map((l) =>
+                      l.lineType === "SERVICE"
+                        ? {
+                            lineType: "SERVICE" as const,
+                            description: l.description || l.variantName,
+                            unitCode: l.unitCode || "SERVICE",
+                            unitPrice: l.unitPrice,
+                            quantity: l.quantity,
+                            discount: l.discountValue ? { type: "PERCENT" as const, value: l.discountValue } : null,
+                            taxRatePercent: l.taxRatePercent,
+                          }
+                        : {
+                            productVariantId: l.productVariantId!,
+                            quantity: l.quantity,
+                            customUnitPrice: l.unitPrice,
+                            discount: l.discountValue ? { type: "PERCENT" as const, value: l.discountValue } : null,
+                            taxRatePercent: l.taxRatePercent,
+                          }
+                    ),
                   });
                 }}
                 disabled={!selectedCustomerId || invoiceLines.length === 0 || createInvoiceMutation.isPending}
