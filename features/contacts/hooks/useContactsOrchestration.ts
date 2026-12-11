@@ -4,6 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { isAxiosError } from "axios";
 import { useLabelsQuery } from "../../labels";
+import {
+  DEFAULT_COUNTRY_CODE,
+  DEFAULT_DIAL_CODE,
+  formatPhoneSubmission,
+} from "../../../components/ui/phone-input";
 import { createPersonFromContact, exportContacts } from "../contact.api";
 import {
   useContactDuplicatesQuery,
@@ -17,6 +22,8 @@ import type { ContactRecord } from "../contact.types";
 
 export interface NewContactDraft {
   company: string;
+  countryCode: string;
+  dialCode: string;
   displayName: string;
   email: string;
   phoneNumber: string;
@@ -25,6 +32,8 @@ export interface NewContactDraft {
 
 export const defaultNewContact: NewContactDraft = {
   company: "",
+  countryCode: DEFAULT_COUNTRY_CODE,
+  dialCode: DEFAULT_DIAL_CODE,
   displayName: "",
   email: "",
   phoneNumber: "",
@@ -75,14 +84,21 @@ export function useContactsOrchestration() {
   };
 
   const handleCreateContact = (alsoCreatePerson = true) => {
+    const formatted = formatPhoneSubmission(
+      newContactDraft.phoneNumber,
+      newContactDraft.countryCode,
+      newContactDraft.dialCode,
+    );
     const payload = {
       company: newContactDraft.company.trim() || undefined,
+      countryCode: formatted.countryCode,
+      dialCode: formatted.dialCode,
       displayName: newContactDraft.displayName.trim(),
       email: newContactDraft.email.trim() || undefined,
-      phoneNumber: newContactDraft.phoneNumber.trim(),
-      phoneNumberE164: newContactDraft.phoneNumber.trim(),
+      phoneNumber: formatted.e164 || newContactDraft.phoneNumber.trim(),
+      phoneNumberE164: formatted.e164 || newContactDraft.phoneNumber.trim(),
       profileName: newContactDraft.profileName.trim() || undefined,
-      waId: newContactDraft.phoneNumber.trim(),
+      waId: formatted.waId || newContactDraft.phoneNumber.trim(),
     };
 
     createContactMutation.mutate(payload, {

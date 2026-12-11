@@ -35,6 +35,13 @@ import {
   updatePersonAddress,
 } from "features/people/people.api";
 import { CustomerAddressesSection } from "components/crm/CustomerAddressesSection";
+import {
+  DEFAULT_COUNTRY_CODE,
+  DEFAULT_DIAL_CODE,
+  PhoneInput,
+  formatPhoneSubmission,
+  splitPhoneWithCountry,
+} from "components/ui/phone-input";
 import { listContacts, linkContactPerson, unlinkContactPerson } from "features/contacts/contact.api";
 
 const PERSON_SOURCE_OPTIONS = [
@@ -166,6 +173,8 @@ export default function PeoplePage() {
   const [department, setDepartment] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [phoneCountryCode, setPhoneCountryCode] = useState(DEFAULT_COUNTRY_CODE);
+  const [phoneDialCode, setPhoneDialCode] = useState(DEFAULT_DIAL_CODE);
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
   const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "LEAD">("ACTIVE");
   const [source, setSource] = useState("");
@@ -257,6 +266,8 @@ export default function PeoplePage() {
     setDepartment("");
     setEmail("");
     setPhone("");
+    setPhoneCountryCode(DEFAULT_COUNTRY_CODE);
+    setPhoneDialCode(DEFAULT_DIAL_CODE);
     setSelectedCompanyId("");
     setStatus("ACTIVE");
     setSource("");
@@ -274,7 +285,18 @@ export default function PeoplePage() {
     }
 
     const emails = email.trim() ? [{ email: email.trim(), label: "work", primary: true }] : [];
-    const phones = phone.trim() ? [{ phone: phone.trim(), label: "mobile", primary: true }] : [];
+    const formattedPhone = formatPhoneSubmission(phone, phoneCountryCode, phoneDialCode);
+    const phones = formattedPhone.e164
+      ? [
+          {
+            phone: formattedPhone.e164,
+            countryCode: formattedPhone.countryCode,
+            dialCode: formattedPhone.dialCode,
+            label: "mobile",
+            primary: true,
+          },
+        ]
+      : [];
     const companyIds = selectedCompanyId ? [selectedCompanyId] : [];
 
     createMutation.mutate({
@@ -651,12 +673,18 @@ export default function PeoplePage() {
                   <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                     Mobile Phone
                   </label>
-                  <input
-                    type="text"
-                    placeholder="+91 98765 43210"
+                  <PhoneInput
+                    countryCode={phoneCountryCode}
+                    dialCode={phoneDialCode}
+                    inputClassName="h-auto px-3 py-2 rounded-lg border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm"
+                    onChange={(next) => {
+                      setPhone(next.phone);
+                      setPhoneCountryCode(next.countryCode);
+                      setPhoneDialCode(next.dialCode);
+                    }}
+                    placeholder="98765 43210"
+                    selectClassName="h-auto px-2 py-2 rounded-lg border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1149,7 +1177,14 @@ function EditPersonModal({
   const [jobTitle, setJobTitle] = useState(person.jobTitle || "");
   const [department, setDepartment] = useState(person.department || "");
   const [email, setEmail] = useState(person.emails?.[0]?.email || "");
-  const [phone, setPhone] = useState(person.phones?.[0]?.phone || "");
+  const initialSplit = splitPhoneWithCountry(
+    person.phones?.[0]?.phone,
+    person.phones?.[0]?.countryCode,
+    person.phones?.[0]?.dialCode,
+  );
+  const [phone, setPhone] = useState(initialSplit.nationalNumber);
+  const [phoneCountryCode, setPhoneCountryCode] = useState(initialSplit.countryCode);
+  const [phoneDialCode, setPhoneDialCode] = useState(initialSplit.dialCode);
   const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "LEAD">(person.status || "ACTIVE");
   const [source, setSource] = useState(person.source || "");
   const [lastVisitAt, setLastVisitAt] = useState(toDateInputValue(person.lastVisitAt));
@@ -1164,7 +1199,14 @@ function EditPersonModal({
     setJobTitle(person.jobTitle || "");
     setDepartment(person.department || "");
     setEmail(person.emails?.[0]?.email || "");
-    setPhone(person.phones?.[0]?.phone || "");
+    const nextSplit = splitPhoneWithCountry(
+      person.phones?.[0]?.phone,
+      person.phones?.[0]?.countryCode,
+      person.phones?.[0]?.dialCode,
+    );
+    setPhone(nextSplit.nationalNumber);
+    setPhoneCountryCode(nextSplit.countryCode);
+    setPhoneDialCode(nextSplit.dialCode);
     setStatus(person.status || "ACTIVE");
     setSource(person.source || "");
     setLastVisitAt(toDateInputValue(person.lastVisitAt));
@@ -1209,8 +1251,17 @@ function EditPersonModal({
       ? [{ email: email.trim().toLowerCase(), label: "work", primary: true }]
       : [];
 
-    const phones = phone.trim()
-      ? [{ phone: phone.trim(), label: "mobile", primary: true }]
+    const formattedPhone = formatPhoneSubmission(phone, phoneCountryCode, phoneDialCode);
+    const phones = formattedPhone.e164
+      ? [
+          {
+            phone: formattedPhone.e164,
+            countryCode: formattedPhone.countryCode,
+            dialCode: formattedPhone.dialCode,
+            label: "mobile",
+            primary: true,
+          },
+        ]
       : [];
 
     const computedDisplayName = `${trimmedFirst} ${trimmedLast}`.trim() || person.displayName || "Unnamed Person";
@@ -1326,11 +1377,18 @@ function EditPersonModal({
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                 Primary Phone
               </label>
-              <input
-                type="text"
+              <PhoneInput
+                countryCode={phoneCountryCode}
+                dialCode={phoneDialCode}
+                inputClassName="h-auto px-3 py-2 rounded-lg border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm"
+                onChange={(next) => {
+                  setPhone(next.phone);
+                  setPhoneCountryCode(next.countryCode);
+                  setPhoneDialCode(next.dialCode);
+                }}
+                placeholder="98765 43210"
+                selectClassName="h-auto px-2 py-2 rounded-lg border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
               />
             </div>
           </div>

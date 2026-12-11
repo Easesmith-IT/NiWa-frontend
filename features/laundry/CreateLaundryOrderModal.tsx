@@ -13,6 +13,12 @@ import {
 } from "./laundry-api";
 import { defaultReadyByInput, formatHumanDate, getServiceLabel } from "./laundry-labels";
 import { addPersonAddress, createPerson } from "../people/people.api";
+import {
+  DEFAULT_COUNTRY_CODE,
+  DEFAULT_DIAL_CODE,
+  PhoneInput,
+  formatPhoneSubmission,
+} from "../../components/ui/phone-input";
 import { uploadMedia } from "../media/media.api";
 import { apiClient } from "../../lib/api/api-client";
 import { getInvoiceSettings } from "../../lib/api/sales-api";
@@ -107,6 +113,8 @@ export function CreateLaundryOrderModal({
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickName, setQuickName] = useState("");
   const [quickPhone, setQuickPhone] = useState("");
+  const [quickCountryCode, setQuickCountryCode] = useState(DEFAULT_COUNTRY_CODE);
+  const [quickDialCode, setQuickDialCode] = useState(DEFAULT_DIAL_CODE);
 
   // Default to Walk-in at Counter (simplest & fastest for counter staff)
   const [source, setSource] = useState<"PHONE" | "WHATSAPP" | "COUNTER">("COUNTER");
@@ -204,21 +212,33 @@ export function CreateLaundryOrderModal({
       const parts = quickName.trim().split(/\s+/);
       const firstName = parts[0] || "Customer";
       const lastName = parts.slice(1).join(" ") || "";
+      const formatted = formatPhoneSubmission(quickPhone, quickCountryCode, quickDialCode);
       return createPerson({
         firstName,
         lastName,
-        phones: quickPhone.trim()
-          ? [{ phone: quickPhone.trim(), label: "mobile", primary: true } as any]
+        phones: formatted.e164
+          ? [
+              {
+                phone: formatted.e164,
+                countryCode: formatted.countryCode,
+                dialCode: formatted.dialCode,
+                label: "mobile",
+                primary: true,
+              } as any,
+            ]
           : [],
       });
     },
     onSuccess: (person: any) => {
+      const formatted = formatPhoneSubmission(quickPhone, quickCountryCode, quickDialCode);
       const label = person.displayName || `${person.firstName || ""} ${person.lastName || ""}`.trim();
-      setSelectedCustomer({ id: person._id, label, phone: quickPhone.trim() });
+      setSelectedCustomer({ id: person._id, label, phone: formatted.e164 || quickPhone.trim() });
       setCustomerSearch(label);
       setShowQuickAdd(false);
       setQuickName("");
       setQuickPhone("");
+      setQuickCountryCode(DEFAULT_COUNTRY_CODE);
+      setQuickDialCode(DEFAULT_DIAL_CODE);
       setFormError(null);
     },
     onError: (err: any) => {
@@ -520,12 +540,18 @@ export function CreateLaundryOrderModal({
                     placeholder="Customer Name *"
                     className="rounded-xl border px-3.5 py-3 text-sm bg-background font-medium"
                   />
-                  <input
-                    type="tel"
+                  <PhoneInput
+                    countryCode={quickCountryCode}
+                    dialCode={quickDialCode}
+                    inputClassName="h-auto rounded-xl border px-3.5 py-3 text-sm bg-background font-medium"
+                    onChange={(next) => {
+                      setQuickPhone(next.phone);
+                      setQuickCountryCode(next.countryCode);
+                      setQuickDialCode(next.dialCode);
+                    }}
+                    placeholder="98765 43210"
+                    selectClassName="h-auto rounded-xl border px-2.5 py-3 text-sm bg-background font-medium"
                     value={quickPhone}
-                    onChange={(e) => setQuickPhone(e.target.value)}
-                    placeholder="Phone Number (10 digits)"
-                    className="rounded-xl border px-3.5 py-3 text-sm bg-background font-medium"
                   />
                 </div>
                 <button

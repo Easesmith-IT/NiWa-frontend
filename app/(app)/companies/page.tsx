@@ -28,6 +28,12 @@ import {
 import { apiClient } from "lib/api/api-client";
 import { listContacts, linkContactCompany, unlinkContactCompany } from "features/contacts/contact.api";
 import { listPeople, createPerson, linkPersonCompany, unlinkPersonCompany } from "features/people/people.api";
+import {
+  DEFAULT_COUNTRY_CODE,
+  DEFAULT_DIAL_CODE,
+  PhoneInput,
+  formatPhoneSubmission,
+} from "components/ui/phone-input";
 import { updateCompany } from "features/companies/company.api";
 import type { ContactRecord, CrmCompany, CrmPerson } from "lib/api/api-types";
 
@@ -646,6 +652,8 @@ function CompanyDetailDrawer({
   const [newPersonJobTitle, setNewPersonJobTitle] = useState("");
   const [newPersonEmail, setNewPersonEmail] = useState("");
   const [newPersonPhone, setNewPersonPhone] = useState("");
+  const [newPersonCountryCode, setNewPersonCountryCode] = useState(DEFAULT_COUNTRY_CODE);
+  const [newPersonDialCode, setNewPersonDialCode] = useState(DEFAULT_DIAL_CODE);
 
   const { data: company, isLoading } = useQuery({
     queryKey: ["crm-company-detail", companyId],
@@ -688,6 +696,8 @@ function CompanyDetailDrawer({
       setNewPersonJobTitle("");
       setNewPersonEmail("");
       setNewPersonPhone("");
+      setNewPersonCountryCode(DEFAULT_COUNTRY_CODE);
+      setNewPersonDialCode(DEFAULT_DIAL_CODE);
     },
   });
 
@@ -921,19 +931,48 @@ function CompanyDetailDrawer({
                     className="text-xs px-2.5 py-1.5 rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900"
                   />
                 </div>
+                <PhoneInput
+                  countryCode={newPersonCountryCode}
+                  dialCode={newPersonDialCode}
+                  inputClassName="h-auto text-xs px-2.5 py-1.5 rounded border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900"
+                  onChange={(next) => {
+                    setNewPersonPhone(next.phone);
+                    setNewPersonCountryCode(next.countryCode);
+                    setNewPersonDialCode(next.dialCode);
+                  }}
+                  placeholder="98765 43210"
+                  selectClassName="h-auto text-xs px-2 py-1.5 rounded border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900"
+                  value={newPersonPhone}
+                />
                 <button
                   type="button"
                   disabled={!newPersonFirst.trim() || createPersonForCompanyMut.isPending}
-                  onClick={() =>
+                  onClick={() => {
+                    const formattedPhone = formatPhoneSubmission(
+                      newPersonPhone,
+                      newPersonCountryCode,
+                      newPersonDialCode,
+                    );
                     createPersonForCompanyMut.mutate({
                       firstName: newPersonFirst.trim(),
                       lastName: newPersonLast.trim(),
                       displayName: `${newPersonFirst.trim()} ${newPersonLast.trim()}`.trim(),
                       jobTitle: newPersonJobTitle.trim() || undefined,
                       emails: newPersonEmail.trim() ? [{ email: newPersonEmail.trim(), label: "work", primary: true }] : [],
+                      phones: formattedPhone.e164
+                        ? [
+                            {
+                              phone: formattedPhone.e164,
+                              countryCode: formattedPhone.countryCode,
+                              dialCode: formattedPhone.dialCode,
+                              label: "mobile",
+                              primary: true,
+                            },
+                          ]
+                        : [],
                       companyIds: [companyId],
-                    })
-                  }
+                    });
+                  }}
                   className="w-full text-xs py-1.5 bg-indigo-600 text-white rounded font-medium disabled:opacity-50"
                 >
                   Create & Associate

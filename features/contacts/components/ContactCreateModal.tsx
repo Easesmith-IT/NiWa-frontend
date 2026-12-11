@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
+import { PhoneInput, formatPhoneSubmission } from "../../../components/ui/phone-input";
 import { queryKeys } from "../../../lib/api/query-keys";
 import { createContact, createPersonFromContact } from "../contact.api";
 import { defaultNewContact, type NewContactDraft } from "../hooks/useContactsOrchestration";
@@ -43,15 +44,22 @@ export const ContactCreateModal: React.FC<ContactCreateModalProps> = ({
     setInternalError(null);
     setInternalCreating(true);
     try {
-      const phone = draft.phoneNumber.trim();
+      const formatted = formatPhoneSubmission(
+        draft.phoneNumber,
+        draft.countryCode,
+        draft.dialCode,
+      );
+      const phone = formatted.e164 || draft.phoneNumber.trim();
       const created = await createContact({
         company: draft.company.trim() || undefined,
+        countryCode: formatted.countryCode,
+        dialCode: formatted.dialCode,
         displayName: draft.displayName.trim(),
         email: draft.email.trim() || undefined,
         phoneNumber: phone,
         phoneNumberE164: phone,
         profileName: draft.profileName.trim() || undefined,
-        waId: phone,
+        waId: formatted.waId || phone,
       });
 
       if (alsoCreatePerson && created?.data?._id) {
@@ -120,13 +128,20 @@ export const ContactCreateModal: React.FC<ContactCreateModalProps> = ({
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Phone Number (WhatsApp / E.164) *
+              Phone Number (WhatsApp) *
             </label>
-            <Input
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, phoneNumber: e.target.value }))
+            <PhoneInput
+              countryCode={draft.countryCode}
+              dialCode={draft.dialCode}
+              onChange={(next) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  countryCode: next.countryCode,
+                  dialCode: next.dialCode,
+                  phoneNumber: next.phone,
+                }))
               }
-              placeholder="e.g. 919876543210"
+              placeholder="98765 43210"
               value={draft.phoneNumber}
             />
           </div>

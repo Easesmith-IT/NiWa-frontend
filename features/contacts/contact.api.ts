@@ -11,7 +11,9 @@ export const listContacts = async (params?: { search?: string; page?: number; li
 
 export const createContact = async (payload: {
   company?: string;
+  countryCode?: string;
   customFields?: Array<{ key: string; type: "boolean" | "date" | "number" | "text"; value: string }>;
+  dialCode?: string;
   displayName: string;
   email?: string;
   phoneNumber: string;
@@ -28,7 +30,9 @@ export const patchContact = async (
   payload: Partial<{
     avatarUrl: string | null;
     company: string | null;
+    countryCode: string | null;
     customFields: Array<{ key: string; type: "boolean" | "date" | "number" | "text"; value: string }>;
+    dialCode: string | null;
     displayName: string;
     email: string | null;
     phoneNumber: string;

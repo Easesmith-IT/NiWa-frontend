@@ -57,6 +57,8 @@ export interface ContactRecord extends RecordBase {
   personId?: string | CrmPerson | null;
   phoneNumber: string;
   phoneNumberE164?: string;
+  countryCode?: string;
+  dialCode?: string;
   profileName?: string | null;
   waId: string;
 }
@@ -69,6 +71,8 @@ export interface CrmEmail {
 
 export interface CrmPhone {
   phone: string;
+  countryCode?: string;
+  dialCode?: string;
   label?: string;
   primary?: boolean;
 }

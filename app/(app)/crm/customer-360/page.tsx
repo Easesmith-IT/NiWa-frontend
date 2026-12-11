@@ -30,6 +30,13 @@ import {
 
 import { Button } from "../../../../components/ui/button";
 import { Input } from "../../../../components/ui/input";
+import {
+  DEFAULT_COUNTRY_CODE,
+  DEFAULT_DIAL_CODE,
+  PhoneInput,
+  formatPhoneSubmission,
+  splitPhoneWithCountry,
+} from "../../../../components/ui/phone-input";
 import { CustomerAddressesSection } from "../../../../components/crm/CustomerAddressesSection";
 import { DealFormModal } from "../../../../features/deals/components/DealFormModal";
 import { LeadFormModal } from "../../../../features/leads/components/LeadFormModal";
@@ -1220,6 +1227,8 @@ function AddCustomerModal({
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
+  const [phoneCountryCode, setPhoneCountryCode] = useState(DEFAULT_COUNTRY_CODE);
+  const [phoneDialCode, setPhoneDialCode] = useState(DEFAULT_DIAL_CODE);
   const [email, setEmail] = useState("");
   const [source, setSource] = useState("");
   const [addressLine1, setAddressLine1] = useState("");
@@ -1231,7 +1240,18 @@ function AddCustomerModal({
       const f = firstName.trim();
       const l = lastName.trim();
       const displayName = `${f} ${l}`.trim();
-      const phones = phone.trim() ? [{ phone: phone.trim(), label: "mobile", primary: true }] : [];
+      const formattedPhone = formatPhoneSubmission(phone, phoneCountryCode, phoneDialCode);
+      const phones = formattedPhone.e164
+        ? [
+            {
+              phone: formattedPhone.e164,
+              countryCode: formattedPhone.countryCode,
+              dialCode: formattedPhone.dialCode,
+              label: "mobile",
+              primary: true,
+            },
+          ]
+        : [];
       const emails = email.trim() ? [{ email: email.trim().toLowerCase(), label: "work", primary: true }] : [];
       const addresses = addressLine1.trim()
         ? [{ label: "Home", line1: addressLine1.trim(), city: city.trim(), country: "IN", isDefault: true }]
@@ -1247,16 +1267,16 @@ function AddCustomerModal({
         source: source.trim() || undefined,
       });
 
-      if (phone.trim()) {
-        const digits = phone.trim().replace(/\D/g, "");
-        const e164 = phone.trim().startsWith("+") ? phone.trim() : `+${digits}`;
+      if (formattedPhone.e164) {
         try {
           await createContact({
+            countryCode: formattedPhone.countryCode,
+            dialCode: formattedPhone.dialCode,
             displayName,
             email: email.trim() || undefined,
-            phoneNumber: phone.trim(),
-            phoneNumberE164: e164,
-            waId: digits,
+            phoneNumber: formattedPhone.e164,
+            phoneNumberE164: formattedPhone.e164,
+            waId: formattedPhone.waId,
           });
         } catch {
           // Best-effort: Contact may already exist or phone may be non-WhatsApp
@@ -1307,10 +1327,22 @@ function AddCustomerModal({
               <Input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="e.g. Shah" className="h-9 text-xs" />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-foreground">Phone / WhatsApp</label>
-              <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" className="h-9 text-xs" />
+              <PhoneInput
+                countryCode={phoneCountryCode}
+                dialCode={phoneDialCode}
+                inputClassName="h-9 text-xs"
+                onChange={(next) => {
+                  setPhone(next.phone);
+                  setPhoneCountryCode(next.countryCode);
+                  setPhoneDialCode(next.dialCode);
+                }}
+                placeholder="98765 43210"
+                selectClassName="h-9 px-2 text-xs"
+                value={phone}
+              />
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-foreground">Email</label>
@@ -1373,7 +1405,14 @@ function EditCustomerModal({
 
   const [firstName, setFirstName] = useState(initialFirst);
   const [lastName, setLastName] = useState(initialLast);
-  const [phone, setPhone] = useState(person.phones?.[0]?.phone || "");
+  const initialSplit = splitPhoneWithCountry(
+    person.phones?.[0]?.phone,
+    person.phones?.[0]?.countryCode,
+    person.phones?.[0]?.dialCode,
+  );
+  const [phone, setPhone] = useState(initialSplit.nationalNumber);
+  const [phoneCountryCode, setPhoneCountryCode] = useState(initialSplit.countryCode);
+  const [phoneDialCode, setPhoneDialCode] = useState(initialSplit.dialCode);
   const [email, setEmail] = useState(person.emails?.[0]?.email || "");
   const [source, setSource] = useState(initialSource);
   const [lastVisitAt, setLastVisitAt] = useState(toDateInput(person.lastVisitAt));
@@ -1393,11 +1432,22 @@ function EditCustomerModal({
     mutationFn: async () => {
       const f = firstName.trim();
       const l = lastName.trim();
+      const formattedPhone = formatPhoneSubmission(phone, phoneCountryCode, phoneDialCode);
       return updatePerson(person._id, {
         firstName: f,
         lastName: l,
         displayName: `${f} ${l}`.trim() || person.displayName,
-        phones: phone.trim() ? [{ phone: phone.trim(), label: "mobile", primary: true }] : [],
+        phones: formattedPhone.e164
+          ? [
+              {
+                phone: formattedPhone.e164,
+                countryCode: formattedPhone.countryCode,
+                dialCode: formattedPhone.dialCode,
+                label: "mobile",
+                primary: true,
+              },
+            ]
+          : [],
         emails: email.trim() ? [{ email: email.trim().toLowerCase(), label: "work", primary: true }] : [],
         source: source.trim(),
         lastVisitAt: lastVisitAt ? new Date(lastVisitAt).toISOString() : null,
@@ -1454,10 +1504,22 @@ function EditCustomerModal({
                 <Input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="e.g. Singh" className="h-9 bg-white text-xs dark:bg-[#17191B]" />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-foreground">Phone / WhatsApp</label>
-                <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" className="h-9 bg-white text-xs dark:bg-[#17191B]" />
+                <PhoneInput
+                  countryCode={phoneCountryCode}
+                  dialCode={phoneDialCode}
+                  inputClassName="h-9 bg-white text-xs dark:bg-[#17191B]"
+                  onChange={(next) => {
+                    setPhone(next.phone);
+                    setPhoneCountryCode(next.countryCode);
+                    setPhoneDialCode(next.dialCode);
+                  }}
+                  placeholder="98765 43210"
+                  selectClassName="h-9 bg-white px-2 text-xs dark:bg-[#17191B]"
+                  value={phone}
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-foreground">Email</label>
