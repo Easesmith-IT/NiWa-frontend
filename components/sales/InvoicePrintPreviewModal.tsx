@@ -255,7 +255,7 @@ export function InvoicePrintPreviewModal({
             )}
 
             {/* Download PDF Action */}
-            {invoice.status === "ISSUED" && (
+            {invoice.status === "ISSUED" && invoice.paymentStatus === "PAID" && (
               <button type="button" onClick={sendInvoice} disabled={isSendingWhatsApp} className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white disabled:opacity-50">
                 {isSendingWhatsApp ? "Queuing..." : "Send PDF on WhatsApp"}
               </button>

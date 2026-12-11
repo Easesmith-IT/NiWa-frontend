@@ -655,10 +655,10 @@ function resolveNavPermissionTarget(item: NavigationItem, group: NavigationGroup
   ) {
     return "crm.customers";
   }
-  if (item.href === "/laundry/pickup-delivery" || item.moduleKey === "pickup_delivery") {
+  if (item.href === "/pickup-delivery" || item.moduleKey === "pickup_delivery") {
     return "pickup_delivery.visits";
   }
-  if (item.href === "/laundry/washing") return "laundry.processing";
+  if (item.href === "/laundry/processing") return "laundry.processing";
   if (item.href === "/laundry/packing") return "laundry.packing";
   if (item.href === "/laundry/settings") return "laundry.settings";
   if (item.href.startsWith("/laundry") || group.moduleKey === "laundry") {

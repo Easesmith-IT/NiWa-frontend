@@ -432,7 +432,7 @@ export const InvoiceSettingsCard: React.FC = () => {
 
               <label className="flex items-start gap-3 text-sm">
                 <input type="checkbox" checked={Boolean(formData.whatsappAutoSend)} onChange={(event) => setFormData((prev) => ({ ...prev, whatsappAutoSend: event.target.checked }))} />
-                <span>Automatically send issued invoices as PDFs on WhatsApp. Customer consent and WhatsApp balance are required. NiWa's number is used if you have not connected your own.</span>
+                <span>Automatically send invoice PDFs on WhatsApp after full payment. Customer consent and WhatsApp balance are required. NiWa's number is used if you have not connected your own.</span>
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>

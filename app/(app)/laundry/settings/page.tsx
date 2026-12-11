@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Save, Loader2, Plus, Trash2 } from "lucide-react";
+import JsBarcode from "jsbarcode";
+import { Save, Loader2, Plus, Trash2, Printer } from "lucide-react";
 import { useLaundrySettings } from "../../../../features/laundry/laundry.queries";
+import { LaundryStageNav } from "../../../../features/laundry/LaundryStageNav";
 import {
   updateLaundrySettings,
   type LaundryServiceMapping,
@@ -28,8 +30,13 @@ export default function LaundrySettingsPage() {
   const [allowPartialUrgency, setAllowPartialUrgency] = useState(true);
   const [allowPartialHandover, setAllowPartialHandover] = useState(true);
   const [allowUnpaidHandover, setAllowUnpaidHandover] = useState(false);
+  const [allowOverrideMinimumWeight, setAllowOverrideMinimumWeight] = useState(false);
+  const [printTemplateVersion, setPrintTemplateVersion] = useState("1");
   const [tagWidth, setTagWidth] = useState("50");
   const [tagHeight, setTagHeight] = useState("30");
+  const [showTagTest, setShowTagTest] = useState(false);
+  const testPrintFrame = useRef<HTMLIFrameElement>(null);
+  const testTagPreview = useRef<HTMLDivElement>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,6 +50,8 @@ export default function LaundrySettingsPage() {
     setAllowPartialUrgency(Boolean(settings.urgentFeePolicy?.allowPartialUrgency ?? true));
     setAllowPartialHandover(Boolean(settings.policies?.allowPartialHandover));
     setAllowUnpaidHandover(Boolean(settings.policies?.allowUnpaidHandover));
+    setAllowOverrideMinimumWeight(Boolean(settings.policies?.allowOverrideMinimumWeight));
+    setPrintTemplateVersion(String(settings.policies?.printTemplateVersion ?? 1));
     setTagWidth(String(settings.policies?.tagPaperWidthMm ?? 50));
     setTagHeight(String(settings.policies?.tagPaperHeightMm ?? 30));
   }, [settings]);
@@ -65,6 +74,8 @@ export default function LaundrySettingsPage() {
           ...settings?.policies,
           allowPartialHandover,
           allowUnpaidHandover,
+          allowOverrideMinimumWeight,
+          printTemplateVersion: Number(printTemplateVersion || 1),
           tagPaperWidthMm: Number(tagWidth || 50),
           tagPaperHeightMm: Number(tagHeight || 30),
         },
@@ -86,8 +97,27 @@ export default function LaundrySettingsPage() {
     );
   }
 
+  const handleTestTagPrint = () => {
+    setShowTagTest(true);
+    requestAnimationFrame(() => {
+      const frame = testPrintFrame.current?.contentWindow;
+      const container = testTagPreview.current;
+      if (!frame || !container) return;
+      const w = Number(tagWidth || 50);
+      const h = Number(tagHeight || 30);
+      const page = frame.document;
+      const style = page.createElement("style");
+      style.textContent = `@page { size: ${w}mm ${h}mm; margin: 0 }
+        body { margin: 0 } body > svg { display: block; break-inside: avoid }`;
+      page.head.replaceChildren(style);
+      page.body.replaceChildren(...Array.from(container.children, (el) => el.cloneNode(true)));
+      frame.print();
+    });
+  };
+
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
+      <LaundryStageNav />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Laundry Settings &amp; Prices</h1>
@@ -141,9 +171,19 @@ export default function LaundrySettingsPage() {
                   className="grid grid-cols-1 md:grid-cols-4 gap-3 items-center border rounded-xl p-3 text-sm"
                 >
                   <div>
-                    <div className="font-semibold">{getServiceLabel(m.code, settings)}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {m.billingMode === "PIECE" ? "Priced per item below" : "Priced by weight (Kg)"}
+                    <label className="text-xs text-muted-foreground">Service Name</label>
+                    <input
+                      value={m.label}
+                      onChange={(e) =>
+                        setMappings((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row))
+                        )
+                      }
+                      placeholder={getServiceLabel(m.code, settings)}
+                      className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm font-medium"
+                    />
+                    <div className="text-[11px] text-muted-foreground mt-0.5">
+                      {m.code} · {m.billingMode === "PIECE" ? "Priced per item below" : "Priced by weight (Kg)"}
                     </div>
                   </div>
                   <div>
@@ -213,7 +253,7 @@ export default function LaundrySettingsPage() {
               </button>
             </div>
             {dcItemRates.map((item, idx) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-center border rounded-xl p-3 text-xs">
+              <div key={idx} className="grid grid-cols-1 md:grid-cols-4 gap-2.5 items-center border rounded-xl p-3 text-xs">
                 <input
                   value={item.label}
                   onChange={(e) =>
@@ -233,6 +273,18 @@ export default function LaundrySettingsPage() {
                   placeholder="Price ₹ per piece"
                   className="rounded-lg border px-2.5 py-1.5"
                 />
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={item.isActive !== false}
+                    onChange={(e) =>
+                      setDcItemRates((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, isActive: e.target.checked } : r))
+                      )
+                    }
+                  />
+                  Active
+                </label>
                 <button
                   onClick={() => setDcItemRates((prev) => prev.filter((_, i) => i !== idx))}
                   className="inline-flex items-center gap-1 text-rose-600 hover:underline justify-self-end"
@@ -294,7 +346,7 @@ export default function LaundrySettingsPage() {
               </button>
             </div>
             {addOnRates.map((a, idx) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-center border rounded-xl p-3 text-xs">
+              <div key={idx} className="grid grid-cols-1 md:grid-cols-5 gap-2.5 items-center border rounded-xl p-3 text-xs">
                 <input
                   value={a.label}
                   onChange={(e) =>
@@ -303,6 +355,21 @@ export default function LaundrySettingsPage() {
                   placeholder="Name (e.g. Starch)"
                   className="rounded-lg border px-2.5 py-1.5"
                 />
+                <select
+                  value={a.billingMode || "PIECE"}
+                  onChange={(e) =>
+                    setAddOnRates((prev) =>
+                      prev.map((r, i) =>
+                        i === idx ? { ...r, billingMode: e.target.value as "KG" | "PIECE" | "FIXED" } : r
+                      )
+                    )
+                  }
+                  className="rounded-lg border px-2.5 py-1.5 bg-background"
+                >
+                  <option value="PIECE">Per Piece</option>
+                  <option value="KG">Per Kg</option>
+                  <option value="FIXED">Fixed Fee</option>
+                </select>
                 <input
                   type="number"
                   value={a.rate}
@@ -314,6 +381,18 @@ export default function LaundrySettingsPage() {
                   placeholder="Price ₹"
                   className="rounded-lg border px-2.5 py-1.5"
                 />
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={a.isActive !== false}
+                    onChange={(e) =>
+                      setAddOnRates((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, isActive: e.target.checked } : r))
+                      )
+                    }
+                  />
+                  Active
+                </label>
                 <button
                   onClick={() => setAddOnRates((prev) => prev.filter((_, i) => i !== idx))}
                   className="inline-flex items-center gap-1 text-rose-600 hover:underline justify-self-end"
@@ -329,7 +408,7 @@ export default function LaundrySettingsPage() {
         <div className="space-y-6">
           <div className="rounded-xl border bg-card p-5 space-y-4">
             <h2 className="font-semibold text-sm">Tag Printer &amp; Shop Policies</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm">
               <div>
                 <label className="text-xs text-muted-foreground">Timezone</label>
                 <input
@@ -353,6 +432,16 @@ export default function LaundrySettingsPage() {
                   type="number"
                   value={tagHeight}
                   onChange={(e) => setTagHeight(e.target.value)}
+                  className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-muted-foreground">Tag Layout Version</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={printTemplateVersion}
+                  onChange={(e) => setPrintTemplateVersion(e.target.value)}
                   className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm"
                 />
               </div>
@@ -382,7 +471,85 @@ export default function LaundrySettingsPage() {
                 />
                 Allow urgent fee on individual services
               </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={allowOverrideMinimumWeight}
+                  onChange={(e) => setAllowOverrideMinimumWeight(e.target.checked)}
+                />
+                Allow skipping minimum weight when needed
+              </label>
             </div>
+            <div className="pt-2 border-t flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-muted-foreground">
+                Print a sample clothes tag to check your thermal printer paper size ({tagWidth || 50}mm × {tagHeight || 30}mm).
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTagTest((v) => !v)}
+                  className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                >
+                  {showTagTest ? "Hide Preview" : "Preview Sample Tag"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestTagPrint}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
+                >
+                  <Printer className="h-3.5 w-3.5" /> Test Tag Print
+                </button>
+              </div>
+            </div>
+            {showTagTest && (
+              <div className="rounded-xl border bg-white text-black p-4 space-y-2">
+                <iframe ref={testPrintFrame} title="Sample laundry tag printer" className="absolute h-0 w-0 border-0" />
+                <div ref={testTagPreview}>
+                  <svg
+                    width={`${Number(tagWidth || 50)}mm`}
+                    height={`${Number(tagHeight || 30)}mm`}
+                    viewBox={Number(tagHeight || 30) > Number(tagWidth || 50) ? "0 0 110 200" : "0 0 200 110"}
+                    preserveAspectRatio="none"
+                    className="outline outline-1 outline-gray-300"
+                    aria-label="LW-SAMPLE-001"
+                  >
+                    <g
+                      transform={Number(tagHeight || 30) > Number(tagWidth || 50) ? "translate(110 0) rotate(90)" : undefined}
+                      fontFamily="Arial, sans-serif"
+                      fontSize="11"
+                      fill="black"
+                    >
+                      <text x="6" y="14" fontWeight="bold">LAU-SAMPLE</text>
+                      <text x="194" y="14" textAnchor="end" fontWeight="bold">WI 1/4</text>
+                      <text x="6" y="29">Sample Customer</text>
+                      <text x="6" y="43">Due: Tomorrow, 6:00 PM</text>
+                      <text x="6" y="57" fontWeight="bold">Home   URGENT</text>
+                      <svg y="61" width="200" height="31" viewBox="0 0 200 31">
+                        <svg
+                          ref={(node) => {
+                            if (node) {
+                              JsBarcode(node, "LW-SAMPLE-001", {
+                                format: "CODE128",
+                                displayValue: false,
+                                width: 1,
+                                height: 31,
+                                margin: 0,
+                                marginLeft: 10,
+                                marginRight: 10,
+                              });
+                              node.setAttribute("width", "100%");
+                              node.setAttribute("height", "100%");
+                              node.setAttribute("preserveAspectRatio", "none");
+                            }
+                          }}
+                        />
+                      </svg>
+                      <text x="100" y="104" textAnchor="middle">LW-SAMPLE-001</text>
+                    </g>
+                  </svg>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

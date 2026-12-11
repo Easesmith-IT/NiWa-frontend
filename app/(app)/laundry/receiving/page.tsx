@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import JsBarcode from "jsbarcode";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Printer, CheckCircle2, Tag, ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
+import { Printer, CheckCircle2, Tag, ChevronDown, ChevronUp, SlidersHorizontal, Search } from "lucide-react";
 import {
   useLaundryOrders,
   useLaundryOrder,
@@ -15,6 +15,7 @@ import {
   receiveLaundryOrder,
   createTagPrintJob,
   adjustOrderGarments,
+  lookupGarmentByBarcode,
 } from "../../../../features/laundry/laundry-api";
 import { LaundryStageNav } from "../../../../features/laundry/LaundryStageNav";
 import {
@@ -31,6 +32,8 @@ export default function LaundryReceivingPage() {
   const qc = useQueryClient();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [orderSearch, setOrderSearch] = useState("");
+  const [tagLookupError, setTagLookupError] = useState<string | null>(null);
   const [groupInputs, setGroupInputs] = useState<
     Record<string, { receivedKg: string; garmentCount: string; dcVariantId: string; dcPieces: string; discrepancyReason: string }>
   >({});
@@ -53,8 +56,26 @@ export default function LaundryReceivingPage() {
   }, [searchParams]);
 
   const { data: settings } = useLaundrySettings();
-  const { data: ordersData } = useLaundryOrders({ limit: 50 });
+  const { data: ordersData } = useLaundryOrders({
+    limit: 50,
+    search: orderSearch.trim() || undefined,
+  });
   const { data: detail } = useLaundryOrder(selectedId);
+
+  const handleBarcodeFind = async () => {
+    const token = orderSearch.trim();
+    if (!token) return;
+    setTagLookupError(null);
+    try {
+      const found = await lookupGarmentByBarcode(token);
+      if (found?.order?._id) {
+        setSelectedId(found.order._id);
+        setShowIndividualTags(true);
+      }
+    } catch {
+      setTagLookupError("No tag found for that code.");
+    }
+  };
 
   const orders = ordersData?.items || [];
 
@@ -193,6 +214,33 @@ export default function LaundryReceivingPage() {
           <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground px-1">
             Orders
           </div>
+          <div className="flex gap-1.5">
+            <div className="relative flex-1">
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+              <input
+                value={orderSearch}
+                onChange={(e) => {
+                  setOrderSearch(e.target.value);
+                  setTagLookupError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleBarcodeFind();
+                }}
+                placeholder="Search customer, order #, or tag..."
+                className="w-full rounded-lg border pl-8 pr-2.5 py-1.5 text-xs bg-background"
+              />
+            </div>
+            {orderSearch.trim() && (
+              <button
+                type="button"
+                onClick={handleBarcodeFind}
+                className="rounded-lg border px-2.5 py-1.5 text-xs font-medium hover:bg-muted shrink-0"
+              >
+                Find Tag
+              </button>
+            )}
+          </div>
+          {tagLookupError && <div className="text-[11px] text-rose-600 px-1">{tagLookupError}</div>}
           {orders.length === 0 ? (
             <div className="p-6 text-center text-xs text-muted-foreground">No orders yet.</div>
           ) : (
@@ -478,12 +526,23 @@ export default function LaundryReceivingPage() {
                             .join(" · ")}
                         </div>
                       </div>
-                      <button
-                        onClick={() => printMutation.mutate(undefined)}
-                        className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:opacity-90"
-                      >
-                        <Printer className="h-4 w-4" /> Print All Tags
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {retireIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => printMutation.mutate(retireIds)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-2 text-xs font-medium hover:bg-muted"
+                          >
+                            <Printer className="h-3.5 w-3.5" /> Print Selected ({retireIds.length})
+                          </button>
+                        )}
+                        <button
+                          onClick={() => printMutation.mutate(undefined)}
+                          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:opacity-90"
+                        >
+                          <Printer className="h-4 w-4" /> Print All Tags
+                        </button>
+                      </div>
                     </div>
 
                     {/* Collapsible Individual Tags & Count Adjustment */}

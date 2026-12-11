@@ -9,6 +9,7 @@ export const listMessages = async () => {
 
 export const sendTextMessage = async (payload: {
   body: string;
+  to?: string;
   contactId?: string;
   conversationId?: string;
   previewUrl?: boolean;

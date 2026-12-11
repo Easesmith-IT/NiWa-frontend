@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Package, ScanLine, CheckCircle2, HandHeart, Receipt, CreditCard, Printer, Banknote, Smartphone, Landmark, Calendar, Phone } from "lucide-react";
+import { Package, ScanLine, CheckCircle2, HandHeart, Receipt, CreditCard, Printer, Banknote, Smartphone, Landmark, Calendar, Phone, MessageSquare } from "lucide-react";
+import { sendTextMessage } from "../../../../features/messages/message.api";
 import {
   useLaundryOrders,
   useLaundryOrder,
@@ -64,6 +65,7 @@ export default function LaundryPackingPage() {
   const [activePackageId, setActivePackageId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [previewInvoice, setPreviewInvoice] = useState<InvoiceItem | null>(null);
+  const [selectedAddOns, setSelectedAddOns] = useState<Array<{ code: string; quantity: number }>>([]);
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   useEffect(() => {
@@ -210,6 +212,19 @@ export default function LaundryPackingPage() {
     },
   });
 
+  const readyWaMutation = useMutation({
+    mutationFn: () => {
+      if (!detail?.order?.customer?.phone) throw new Error("Customer phone not available");
+      return sendTextMessage({
+        to: detail.order.customer.phone,
+        body: `Hi ${detail.order.customer.displayName}, your laundry order ${detail.order.orderNumber} is ready for ${detail.order.returnMethod === "HOME_DELIVERY" ? "delivery" : "collection at the shop"}!`,
+      });
+    },
+    onSuccess: () => setFeedback({ text: "WhatsApp ready notice sent!" }),
+    onError: (err: any) =>
+      setFeedback({ text: err?.response?.data?.message || err?.message || "Could not send WhatsApp", isError: true }),
+  });
+
   const handoverMutation = useMutation({
     mutationFn: (packageIds: string[]) =>
       counterHandover(detail!.order._id, {
@@ -232,6 +247,7 @@ export default function LaundryPackingPage() {
         const res = await confirmLaundryPrice(detail!.order._id, {
           commandId: crypto.randomUUID(),
           expectedRevision: detail!.order.revision,
+          addOns: selectedAddOns.length > 0 ? selectedAddOns : undefined,
         });
         soId = res?.order?.salesOrderId || res?.salesOrder?._id;
       }
@@ -655,6 +671,51 @@ export default function LaundryPackingPage() {
                     )}
                   </div>
                 </div>
+                {detail.order.pricingStatus === "PENDING" && !activeInvoice && !isFinished && (settings?.addOnRates?.filter((a) => a.isActive !== false).length || 0) > 0 && (
+                  <div className="rounded-lg border bg-background p-2.5 space-y-1.5">
+                    <div className="text-[11px] font-medium text-muted-foreground">Optional Extra Add-Ons</div>
+                    <div className="flex flex-wrap gap-3">
+                      {settings?.addOnRates
+                        .filter((a) => a.isActive !== false)
+                        .map((a) => {
+                          const existing = selectedAddOns.find((x) => x.code === a.code);
+                          return (
+                            <div key={a.code} className="inline-flex items-center gap-1.5 text-xs">
+                              <label className="inline-flex items-center gap-1 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(existing)}
+                                  onChange={(e) =>
+                                    setSelectedAddOns((prev) =>
+                                      e.target.checked
+                                        ? [...prev, { code: a.code, quantity: 1 }]
+                                        : prev.filter((x) => x.code !== a.code)
+                                    )
+                                  }
+                                />
+                                <span>{a.label} (₹{a.rate})</span>
+                              </label>
+                              {existing && (
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={existing.quantity}
+                                  onChange={(e) =>
+                                    setSelectedAddOns((prev) =>
+                                      prev.map((x) =>
+                                        x.code === a.code ? { ...x, quantity: Math.max(1, Number(e.target.value || 1)) } : x
+                                      )
+                                    )
+                                  }
+                                  className="w-12 rounded border px-1.5 py-0.5 text-xs"
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
                 {isHomeDelivery && !isPaid && !isFinished && (
                   <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
                     Home delivery order — you can take payment now, or later at delivery time in{" "}
@@ -684,10 +745,22 @@ export default function LaundryPackingPage() {
                     <span>Ready &amp; Handover</span>
                   </div>
 
-                  {!isFinished && !isReady && (
-                    <button
-                      type="button"
-                      onClick={() => readyMutation.mutate()}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isReady && detail.order.customer.phone && (
+                      <button
+                        type="button"
+                        onClick={() => readyWaMutation.mutate()}
+                        disabled={readyWaMutation.isPending}
+                        className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 text-emerald-600" />
+                        {readyWaMutation.isPending ? "Sending..." : "Send Ready WhatsApp"}
+                      </button>
+                    )}
+                    {!isFinished && !isReady && (
+                      <button
+                        type="button"
+                        onClick={() => readyMutation.mutate()}
                       disabled={!isPacked || readyMutation.isPending}
                       title={!isPacked ? "Pack clothes in Step 1 first" : undefined}
                       className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold disabled:opacity-45 ${
@@ -700,6 +773,7 @@ export default function LaundryPackingPage() {
                       {readyMutation.isPending ? "Saving..." : "Mark Ready for Customer"}
                     </button>
                   )}
+                  </div>
                 </div>
 
                 {!isFinished && !isPacked && !isReady && (

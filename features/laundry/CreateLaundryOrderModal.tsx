@@ -15,6 +15,8 @@ import { defaultReadyByInput, formatHumanDate, getServiceLabel } from "./laundry
 import { addPersonAddress, createPerson } from "../people/people.api";
 import { uploadMedia } from "../media/media.api";
 import { apiClient } from "../../lib/api/api-client";
+import { getInvoiceSettings } from "../../lib/api/sales-api";
+import { queryKeys } from "../../lib/api/query-keys";
 import type { CrmAddress } from "../../lib/api/api-types";
 import { formatCustomerAddress, parseCoordinatesFromInput } from "../../lib/utils/google-maps-link";
 
@@ -266,8 +268,25 @@ export function CreateLaundryOrderModal({
   if (returnMethod === "HOME_DELIVERY" && !effectiveReturnAddress.trim()) {
     missingRequirements.push("Enter delivery address");
   }
+  const { data: invoiceSettings } = useQuery({
+    queryKey: queryKeys.invoiceSettings,
+    queryFn: getInvoiceSettings,
+  });
+  const taxRatePercent =
+    invoiceSettings?.defaultTax?.enabled && (invoiceSettings.defaultTax.ratePercent ?? 0) > 0
+      ? Number(invoiceSettings.defaultTax.ratePercent)
+      : 0;
+
   if (arrivalMethod === "COUNTER_DROP_OFF" && receiveImmediately && !promisedReturnAt) {
     missingRequirements.push("Pick when clothes will be ready");
+  }
+  if (arrivalMethod === "COUNTER_DROP_OFF" && receiveImmediately) {
+    const hasMissingMeasure = draftGroups.some(
+      (g) => g.code !== "DC" && (!(Number(g.weight) > 0) || !(Number(g.garmentCount) >= 1))
+    );
+    if (hasMissingMeasure) {
+      missingRequirements.push("Enter weight and number of clothes to print tags now");
+    }
   }
 
   const createMutation = useMutation({
@@ -339,8 +358,8 @@ export function CreateLaundryOrderModal({
           return {
             groupId: cg.groupId,
             code: cg.code,
-            receivedQuantity: Number(src?.weight || 3),
-            garmentCount: Number(src?.garmentCount || 1),
+            receivedQuantity: Number(src!.weight),
+            garmentCount: Number(src!.garmentCount),
           };
         });
 
@@ -413,7 +432,7 @@ export function CreateLaundryOrderModal({
     }
 
     const subtotal = Number((baseSubtotal + urgentSurcharge).toFixed(2));
-    const gst = Number((subtotal * 0.18).toFixed(2));
+    const gst = Number(((subtotal * taxRatePercent) / 100).toFixed(2));
     const total = Number((subtotal + gst).toFixed(2));
     return { lines, urgentSurcharge: Number(urgentSurcharge.toFixed(2)), subtotal, gst, total };
   })();
@@ -949,6 +968,24 @@ export function CreateLaundryOrderModal({
                         );
                       })}
                     </div>
+                    {settings?.urgentFeePolicy?.allowPartialUrgency !== false && orderPriority !== "URGENT" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftGroups((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, isUrgent: !row.isUrgent } : row))
+                          )
+                        }
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium shrink-0 transition-colors ${
+                          g.isUrgent
+                            ? "border-amber-500 bg-amber-50 text-amber-800"
+                            : "bg-background text-muted-foreground hover:bg-muted"
+                        }`}
+                      >
+                        <Zap className="h-3.5 w-3.5" />
+                        Urgent
+                      </button>
+                    )}
                     {draftGroups.length > 1 && (
                       <button
                         type="button"
@@ -1314,7 +1351,7 @@ export function CreateLaundryOrderModal({
                 </div>
               )}
               <div className="flex justify-between border-t pt-2 font-bold text-foreground text-base">
-                <span>Estimated Total (with GST)</span>
+                <span>{taxRatePercent > 0 ? `Estimated Total (incl. ${taxRatePercent}% tax)` : "Estimated Total"}</span>
                 <span>₹{priceEstimate.total.toFixed(2)}</span>
               </div>
             </div>

@@ -27,6 +27,7 @@ import {
   executeGarmentOperations,
   createLaundryBatch,
   createLaundryStation,
+  updateLaundryStation,
   transferBatchGarments,
   type LaundryGarment,
   type LaundryOrder,
@@ -318,6 +319,15 @@ export default function LaundryProcessingPage() {
     mutationFn: () => createLaundryStation({ name: newStationName, type: newStationType }),
     onSuccess: () => {
       setNewStationName("");
+      invalidate();
+    },
+  });
+
+  const updateStationMutation = useMutation({
+    mutationFn: (vars: { id: string; name?: string; isActive?: boolean }) =>
+      updateLaundryStation(vars.id, { name: vars.name, isActive: vars.isActive }),
+    onSuccess: () => {
+      setStatusMessage({ text: "Machine updated." });
       invalidate();
     },
   });
@@ -849,6 +859,36 @@ export default function LaundryProcessingPage() {
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
+              {(stations || []).length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {(stations || []).map((s: any) => (
+                    <div key={s._id} className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1 text-xs">
+                      <span className={s.isActive === false ? "line-through text-muted-foreground" : "font-medium"}>
+                        {s.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = window.prompt("Rename machine", s.name);
+                          if (next && next.trim() && next.trim() !== s.name) {
+                            updateStationMutation.mutate({ id: s._id, name: next.trim() });
+                          }
+                        }}
+                        className="text-[11px] text-primary hover:underline"
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateStationMutation.mutate({ id: s._id, isActive: s.isActive === false })}
+                        className="text-[11px] text-muted-foreground hover:underline"
+                      >
+                        {s.isActive === false ? "Enable" : "Disable"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

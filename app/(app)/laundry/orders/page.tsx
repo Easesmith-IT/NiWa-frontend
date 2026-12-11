@@ -19,7 +19,9 @@ import {
   User,
   MapPin,
   ExternalLink,
+  MessageSquare,
 } from "lucide-react";
+import { sendTextMessage } from "../../../../features/messages/message.api";
 import { getPerson } from "../../../../features/people/people.api";
 import { buildGoogleMapsUrl, formatCustomerAddress } from "../../../../lib/utils/google-maps-link";
 import {
@@ -33,6 +35,7 @@ import {
   confirmLaundryPrice,
   changeLaundryPromise,
   updateLaundryPriority,
+  updateLaundryDraft,
   cancelLaundryOrder,
 } from "../../../../features/laundry/laundry-api";
 import { CreateLaundryOrderModal } from "../../../../features/laundry/CreateLaundryOrderModal";
@@ -92,8 +95,13 @@ export default function LaundryOrdersPage() {
   const [newPromise, setNewPromise] = useState("");
   const [promiseReason, setPromiseReason] = useState("");
   const [cancelReason, setCancelReason] = useState("");
-  const [selectedAddOnCode, setSelectedAddOnCode] = useState("");
-  const [selectedAddOnQty, setSelectedAddOnQty] = useState("1");
+  const [selectedAddOns, setSelectedAddOns] = useState<Array<{ code: string; quantity: number }>>([]);
+  const [draftNotes, setDraftNotes] = useState("");
+  const [draftPickupAddr, setDraftPickupAddr] = useState("");
+  const [draftReturnAddr, setDraftReturnAddr] = useState("");
+  const [showDraftEdit, setShowDraftEdit] = useState(false);
+  const [waDraftMsg, setWaDraftMsg] = useState("");
+  const [showWaBox, setShowWaBox] = useState(false);
 
   const isSearching = Boolean(search.trim());
 
@@ -234,17 +242,51 @@ export default function LaundryOrdersPage() {
       return confirmLaundryPrice(detail.order._id, {
         commandId: crypto.randomUUID(),
         expectedRevision: detail.order.revision,
-        addOns: selectedAddOnCode
-          ? [{ code: selectedAddOnCode, quantity: Number(selectedAddOnQty || 1) }]
-          : undefined,
+        addOns: selectedAddOns.length > 0 ? selectedAddOns : undefined,
       });
     },
     onSuccess: () => {
       setFeedback({ text: "Price confirmed and bill created." });
+      setSelectedAddOns([]);
       invalidate();
     },
     onError: (err: any) =>
       setFeedback({ text: err?.response?.data?.message || err?.message || "Could not confirm price", isError: true }),
+  });
+
+  const editDraftMutation = useMutation({
+    mutationFn: () => {
+      if (!detail?.order) throw new Error("No order selected");
+      return updateLaundryDraft(detail.order._id, {
+        expectedRevision: detail.order.revision,
+        notes: draftNotes.trim() || null,
+        pickupAddress: draftPickupAddr.trim() || null,
+        returnAddress: draftReturnAddr.trim() || null,
+      });
+    },
+    onSuccess: () => {
+      setFeedback({ text: "Order details updated." });
+      setShowDraftEdit(false);
+      invalidate();
+    },
+    onError: (err: any) =>
+      setFeedback({ text: err?.response?.data?.message || err?.message || "Could not update order", isError: true }),
+  });
+
+  const waMutation = useMutation({
+    mutationFn: () => {
+      if (!detail?.order?.customer?.phone) throw new Error("Customer phone not available");
+      return sendTextMessage({
+        to: detail.order.customer.phone,
+        body: waDraftMsg.trim(),
+      });
+    },
+    onSuccess: () => {
+      setFeedback({ text: "WhatsApp message sent!" });
+      setShowWaBox(false);
+    },
+    onError: (err: any) =>
+      setFeedback({ text: err?.response?.data?.message || err?.message || "Could not send WhatsApp", isError: true }),
   });
 
   const promiseMutation = useMutation({
@@ -932,30 +974,137 @@ export default function LaundryOrdersPage() {
                         </button>
                       </div>
 
+                      {order.customer.phone && (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWaDraftMsg(
+                                `Hi ${order.customer.displayName}, update on your laundry order ${order.orderNumber}: status is ${LIFECYCLE_UI[order.lifecycle]?.label || order.lifecycle}.${order.promisedReturnAt ? ` Ready by ${formatHumanDate(order.promisedReturnAt)}.` : ""}`
+                              );
+                              setShowWaBox((v) => !v);
+                            }}
+                            className="w-full rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted flex items-center justify-center gap-1.5"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5 text-emerald-600" />
+                            Send WhatsApp Update
+                          </button>
+                          {showWaBox && (
+                            <div className="space-y-1.5 rounded-lg border p-2.5 bg-muted/20">
+                              <textarea
+                                rows={2}
+                                value={waDraftMsg}
+                                onChange={(e) => setWaDraftMsg(e.target.value)}
+                                className="w-full rounded border px-2 py-1 text-xs bg-background"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => waMutation.mutate()}
+                                disabled={!waDraftMsg.trim() || waMutation.isPending}
+                                className="w-full rounded bg-emerald-600 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                {waMutation.isPending ? "Sending..." : "Send Message"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {order.lifecycle === "REQUESTED" && (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraftNotes(order.notes || "");
+                              setDraftPickupAddr(order.pickupAddress || "");
+                              setDraftReturnAddr(order.returnAddress || "");
+                              setShowDraftEdit((v) => !v);
+                            }}
+                            className="w-full rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                          >
+                            {showDraftEdit ? "Cancel Edit" : "Edit Order Details"}
+                          </button>
+                          {showDraftEdit && (
+                            <div className="space-y-1.5 rounded-lg border p-2.5 bg-muted/20 text-xs">
+                              {order.arrivalMethod === "HOME_PICKUP" && (
+                                <input
+                                  value={draftPickupAddr}
+                                  onChange={(e) => setDraftPickupAddr(e.target.value)}
+                                  placeholder="Pickup address"
+                                  className="w-full rounded border px-2 py-1 bg-background"
+                                />
+                              )}
+                              {order.returnMethod === "HOME_DELIVERY" && (
+                                <input
+                                  value={draftReturnAddr}
+                                  onChange={(e) => setDraftReturnAddr(e.target.value)}
+                                  placeholder="Delivery address"
+                                  className="w-full rounded border px-2 py-1 bg-background"
+                                />
+                              )}
+                              <input
+                                value={draftNotes}
+                                onChange={(e) => setDraftNotes(e.target.value)}
+                                placeholder="Notes"
+                                className="w-full rounded border px-2 py-1 bg-background"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => editDraftMutation.mutate()}
+                                disabled={editDraftMutation.isPending}
+                                className="w-full rounded bg-primary py-1.5 font-medium text-primary-foreground"
+                              >
+                                {editDraftMutation.isPending ? "Saving..." : "Save Details"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {order.pricingStatus === "PENDING" &&
                         ["COLLECTED", "RECEIVED", "PROCESSING", "READY"].includes(order.lifecycle) && (
                           <div className="space-y-2">
                             <div className="text-xs font-medium">Confirm Bill Price</div>
-                            {(settings?.addOnRates?.length || 0) > 0 && (
-                              <div className="flex gap-2">
-                                <select
-                                  value={selectedAddOnCode}
-                                  onChange={(e) => setSelectedAddOnCode(e.target.value)}
-                                  className="flex-1 rounded border px-2 py-1 text-xs bg-background"
-                                >
-                                  <option value="">No extra add-on</option>
-                                  {settings?.addOnRates.map((a) => (
-                                    <option key={a.code} value={a.code}>
-                                      {a.label} (₹{a.rate})
-                                    </option>
-                                  ))}
-                                </select>
-                                <input
-                                  type="number"
-                                  value={selectedAddOnQty}
-                                  onChange={(e) => setSelectedAddOnQty(e.target.value)}
-                                  className="w-16 rounded border px-2 py-1 text-xs"
-                                />
+                            {(settings?.addOnRates?.filter((a) => a.isActive !== false).length || 0) > 0 && (
+                              <div className="space-y-1.5">
+                                {settings?.addOnRates
+                                  .filter((a) => a.isActive !== false)
+                                  .map((a) => {
+                                    const existing = selectedAddOns.find((x) => x.code === a.code);
+                                    return (
+                                      <div key={a.code} className="flex items-center justify-between gap-2 text-xs">
+                                        <label className="flex items-center gap-1.5 cursor-pointer">
+                                          <input
+                                            type="checkbox"
+                                            checked={Boolean(existing)}
+                                            onChange={(e) =>
+                                              setSelectedAddOns((prev) =>
+                                                e.target.checked
+                                                  ? [...prev, { code: a.code, quantity: 1 }]
+                                                  : prev.filter((x) => x.code !== a.code)
+                                              )
+                                            }
+                                          />
+                                          <span>{a.label} (₹{a.rate})</span>
+                                        </label>
+                                        {existing && (
+                                          <input
+                                            type="number"
+                                            min={1}
+                                            value={existing.quantity}
+                                            onChange={(e) =>
+                                              setSelectedAddOns((prev) =>
+                                                prev.map((x) =>
+                                                  x.code === a.code ? { ...x, quantity: Math.max(1, Number(e.target.value || 1)) } : x
+                                                )
+                                              )
+                                            }
+                                            className="w-14 rounded border px-2 py-0.5 text-xs"
+                                          />
+                                        )}
+                                      </div>
+                                    );
+                                  })}
                               </div>
                             )}
                             <button
