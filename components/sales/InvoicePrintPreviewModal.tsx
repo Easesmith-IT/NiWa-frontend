@@ -75,47 +75,8 @@ export function InvoicePrintPreviewModal({
     };
 
     document.addEventListener("keydown", handleKeyDown);
-    const handleDownloadPdf = async () => {
-    const element = document.getElementById("invoice-printable-document");
-    if (!element || !invoice || isDownloadingPdf) return;
-    setIsDownloadingPdf(true);
-    try {
-      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-        import("html2canvas-pro"),
-        import("jspdf"),
-      ]);
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: "#ffffff",
-      });
-      const imgData = canvas.toDataURL("image/png");
-      const format = design?.paperSize === "LETTER" ? "letter" : "a4";
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const imgWidth = pageWidth;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
 
-      let heightLeft = imgHeight;
-      let position = 0;
-      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-      heightLeft -= pageHeight;
-
-      while (heightLeft > 0) {
-        position = heightLeft - imgHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-        heightLeft -= pageHeight;
-      }
-
-      pdf.save(`${invoice.invoiceId}.pdf`);
-    } finally {
-      setIsDownloadingPdf(false);
-    }
-  };
-
-  return () => {
+    return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isOpen, onClose]);
@@ -148,40 +109,20 @@ export function InvoicePrintPreviewModal({
   };
 
   const handleDownloadPdf = async () => {
-    const element = document.getElementById("invoice-printable-document");
-    if (!element || !invoice || isDownloadingPdf) return;
+    if (!invoice || isDownloadingPdf) return;
     setIsDownloadingPdf(true);
     try {
-      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-        import("html2canvas-pro"),
-        import("jspdf"),
-      ]);
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: "#ffffff",
+      const { data } = await apiClient.get(`/invoices/${invoice._id}/pdf`, {
+        responseType: "blob",
       });
-      const imgData = canvas.toDataURL("image/png");
-      const format = design?.paperSize === "LETTER" ? "letter" : "a4";
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const imgWidth = pageWidth;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-      let heightLeft = imgHeight;
-      let position = 0;
-      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-      heightLeft -= pageHeight;
-
-      while (heightLeft > 0) {
-        position = heightLeft - imgHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-        heightLeft -= pageHeight;
-      }
-
-      pdf.save(`${invoice.invoiceId}.pdf`);
+      const blobUrl = window.URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = `${invoice.invoiceId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
     } finally {
       setIsDownloadingPdf(false);
     }
