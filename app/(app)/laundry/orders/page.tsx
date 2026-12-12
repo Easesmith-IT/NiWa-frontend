@@ -56,7 +56,7 @@ import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 type StageTab = "ACTIVE" | "NEW" | "WASHING" | "READY" | "DONE";
 type DayFilter = "ALL" | "LATE" | "TODAY" | "TOMORROW" | "DATE";
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 const DAY_GROUP_HEADER_CLASS: Record<"late" | "today" | "tomorrow" | "later", string> = {
   late: "bg-rose-50/90 dark:bg-rose-950/30 text-[#b90538] border-y border-rose-200/80",
   today: "bg-emerald-50/80 dark:bg-emerald-950/30 text-[#006948] border-y border-emerald-200/80",
@@ -75,7 +75,9 @@ export default function LaundryOrdersPage() {
   const [dayFilter, setDayFilter] = useState<DayFilter>("ALL");
   const [pickedDate, setPickedDate] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -104,14 +106,23 @@ export default function LaundryOrdersPage() {
   const [waDraftMsg, setWaDraftMsg] = useState("");
   const [showWaBox, setShowWaBox] = useState(false);
 
-  const isSearching = Boolean(search.trim());
+  useEffect(() => {
+    if (!search.trim()) {
+      setDebouncedSearch("");
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const isSearching = Boolean(debouncedSearch.trim());
 
   const queryParams = useMemo(() => {
     const params: Record<string, unknown> = {
-      search: search.trim() || undefined,
+      search: debouncedSearch.trim() || undefined,
       priority: urgentOnly ? "URGENT" : undefined,
       page,
-      limit: PAGE_SIZE,
+      limit: pageSize,
     };
 
     // When searching, search across all dates and statuses so any customer can be found
@@ -147,11 +158,11 @@ export default function LaundryOrdersPage() {
       params.dueTo = to;
     }
     return params;
-  }, [search, isSearching, urgentOnly, page, stageTab, dayFilter, pickedDate]);
+  }, [debouncedSearch, isSearching, urgentOnly, page, pageSize, stageTab, dayFilter, pickedDate]);
 
   const { data: settings } = useLaundrySettings();
   const { data: dashboard } = useLaundryDashboard();
-  const { data: ordersData, isLoading } = useLaundryOrders(queryParams);
+  const { data: ordersData, isLoading, isPlaceholderData } = useLaundryOrders(queryParams);
   const { data: detail } = useLaundryOrder(selectedOrderId);
   const [showCustomerDetails, setShowCustomerDetails] = useState(false);
 
@@ -184,13 +195,20 @@ export default function LaundryOrdersPage() {
 
   const filteredOrders = ordersData?.items || [];
   const totalOrders = ordersData?.total ?? filteredOrders.length;
-  const totalPages = Math.max(1, Math.ceil(totalOrders / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(totalOrders / pageSize));
   const showDayGroups = !isSearching;
 
-  // Reset page when filters change
+  // Reset page when filters or page size change
   useEffect(() => {
     setPage(1);
-  }, [search, stageTab, dayFilter, pickedDate, urgentOnly]);
+  }, [debouncedSearch, stageTab, dayFilter, pickedDate, urgentOnly, pageSize]);
+
+  // Clamp page if total shrinks (e.g. completing/cancelling the last order on a page)
+  useEffect(() => {
+    if (ordersData && page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [ordersData, page, totalPages]);
 
   // Auto-select first visible order if none selected
   useEffect(() => {
@@ -553,7 +571,7 @@ export default function LaundryOrdersPage() {
                       <th className="py-2.5 px-4 text-xs font-semibold text-muted-foreground">Ready by</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y">
+                  <tbody className={`divide-y transition-opacity ${isPlaceholderData ? "opacity-60 pointer-events-none" : ""}`}>
                     {filteredOrders.map((o, idx) => {
                       const ui = LIFECYCLE_UI[o.lifecycle];
                       const isSelected = selectedOrderId === o._id;
@@ -665,30 +683,86 @@ export default function LaundryOrdersPage() {
                   </tbody>
                 </table>
                 </div>
-                {totalPages > 1 && (
-                  <div className="px-5 py-3 border-t bg-muted/20 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <button
-                      type="button"
-                      disabled={page <= 1}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      className="rounded-lg border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted disabled:opacity-40 transition-colors"
-                    >
-                      Prev
-                    </button>
-                    <span>
-                      Page <strong className="text-foreground">{page}</strong> of{" "}
-                      <strong className="text-foreground">{totalPages}</strong> ({totalOrders} orders)
-                    </span>
-                    <button
-                      type="button"
-                      disabled={page >= totalPages}
-                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                      className="rounded-lg border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted disabled:opacity-40 transition-colors"
-                    >
-                      Next
-                    </button>
-                  </div>
-                )}
+                {totalOrders > 0 && (() => {
+                  const startItem = (page - 1) * pageSize + 1;
+                  const endItem = Math.min(page * pageSize, totalOrders);
+                  const pageButtons: Array<number | "ellipsis"> = [];
+                  if (totalPages <= 7) {
+                    for (let p = 1; p <= totalPages; p += 1) pageButtons.push(p);
+                  } else {
+                    pageButtons.push(1);
+                    if (page > 3) pageButtons.push("ellipsis");
+                    for (let p = Math.max(2, page - 1); p <= Math.min(totalPages - 1, page + 1); p += 1) {
+                      pageButtons.push(p);
+                    }
+                    if (page < totalPages - 2) pageButtons.push("ellipsis");
+                    pageButtons.push(totalPages);
+                  }
+                  return (
+                    <div className="px-4 py-3 border-t bg-muted/20 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-3">
+                        <span>
+                          Showing <strong className="text-foreground">{startItem}–{endItem}</strong> of{" "}
+                          <strong className="text-foreground">{totalOrders}</strong>
+                        </span>
+                        <label className="inline-flex items-center gap-1.5">
+                          <span>Per page</span>
+                          <select
+                            value={pageSize}
+                            onChange={(e) => setPageSize(Number(e.target.value))}
+                            className="rounded-md border bg-background px-2 py-1 text-xs font-medium text-foreground"
+                          >
+                            {[10, 20, 50].map((n) => (
+                              <option key={n} value={n}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      {totalPages > 1 && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={page <= 1}
+                            onClick={() => setPage((p) => Math.max(1, p - 1))}
+                            className="rounded-lg border bg-background px-2.5 py-1.5 font-semibold text-foreground hover:bg-muted disabled:opacity-40 transition-colors"
+                          >
+                            Prev
+                          </button>
+                          {pageButtons.map((item, idx) =>
+                            item === "ellipsis" ? (
+                              <span key={`e-${idx}`} className="px-1.5">
+                                …
+                              </span>
+                            ) : (
+                              <button
+                                key={item}
+                                type="button"
+                                onClick={() => setPage(item)}
+                                className={`min-w-[28px] rounded-lg border px-2 py-1.5 font-semibold transition-colors ${
+                                  item === page
+                                    ? "bg-[#006948] border-[#006948] text-white"
+                                    : "bg-background text-foreground hover:bg-muted"
+                                }`}
+                              >
+                                {item}
+                              </button>
+                            ),
+                          )}
+                          <button
+                            type="button"
+                            disabled={page >= totalPages}
+                            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                            className="rounded-lg border bg-background px-2.5 py-1.5 font-semibold text-foreground hover:bg-muted disabled:opacity-40 transition-colors"
+                          >
+                            Next
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>

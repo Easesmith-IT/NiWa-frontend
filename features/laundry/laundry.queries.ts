@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { queryKeys } from "../../lib/api/query-keys";
 import { useWorkspace } from "../../lib/workspace/workspace-context";
 import * as api from "./laundry-api";
@@ -29,6 +29,7 @@ export function useLaundryOrders(params?: Record<string, unknown>) {
     queryKey: queryKeys.laundry.orders(workspaceId, params),
     queryFn: () => api.listLaundryOrders(params),
     enabled: Boolean(workspaceId),
+    placeholderData: keepPreviousData,
   });
 }
 
