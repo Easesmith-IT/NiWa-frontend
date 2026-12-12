@@ -23,6 +23,8 @@ import {
   Smartphone,
   CreditCard,
   Landmark,
+  SlidersHorizontal,
+  X,
 } from "lucide-react";
 import {
   useLaundryOrders,
@@ -130,15 +132,15 @@ export default function PickupDeliveryPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   const qc = useQueryClient();
 
-  const [statusTab, setStatusTab] = useState<"ACTIVE" | "COMPLETED">("ACTIVE");
+  const [statusTab, setStatusTab] = useState<"ACTIVE" | "NEEDS_SCHEDULING" | "COMPLETED">("ACTIVE");
   const [typeFilter, setTypeFilter] = useState("");
   const [dayFilter, setDayFilter] = useState<"ALL" | "TODAY" | "TOMORROW" | "YESTERDAY" | "DATE">("ALL");
   const [pickedDate, setPickedDate] = useState("");
   const [search, setSearch] = useState("");
   const [riderFilter, setRiderFilter] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
   const [page, setPage] = useState(1);
-  const [showAllUnscheduled, setShowAllUnscheduled] = useState(false);
-  const PAGE_SIZE = 25;
+  const [pageSize, setPageSize] = useState(10);
   const [assigneeByVisit, setAssigneeByVisit] = useState<Record<string, string>>({});
   const [paymentMethodByVisit, setPaymentMethodByVisit] = useState<Record<string, PaymentMethod>>({});
   const [previewInvoice, setPreviewInvoice] = useState<InvoiceItem | null>(null);
@@ -213,7 +215,7 @@ export default function PickupDeliveryPage() {
   const visitParams = useMemo(() => {
     const params: Record<string, unknown> = {
       page,
-      limit: PAGE_SIZE,
+      limit: pageSize,
       status:
         statusTab === "COMPLETED"
           ? "COMPLETED"
@@ -241,7 +243,7 @@ export default function PickupDeliveryPage() {
       params.dateTo = to;
     }
     return params;
-  }, [page, statusTab, typeFilter, riderFilter, search, dayFilter, pickedDate]);
+  }, [page, pageSize, statusTab, typeFilter, riderFilter, search, dayFilter, pickedDate]);
 
   const { data: visitsData, isLoading } = usePickupDeliveryVisits(visitParams);
   const { data: allActiveVisitsData, isLoading: isLoadingActiveVisits } = usePickupDeliveryVisits({
@@ -473,7 +475,7 @@ export default function PickupDeliveryPage() {
 
   const visits = visitsData?.items || [];
   const totalVisits = visitsData?.total ?? visits.length;
-  const totalPages = Math.max(1, Math.ceil(totalVisits / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(totalVisits / pageSize));
   const ordersById = new Map((ordersData?.items || []).map((o) => [o._id, o]));
 
   const allActiveVisits = allActiveVisitsData?.items || visits;
@@ -566,13 +568,14 @@ export default function PickupDeliveryPage() {
       </div>
 
       {/* Filters */}
-      <div className="bg-card border rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-card border rounded-xl p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-full border bg-muted/40 p-0.5">
               {(
                 [
-                  { value: "ACTIVE", label: "To Do" },
+                  { value: "ACTIVE", label: "Active" },
+                  { value: "NEEDS_SCHEDULING", label: `Waiting (${unscheduledItems.length})` },
                   { value: "COMPLETED", label: "Completed" },
                 ] as const
               ).map((tab) => (
@@ -583,7 +586,7 @@ export default function PickupDeliveryPage() {
                     setStatusTab(tab.value);
                     setPage(1);
                   }}
-                  className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+                  className={`rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-colors ${
                     statusTab === tab.value
                       ? "bg-[#006948] text-white"
                       : "text-foreground hover:bg-muted"
@@ -593,88 +596,108 @@ export default function PickupDeliveryPage() {
                 </button>
               ))}
             </div>
-            {[
-              { value: "", label: "All visits" },
-              { value: "PICKUP", label: "Home Pickups" },
-              { value: "DELIVERY", label: "Home Deliveries" },
-            ].map((t) => (
-              <button
-                key={t.value}
-                type="button"
-                onClick={() => {
-                  setTypeFilter(t.value);
-                  setPage(1);
-                }}
-                className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
-                  typeFilter === t.value
-                    ? "bg-[#006948] text-white"
-                    : "bg-[#eff4ff] dark:bg-muted text-foreground hover:bg-[#dce9ff] dark:hover:bg-muted/80"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
+            {statusTab !== "NEEDS_SCHEDULING" &&
+              [
+                { value: "", label: "All" },
+                { value: "PICKUP", label: "Pickups" },
+                { value: "DELIVERY", label: "Deliveries" },
+              ].map((t) => (
+                <button
+                  key={t.value}
+                  type="button"
+                  onClick={() => {
+                    setTypeFilter(t.value);
+                    setPage(1);
+                  }}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    typeFilter === t.value
+                      ? "bg-[#006948] text-white"
+                      : "bg-[#eff4ff] dark:bg-muted text-foreground hover:bg-[#dce9ff] dark:hover:bg-muted/80"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
           </div>
-          <span className="text-xs font-medium text-muted-foreground">
-            {totalVisits} {totalVisits === 1 ? "visit" : "visits"}
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[220px]">
+            {statusTab !== "NEEDS_SCHEDULING" && (
+              <>
+                <div className="relative flex-1 max-w-xs min-w-[160px]">
+                  <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="Search customer, phone, visit #..."
+                    className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-xs"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowFilters((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                    showFilters || dayFilter !== "ALL" || riderFilter !== ""
+                      ? "border-[#006948] bg-[#006948]/10 text-[#005137]"
+                      : "bg-background text-foreground hover:bg-muted"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Filters
+                  {(dayFilter !== "ALL" || riderFilter !== "") && (
+                    <span className="h-2 w-2 rounded-full bg-[#006948]" />
+                  )}
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { value: "ALL", label: "All dates" },
-                { value: "TODAY", label: "Today" },
-                { value: "TOMORROW", label: "Tomorrow" },
-                { value: "YESTERDAY", label: "Yesterday" },
-              ] as const
-            ).map((d) => (
-              <button
-                key={d.value}
-                type="button"
-                onClick={() => {
-                  setDayFilter(d.value);
-                  setPage(1);
-                }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors ${
-                  dayFilter === d.value
-                    ? "bg-[#006948]/10 border-[#006948] text-[#005137]"
-                    : "bg-background text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {d.label}
-              </button>
-            ))}
-            <input
-              type="date"
-              aria-label="Pick a date"
-              value={dayFilter === "DATE" ? pickedDate : ""}
-              onChange={(e) => {
-                const val = e.target.value;
-                setPickedDate(val);
-                setDayFilter(val ? "DATE" : "ALL");
-                setPage(1);
-              }}
-              className={`h-8 rounded-lg border px-2.5 text-xs bg-background ${
-                dayFilter === "DATE" ? "border-[#006948] text-[#005137] font-semibold" : "text-muted-foreground"
-              }`}
-            />
-          </div>
-
-          <div className="flex flex-1 flex-wrap items-center justify-end gap-2 min-w-[240px]">
-            <div className="relative flex-1 max-w-xs min-w-[180px]">
-              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+        {showFilters && statusTab !== "NEEDS_SCHEDULING" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { value: "ALL", label: "All dates" },
+                  { value: "TODAY", label: "Today" },
+                  { value: "TOMORROW", label: "Tomorrow" },
+                  { value: "YESTERDAY", label: "Yesterday" },
+                ] as const
+              ).map((d) => (
+                <button
+                  key={d.value}
+                  type="button"
+                  onClick={() => {
+                    setDayFilter(d.value);
+                    setPage(1);
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors ${
+                    dayFilter === d.value
+                      ? "bg-[#006948]/10 border-[#006948] text-[#005137]"
+                      : "bg-background text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {d.label}
+                </button>
+              ))}
               <input
-                value={search}
+                type="date"
+                aria-label="Pick a date"
+                value={dayFilter === "DATE" ? pickedDate : ""}
                 onChange={(e) => {
-                  setSearch(e.target.value);
+                  const val = e.target.value;
+                  setPickedDate(val);
+                  setDayFilter(val ? "DATE" : "ALL");
                   setPage(1);
                 }}
-                placeholder="Search customer, phone, visit #..."
-                className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-xs"
+                className={`h-8 rounded-lg border px-2.5 text-xs bg-background ${
+                  dayFilter === "DATE" ? "border-[#006948] text-[#005137] font-semibold" : "text-muted-foreground"
+                }`}
               />
             </div>
+
             <select
               aria-label="Filter by rider"
               value={riderFilter}
@@ -692,33 +715,44 @@ export default function PickupDeliveryPage() {
               ))}
             </select>
           </div>
-        </div>
+        )}
       </div>
 
       {showCreate && (
-        <div className="rounded-xl border bg-card p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-sm font-semibold text-foreground">New pickup or delivery visit</div>
-            {visitType === "PICKUP" && (
-              <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs font-medium">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-2xl rounded-2xl border bg-card p-5 shadow-xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-base font-semibold text-foreground">New pickup or delivery visit</div>
+              <div className="flex items-center gap-2">
+                {visitType === "PICKUP" && (
+                  <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs font-medium">
+                    <button
+                      type="button"
+                      onClick={() => setRequestMode("CUSTOMER")}
+                      className={`rounded-md px-2.5 py-1 ${requestMode === "CUSTOMER" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"}`}
+                    >
+                      Customer Pickup Request
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRequestMode("ORDER")}
+                      className={`rounded-md px-2.5 py-1 ${requestMode === "ORDER" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"}`}
+                    >
+                      Existing Order
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
-                  onClick={() => setRequestMode("CUSTOMER")}
-                  className={`rounded-md px-2.5 py-1 ${requestMode === "CUSTOMER" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"}`}
+                  aria-label="Close modal"
+                  onClick={() => setShowCreate(false)}
+                  className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
-                  Customer Pickup Request
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRequestMode("ORDER")}
-                  className={`rounded-md px-2.5 py-1 ${requestMode === "ORDER" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground"}`}
-                >
-                  Existing Order
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            )}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
             <select
               value={visitType}
               onChange={(e) => {
@@ -828,6 +862,7 @@ export default function PickupDeliveryPage() {
               </button>
             </div>
           </div>
+          </div>
         </div>
       )}
 
@@ -842,59 +877,53 @@ export default function PickupDeliveryPage() {
         <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{errorMsg}</div>
       )}
 
-      {statusTab === "ACTIVE" && unscheduledItems.length > 0 && (
-        <div className="rounded-xl border border-[#006948]/25 bg-[#85f8c4]/15 overflow-hidden">
-          <div className="px-5 py-3 border-b border-[#006948]/15 flex items-center justify-between">
-            <span className="text-sm font-semibold text-[#005137]">
-              Orders waiting for {typeFilter === "DELIVERY" ? "delivery" : typeFilter === "PICKUP" ? "pickup" : "pickup / delivery"} ({unscheduledItems.length})
-            </span>
-            {unscheduledItems.length > 3 && (
-              <button
-                type="button"
-                onClick={() => setShowAllUnscheduled((v) => !v)}
-                className="text-xs font-semibold text-[#006948] hover:underline"
-              >
-                {showAllUnscheduled ? "Show fewer" : `Show all (${unscheduledItems.length})`}
-              </button>
-            )}
-          </div>
-          <div className="divide-y divide-[#006948]/10">
-            {(showAllUnscheduled ? unscheduledItems : unscheduledItems.slice(0, 3)).map(({ order: o, visitType: vt, address }) => (
-              <div key={`${o._id}-${vt}`} className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold rounded-full px-2.5 py-0.5 bg-background border">
-                      {vt === "PICKUP" ? "Needs Pickup" : "Needs Delivery"}
-                    </span>
-                    <span className="font-semibold text-sm text-foreground">{o.customer.displayName}</span>
-                    <span className="text-xs font-mono text-muted-foreground">{o.orderNumber}</span>
+      {statusTab === "NEEDS_SCHEDULING" ? (
+        <div className="rounded-xl border bg-card overflow-hidden divide-y">
+          {unscheduledItems.length === 0 ? (
+            <div className="p-12 text-center space-y-2">
+              <div className="text-base font-semibold text-foreground">No orders waiting for pickup or delivery</div>
+              <p className="text-sm text-muted-foreground">
+                All orders that need home pickup or delivery already have an active visit scheduled.
+              </p>
+            </div>
+          ) : (
+            unscheduledItems
+              .slice((page - 1) * pageSize, page * pageSize)
+              .map(({ order: o, visitType: vt, address }) => (
+                <div key={`${o._id}-${vt}`} className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold rounded-full px-2.5 py-0.5 bg-muted border">
+                        {vt === "PICKUP" ? "Needs Pickup" : "Needs Delivery"}
+                      </span>
+                      <span className="font-semibold text-sm text-foreground">{o.customer.displayName}</span>
+                      <span className="text-xs font-mono text-muted-foreground">{o.orderNumber}</span>
+                    </div>
+                    <div className="text-xs text-muted-foreground flex items-center gap-2">
+                      <MapPin className="h-3.5 w-3.5 text-[#006948]" />
+                      <span>{address || "No address on order"}</span>
+                    </div>
                   </div>
-                  <div className="text-xs text-muted-foreground flex items-center gap-2">
-                    <MapPin className="h-3.5 w-3.5 text-[#006948]" />
-                    <span>{address || "No address on order"}</span>
-                  </div>
+                  <button
+                    type="button"
+                    disabled={quickScheduleMutation.isPending}
+                    onClick={() =>
+                      quickScheduleMutation.mutate({
+                        orderId: o._id,
+                        visitType: vt,
+                        address,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#006948] hover:bg-[#00855d] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Schedule {vt === "PICKUP" ? "Pickup" : "Delivery"}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={quickScheduleMutation.isPending}
-                  onClick={() =>
-                    quickScheduleMutation.mutate({
-                      orderId: o._id,
-                      visitType: vt,
-                      address,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#006948] hover:bg-[#00855d] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Schedule {vt === "PICKUP" ? "Pickup" : "Delivery"}
-                </button>
-              </div>
-            ))}
-          </div>
+              ))
+          )}
         </div>
-      )}
-
+      ) : (
       <div className="rounded-xl border bg-card overflow-hidden divide-y">
         {isLoading ? (
           <div className="p-12 text-center text-sm text-muted-foreground">Loading visits...</div>
@@ -1498,35 +1527,56 @@ export default function PickupDeliveryPage() {
           })
         )}
       </div>
-
-      {totalVisits > PAGE_SIZE && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-xs">
-          <span className="text-muted-foreground">
-            Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, totalVisits)} of {totalVisits} visits
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-medium hover:bg-muted disabled:opacity-40"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" /> Previous
-            </button>
-            <span className="font-medium text-foreground">
-              Page {page} of {totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-medium hover:bg-muted disabled:opacity-40"
-            >
-              Next <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
       )}
+
+      {(() => {
+        const activeTotal = statusTab === "NEEDS_SCHEDULING" ? unscheduledItems.length : totalVisits;
+        const activePages = Math.max(1, Math.ceil(activeTotal / pageSize));
+        if (activeTotal === 0) return null;
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-xs">
+            <div className="flex items-center gap-3">
+              <span className="text-muted-foreground">
+                Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, activeTotal)} of {activeTotal}
+              </span>
+              <select
+                aria-label="Items per page"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="h-8 rounded-lg border bg-background px-2 text-xs"
+              >
+                <option value={10}>10 / page</option>
+                <option value={25}>25 / page</option>
+                <option value={50}>50 / page</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-medium hover:bg-muted disabled:opacity-40"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" /> Previous
+              </button>
+              <span className="font-medium text-foreground">
+                Page {page} of {activePages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= activePages}
+                onClick={() => setPage((p) => Math.min(activePages, p + 1))}
+                className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-medium hover:bg-muted disabled:opacity-40"
+              >
+                Next <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       <InvoicePrintPreviewModal
         isOpen={Boolean(previewInvoice)}
