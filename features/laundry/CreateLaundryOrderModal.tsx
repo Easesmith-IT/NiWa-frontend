@@ -81,6 +81,8 @@ interface DraftGroupRow {
   dcVariantId: string;
   dcPieces: string;
   isUrgent: boolean;
+  customRate: string;
+  overrideReason: string;
 }
 
 interface AttachedPhoto {
@@ -187,6 +189,8 @@ export function CreateLaundryOrderModal({
       dcVariantId: "",
       dcPieces: "1",
       isUrgent: false,
+      customRate: "",
+      overrideReason: "",
     },
   ]);
 
@@ -316,6 +320,11 @@ export function CreateLaundryOrderModal({
       }
 
       const serviceGroups = draftGroups.map((g) => {
+        const hasCustomRate = g.customRate.trim() !== "";
+        const parsedCustomRate = hasCustomRate ? Number(g.customRate) : null;
+        if (hasCustomRate && (!Number.isFinite(parsedCustomRate) || (parsedCustomRate as number) < 0)) {
+          throw new Error("Enter a valid non-negative price");
+        }
         const row: Record<string, unknown> = {
           code: g.code,
           priority: orderPriority === "URGENT" || g.isUrgent ? "URGENT" : "NORMAL",
@@ -331,6 +340,10 @@ export function CreateLaundryOrderModal({
                   ? { itemId: selectedDc.itemId }
                   : { productVariantId: selectedDc.productVariantId }),
                 pieces: Number(g.dcPieces || 1),
+                ...(hasCustomRate ? { agreedRate: parsedCustomRate } : {}),
+                ...(hasCustomRate && g.overrideReason.trim()
+                  ? { priceOverrideReason: g.overrideReason.trim() }
+                  : {}),
               },
             ];
           }
@@ -344,6 +357,12 @@ export function CreateLaundryOrderModal({
           }
           if (g.garmentNote.trim()) {
             row.garmentCountNote = g.garmentNote.trim();
+          }
+          if (hasCustomRate) {
+            row.agreedRatePerUnit = parsedCustomRate;
+            if (g.overrideReason.trim()) {
+              row.priceOverrideReason = g.overrideReason.trim();
+            }
           }
         }
         return row;
@@ -418,17 +437,20 @@ export function CreateLaundryOrderModal({
           settings?.dcItemRates?.[0];
         const pieces = Math.max(1, Number(g.dcPieces || 1));
         if (dcItem) {
-          const amt = pieces * dcItem.ratePerPiece;
+          const hasCustom = g.customRate.trim() !== "" && Number.isFinite(Number(g.customRate)) && Number(g.customRate) >= 0;
+          const rate = hasCustom ? Number(g.customRate) : dcItem.ratePerPiece;
+          const amt = pieces * rate;
           baseSubtotal += amt;
           totalUnits += pieces;
-          lines.push({ label: `${dcItem.label} (${pieces} × ₹${dcItem.ratePerPiece})`, amount: amt });
+          lines.push({ label: `${dcItem.label} (${pieces} × ₹${rate})`, amount: amt });
         }
       } else {
         const mapping = settings?.serviceMappings?.find((m) => m.code === g.code);
         const rawWeight = Number(g.weight || 0);
         const minKg = mapping?.minimumBillingWeightKg || 0;
-        const rate = mapping?.ratePerUnit ?? 0;
-        if (rawWeight > 0 && rate > 0) {
+        const hasCustom = g.customRate.trim() !== "" && Number.isFinite(Number(g.customRate)) && Number(g.customRate) >= 0;
+        const rate = hasCustom ? Number(g.customRate) : (mapping?.ratePerUnit ?? 0);
+        if (rawWeight > 0 && rate >= 0) {
           const billableKg = minKg > 0 ? Math.max(rawWeight, minKg) : rawWeight;
           const amt = billableKg * rate;
           baseSubtotal += amt;
@@ -943,6 +965,8 @@ export function CreateLaundryOrderModal({
                       dcVariantId: "",
                       dcPieces: "1",
                       isUrgent: false,
+                      customRate: "",
+                      overrideReason: "",
                     },
                   ])
                 }
@@ -977,7 +1001,9 @@ export function CreateLaundryOrderModal({
                             type="button"
                             onClick={() =>
                               setDraftGroups((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, code } : row))
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, code, customRate: "", overrideReason: "" } : row
+                                )
                               )
                             }
                             className={`rounded-lg border px-3 py-2 text-left transition-colors ${
@@ -1038,7 +1064,11 @@ export function CreateLaundryOrderModal({
                           value={g.dcVariantId}
                           onChange={(e) =>
                             setDraftGroups((prev) =>
-                              prev.map((row, i) => (i === idx ? { ...row, dcVariantId: e.target.value } : row))
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? { ...row, dcVariantId: e.target.value, customRate: "", overrideReason: "" }
+                                  : row
+                              )
                             )
                           }
                           className="w-full rounded-xl border px-3.5 py-3 text-sm font-semibold bg-background"
@@ -1263,6 +1293,80 @@ export function CreateLaundryOrderModal({
                       </div>
                     </div>
                   )}
+
+                  {/* Per-order price override */}
+                  {(() => {
+                    const defaultRate =
+                      g.code === "DC"
+                        ? (
+                            settings?.dcItemRates?.find(
+                              (r) => (r.itemId || r.productVariantId || "") === g.dcVariantId
+                            ) || settings?.dcItemRates?.[0]
+                          )?.ratePerPiece ?? null
+                        : settings?.serviceMappings?.find((m) => m.code === g.code)?.ratePerUnit ?? null;
+                    const unitLabel = g.code === "DC" ? "pc" : "kg";
+                    const isModified =
+                      g.customRate.trim() !== "" &&
+                      defaultRate !== null &&
+                      Number(g.customRate) !== defaultRate;
+
+                    return (
+                      <div className="rounded-xl border bg-background px-3 py-2 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            Price per {unitLabel} (₹)
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {isModified && defaultRate !== null && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftGroups((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx ? { ...row, customRate: "", overrideReason: "" } : row
+                                    )
+                                  )
+                                }
+                                className="text-[11px] text-primary hover:underline"
+                              >
+                                Reset (₹{defaultRate})
+                              </button>
+                            )}
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              value={g.customRate}
+                              onChange={(e) =>
+                                setDraftGroups((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, customRate: e.target.value } : row
+                                  )
+                                )
+                              }
+                              placeholder={defaultRate !== null ? String(defaultRate) : "0"}
+                              className={`w-20 rounded-lg border px-2 py-1 text-right text-sm font-semibold bg-background ${NO_SPINNER_CLASS}`}
+                            />
+                          </div>
+                        </div>
+                        {isModified && (
+                          <input
+                            type="text"
+                            value={g.overrideReason}
+                            onChange={(e) =>
+                              setDraftGroups((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, overrideReason: e.target.value } : row
+                                )
+                              )
+                            }
+                            placeholder="Reason for custom price (optional)"
+                            className="w-full rounded-lg border px-2.5 py-1.5 text-xs bg-muted/30"
+                          />
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}

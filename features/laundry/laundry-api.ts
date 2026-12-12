@@ -91,7 +91,22 @@ export interface LaundryOrder {
     garmentCountNote?: string | null;
     discrepancyReason?: string | null;
     priority: "NORMAL" | "URGENT";
-    dcItems: Array<{ itemId?: string | null; productVariantId?: string | null; label: string; pieces: number; agreedRate?: number | null }>;
+    standardUnitPrice?: number | null;
+    agreedRatePerUnit?: number | null;
+    lineTotal?: number | null;
+    priceOverridden?: boolean;
+    priceOverrideReason?: string | null;
+    dcItems: Array<{
+      itemId?: string | null;
+      productVariantId?: string | null;
+      label: string;
+      pieces: number;
+      standardUnitPrice?: number | null;
+      agreedRate?: number | null;
+      lineTotal?: number | null;
+      priceOverridden?: boolean;
+      priceOverrideReason?: string | null;
+    }>;
   }>;
   createdAt: string;
   updatedAt?: string;

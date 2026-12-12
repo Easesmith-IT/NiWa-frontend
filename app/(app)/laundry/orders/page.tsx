@@ -788,6 +788,43 @@ export default function LaundryOrdersPage() {
                     clothes
                   </span>
                 </div>
+                {order.serviceGroups.some(
+                  (g) => g.agreedRatePerUnit != null || g.dcItems?.some((d) => d.agreedRate != null)
+                ) && (
+                  <div className="pt-2 border-t space-y-1 text-xs">
+                    {order.serviceGroups.map((g) => {
+                      if (g.code === "DC") {
+                        return g.dcItems.map((d, di) => (
+                          <div key={`${g.groupId}-${di}`} className="flex items-center justify-between gap-2">
+                            <span className="text-muted-foreground">
+                              {d.label} ({d.pieces} × ₹{d.agreedRate ?? "—"})
+                              {d.priceOverridden && d.standardUnitPrice != null && (
+                                <span className="ml-1 text-amber-700">(Custom, std ₹{d.standardUnitPrice})</span>
+                              )}
+                            </span>
+                            <span className="font-medium text-foreground">
+                              {d.lineTotal != null ? `₹${d.lineTotal}` : "—"}
+                            </span>
+                          </div>
+                        ));
+                      }
+                      const qty = g.billableQuantity ?? g.receivedQuantity ?? g.collectedQuantity;
+                      return (
+                        <div key={g.groupId} className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">
+                            {getServiceLabel(g.code, settings)} ({qty != null ? `${qty} kg × ` : ""}₹{g.agreedRatePerUnit ?? "—"}/kg)
+                            {g.priceOverridden && g.standardUnitPrice != null && (
+                              <span className="ml-1 text-amber-700">(Custom, std ₹{g.standardUnitPrice})</span>
+                            )}
+                          </span>
+                          <span className="font-medium text-foreground">
+                            {g.lineTotal != null ? `₹${g.lineTotal}` : "—"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="pt-2.5 border-t flex items-center justify-between gap-2">
                   <span className="font-semibold text-foreground">Total</span>
                   <span className="font-bold text-base text-[#006948]">
