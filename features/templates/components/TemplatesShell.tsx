@@ -1,5 +1,6 @@
 import React from "react";
-import { Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
+import { Button } from "../../../components/ui/button";
 import type { useTemplatesOrchestration } from "../hooks/useTemplatesOrchestration";
 import { TemplateCreateModal } from "./TemplateCreateModal";
 import { TemplatesFilterBar } from "./TemplatesFilterBar";
@@ -25,6 +26,9 @@ export const TemplatesShell: React.FC<TemplatesShellProps> = ({ orchestration })
     setCategory,
     language,
     setLanguage,
+    page,
+    setPage,
+    pagination,
     isCreateModalOpen,
     setIsCreateModalOpen,
     templatesQuery,
@@ -112,6 +116,52 @@ export const TemplatesShell: React.FC<TemplatesShellProps> = ({ orchestration })
           </div>
         ) : null}
       </div>
+
+      {pagination && pagination.total > 0 ? (
+        <div className="flex flex-col gap-3 rounded-lg border border-[#E4E4E7] bg-white px-4 py-3 text-xs text-muted-foreground shadow-subtle sm:flex-row sm:items-center sm:justify-between dark:border-[#292C2F] dark:bg-[#121416]">
+          <span>
+            Showing{" "}
+            <strong className="font-semibold text-foreground">
+              {(pagination.page - 1) * pagination.limit + 1}
+            </strong>{" "}
+            to{" "}
+            <strong className="font-semibold text-foreground">
+              {Math.min(pagination.page * pagination.limit, pagination.total)}
+            </strong>{" "}
+            of{" "}
+            <strong className="font-semibold text-foreground">
+              {pagination.total}
+            </strong>{" "}
+            templates
+          </span>
+
+          <div className="flex items-center gap-2">
+            <Button
+              disabled={page <= 1 || templatesQuery.isFetching}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Previous
+            </Button>
+            <span className="px-2 font-medium text-foreground">
+              Page {pagination.page} of {pagination.totalPages}
+            </span>
+            <Button
+              disabled={!pagination.hasMore || templatesQuery.isFetching}
+              onClick={() => setPage((p) => p + 1)}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Next
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 };

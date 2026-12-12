@@ -56,7 +56,7 @@ import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 type StageTab = "ACTIVE" | "NEW" | "WASHING" | "READY" | "DONE";
 type DayFilter = "ALL" | "LATE" | "TODAY" | "TOMORROW" | "DATE";
 
-const PAGE_STEP = 30;
+const PAGE_SIZE = 20;
 const DAY_GROUP_HEADER_CLASS: Record<"late" | "today" | "tomorrow" | "later", string> = {
   late: "bg-rose-50/90 dark:bg-rose-950/30 text-[#b90538] border-y border-rose-200/80",
   today: "bg-emerald-50/80 dark:bg-emerald-950/30 text-[#006948] border-y border-emerald-200/80",
@@ -74,7 +74,7 @@ export default function LaundryOrdersPage() {
   const [stageTab, setStageTab] = useState<StageTab>("ACTIVE");
   const [dayFilter, setDayFilter] = useState<DayFilter>("ALL");
   const [pickedDate, setPickedDate] = useState("");
-  const [limit, setLimit] = useState(PAGE_STEP);
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
@@ -110,7 +110,8 @@ export default function LaundryOrdersPage() {
     const params: Record<string, unknown> = {
       search: search.trim() || undefined,
       priority: urgentOnly ? "URGENT" : undefined,
-      limit,
+      page,
+      limit: PAGE_SIZE,
     };
 
     // When searching, search across all dates and statuses so any customer can be found
@@ -146,7 +147,7 @@ export default function LaundryOrdersPage() {
       params.dueTo = to;
     }
     return params;
-  }, [search, isSearching, urgentOnly, limit, stageTab, dayFilter, pickedDate]);
+  }, [search, isSearching, urgentOnly, page, stageTab, dayFilter, pickedDate]);
 
   const { data: settings } = useLaundrySettings();
   const { data: dashboard } = useLaundryDashboard();
@@ -183,12 +184,12 @@ export default function LaundryOrdersPage() {
 
   const filteredOrders = ordersData?.items || [];
   const totalOrders = ordersData?.total ?? filteredOrders.length;
-  const remainingOrders = Math.max(0, totalOrders - filteredOrders.length);
-  const showDayGroups = !isSearching && stageTab !== "DONE";
+  const totalPages = Math.max(1, Math.ceil(totalOrders / PAGE_SIZE));
+  const showDayGroups = !isSearching;
 
-  // Reset limit when filters change
+  // Reset page when filters change
   useEffect(() => {
-    setLimit(PAGE_STEP);
+    setPage(1);
   }, [search, stageTab, dayFilter, pickedDate, urgentOnly]);
 
   // Auto-select first visible order if none selected
@@ -543,29 +544,60 @@ export default function LaundryOrdersPage() {
               </div>
             ) : (
               <>
+                <div className="max-h-[calc(100vh-20rem)] overflow-y-auto">
                 <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b bg-[#eff4ff] dark:bg-muted/50">
-                      <th className="py-3.5 px-5 text-sm font-semibold text-muted-foreground">Customer</th>
-                      <th className="py-3.5 px-5 text-sm font-semibold text-muted-foreground">Status</th>
-                      <th className="py-3.5 px-5 text-sm font-semibold text-muted-foreground">Ready by</th>
+                  <thead className="sticky top-0 z-10">
+                    <tr className="border-b bg-[#eff4ff] dark:bg-muted/95">
+                      <th className="py-2.5 px-4 text-xs font-semibold text-muted-foreground">Order &amp; Customer</th>
+                      <th className="py-2.5 px-4 text-xs font-semibold text-muted-foreground">Status &amp; Bill</th>
+                      <th className="py-2.5 px-4 text-xs font-semibold text-muted-foreground">Ready by</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
                     {filteredOrders.map((o, idx) => {
                       const ui = LIFECYCLE_UI[o.lifecycle];
                       const isSelected = selectedOrderId === o._id;
-                      const group = showDayGroups ? getOrderDayGroup(o.promisedReturnAt, o.lifecycle) : null;
+                      const groupDate = stageTab === "DONE" ? o.createdAt : o.promisedReturnAt;
+                      const prevGroupDate =
+                        idx > 0
+                          ? stageTab === "DONE"
+                            ? filteredOrders[idx - 1].createdAt
+                            : filteredOrders[idx - 1].promisedReturnAt
+                          : null;
+                      const group = showDayGroups ? getOrderDayGroup(groupDate, o.lifecycle) : null;
                       const prevGroup =
                         showDayGroups && idx > 0
-                          ? getOrderDayGroup(filteredOrders[idx - 1].promisedReturnAt, filteredOrders[idx - 1].lifecycle)
+                          ? getOrderDayGroup(prevGroupDate, filteredOrders[idx - 1].lifecycle)
                           : null;
                       const showHeader = Boolean(group && (!prevGroup || prevGroup.key !== group.key));
                       const isLateRow = group?.tone === "late";
+
+                      const serviceNames = (o.serviceGroups || [])
+                        .map((g) => getServiceLabel(g.code, settings))
+                        .join(", ");
+                      const totalKg = (o.serviceGroups || []).reduce(
+                        (sum, g) => sum + (g.code === "DC" ? 0 : (g.billableQuantity ?? g.receivedQuantity ?? g.collectedQuantity ?? 0)),
+                        0,
+                      );
+                      const totalClothes = (o.serviceGroups || []).reduce(
+                        (sum, g) => sum + (g.garmentCount ?? (g.code === "DC" ? g.dcItems?.reduce((ds, d) => ds + d.pieces, 0) : 0)),
+                        0,
+                      );
+                      const flowLabel = getOrderFlowLabel(o);
+                      const summaryParts = [
+                        serviceNames,
+                        totalKg > 0 ? `${totalKg} kg` : null,
+                        totalClothes > 0 ? `${totalClothes} clothes` : null,
+                        flowLabel,
+                      ].filter(Boolean);
+                      const showPhone =
+                        Boolean(o.customer.phone) &&
+                        !o.customer.displayName.includes(o.customer.phone!);
+
                       return [
                         showHeader && group ? (
                           <tr key={`group-${group.key}-${idx}`} className={DAY_GROUP_HEADER_CLASS[group.tone]}>
-                            <td colSpan={3} className="py-2 px-5 text-xs font-bold uppercase tracking-wide">
+                            <td colSpan={3} className="py-1.5 px-4 text-xs font-bold uppercase tracking-wide">
                               {group.label}
                             </td>
                           </tr>
@@ -582,24 +614,48 @@ export default function LaundryOrdersPage() {
                               : "hover:bg-[#eff4ff]/60 dark:hover:bg-muted/40"
                           }`}
                         >
-                          <td className="py-4 px-5">
+                          <td className="py-2.5 px-4">
                             <div className="flex items-center gap-2">
-                              <span className="text-base font-semibold text-foreground">{o.customer.displayName}</span>
+                              <span className="text-sm font-semibold text-foreground">{o.customer.displayName}</span>
                               {o.priority === "URGENT" && (
-                                <Zap className="h-3.5 w-3.5 text-[#b90538]" />
+                                <Zap className="h-3.5 w-3.5 text-[#b90538] shrink-0" />
                               )}
                             </div>
-                            <div className={`text-xs font-semibold mt-0.5 ${isSelected ? "text-[#006948]" : "text-muted-foreground"}`}>
-                              #{o.orderNumber}
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs mt-0.5">
+                              <span className={`font-semibold ${isSelected ? "text-[#006948]" : "text-muted-foreground"}`}>
+                                #{o.orderNumber}
+                              </span>
+                              {showPhone && (
+                                <span className="text-muted-foreground">· {o.customer.phone}</span>
+                              )}
                             </div>
+                            {summaryParts.length > 0 && (
+                              <div className="text-xs text-muted-foreground mt-0.5 truncate max-w-[320px]">
+                                {summaryParts.join(" · ")}
+                              </div>
+                            )}
                           </td>
-                          <td className="py-4 px-5">
-                            <span className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-semibold ${ui.badgeClass}`}>
+                          <td className="py-2.5 px-4">
+                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold ${ui.badgeClass}`}>
                               {ui.label}
                             </span>
+                            <div className="text-xs mt-1 font-semibold text-[#006948]">
+                              {o.billTotal != null ? (
+                                <span>
+                                  Bill ₹{o.billTotal}
+                                  {o.billPaid && (
+                                    <span className="ml-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
+                                      Paid
+                                    </span>
+                                  )}
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground font-normal">Pending</span>
+                              )}
+                            </div>
                           </td>
-                          <td className="py-4 px-5">
-                            <div className={`text-sm font-semibold ${isLateRow ? "text-[#b90538]" : "text-foreground"}`}>
+                          <td className="py-2.5 px-4 whitespace-nowrap">
+                            <div className={`text-xs font-semibold ${isLateRow ? "text-[#b90538]" : "text-foreground"}`}>
                               {formatHumanDate(o.promisedReturnAt)}
                             </div>
                           </td>
@@ -608,14 +664,28 @@ export default function LaundryOrdersPage() {
                     })}
                   </tbody>
                 </table>
-                {remainingOrders > 0 && (
-                  <div className="p-4 border-t bg-muted/20 flex justify-center">
+                </div>
+                {totalPages > 1 && (
+                  <div className="px-5 py-3 border-t bg-muted/20 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                     <button
                       type="button"
-                      onClick={() => setLimit((prev) => prev + PAGE_STEP)}
-                      className="w-full sm:w-auto px-6 py-2.5 rounded-lg border bg-background hover:bg-muted text-sm font-semibold text-foreground transition-colors"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="rounded-lg border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted disabled:opacity-40 transition-colors"
                     >
-                      Show more orders ({remainingOrders} more)
+                      Prev
+                    </button>
+                    <span>
+                      Page <strong className="text-foreground">{page}</strong> of{" "}
+                      <strong className="text-foreground">{totalPages}</strong> ({totalOrders} orders)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className="rounded-lg border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted disabled:opacity-40 transition-colors"
+                    >
+                      Next
                     </button>
                   </div>
                 )}

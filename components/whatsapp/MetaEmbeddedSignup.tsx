@@ -103,6 +103,15 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
         code,
         isCoexistence,
       });
+    } else if (!ttlTimerRef.current) {
+      // 30-second watchdog once partial authorization data arrives (code or session info)
+      ttlTimerRef.current = setTimeout(() => {
+        if (!isCompletingRef.current) {
+          setStep("failed");
+          setErrorMessage("Meta authorization timed out after 30 seconds. Please try again.");
+          if (onError) onError("Meta authorization timed out.");
+        }
+      }, 30000);
     }
   };
 
@@ -242,15 +251,6 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     sessionRef.current = {};
     codeRef.current = null;
     clearTtlTimer();
-
-    // 30-second watchdog timer for Meta authorization code TTL
-    ttlTimerRef.current = setTimeout(() => {
-      if (!isCompletingRef.current) {
-        setStep("failed");
-        setErrorMessage("Meta authorization timed out after 30 seconds. Please try again.");
-        if (onError) onError("Meta authorization timed out.");
-      }
-    }, 30000);
 
     if (window.FB) {
       setStep("authenticating");

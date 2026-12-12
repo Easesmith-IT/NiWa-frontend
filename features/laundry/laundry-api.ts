@@ -79,6 +79,8 @@ export interface LaundryOrder {
   pricingStatus: "PENDING" | "CONFIRMED";
   urgentSurchargeAmount: number;
   salesOrderId?: string | null;
+  billTotal?: number | null;
+  billPaid?: boolean;
   notes?: string | null;
   serviceGroups: Array<{
     groupId: string;

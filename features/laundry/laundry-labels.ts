@@ -116,6 +116,7 @@ export function getOrderDayGroup(
   const diffDays = Math.round((startOfTarget.getTime() - startOfToday.getTime()) / 86400000);
 
   if (diffDays === 0) return { key: "TODAY", label: "Today", tone: "today" };
+  if (diffDays === -1) return { key: "YESTERDAY", label: "Yesterday", tone: "later" };
   if (diffDays === 1) return { key: "TOMORROW", label: "Tomorrow", tone: "tomorrow" };
   const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
   const label = d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });

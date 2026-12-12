@@ -266,6 +266,13 @@ export interface TemplateRecord {
 export interface TemplatesResponse {
   templates: TemplateRecord[];
   lastSyncedAt?: string | null;
+  pagination?: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    hasMore: boolean;
+  };
 }
 
 export interface TemplateResponse {

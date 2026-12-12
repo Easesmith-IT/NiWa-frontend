@@ -41,6 +41,7 @@ export default function PaymentsPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   // Detail Drawer
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
@@ -66,6 +67,7 @@ export default function PaymentsPage() {
         endDate,
         search,
         page,
+        pageSize,
       },
     ],
     queryFn: () =>
@@ -76,7 +78,7 @@ export default function PaymentsPage() {
         endDate: endDate || undefined,
         search: search.trim() || undefined,
         page,
-        limit: 20,
+        limit: pageSize,
       }),
   });
 
@@ -190,6 +192,7 @@ export default function PaymentsPage() {
 
   // Metrics rollups
   const paymentsList = paymentsData?.data || [];
+  const pagination = paymentsData?.pagination;
   const totalSettled = paymentsList.reduce((acc, p) => acc + p.amount, 0);
 
   return (
@@ -412,6 +415,57 @@ export default function PaymentsPage() {
           </div>
         )}
       </div>
+
+      {/* Pagination Footer */}
+      {pagination && pagination.total > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl px-4 py-3 text-xs text-neutral-500">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              Showing{" "}
+              <strong className="text-neutral-900 dark:text-white">
+                {(pagination.page - 1) * pagination.limit + 1}
+              </strong>
+              –
+              <strong className="text-neutral-900 dark:text-white">
+                {Math.min(pagination.page * pagination.limit, pagination.total)}
+              </strong>{" "}
+              of <strong className="text-neutral-900 dark:text-white">{pagination.total}</strong> payments
+            </span>
+            <select
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              aria-label="Payments per page"
+              className="h-8 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 px-2 text-xs text-neutral-900 dark:text-white"
+            >
+              <option value={20}>20 per page</option>
+              <option value={50}>50 per page</option>
+              <option value={100}>100 per page</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              Previous
+            </button>
+            <span className="px-2 font-medium text-neutral-700 dark:text-neutral-300">
+              Page {pagination.page} of {pagination.pages}
+            </span>
+            <button
+              disabled={page >= pagination.pages}
+              onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))}
+              className="px-3 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Payment Detail Drawer */}
       {selectedPaymentId && (

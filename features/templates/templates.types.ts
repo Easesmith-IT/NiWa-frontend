@@ -27,6 +27,8 @@ export interface MetaTemplate {
 export interface GetTemplatesParams {
   category?: string;
   language?: string;
+  limit?: number;
+  page?: number;
   query?: string;
   status?: string;
 }
