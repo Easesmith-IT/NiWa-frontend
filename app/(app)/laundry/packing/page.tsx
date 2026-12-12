@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Package, ScanLine, CheckCircle2, HandHeart, Receipt, CreditCard, Printer, Banknote, Smartphone, Landmark, Calendar, Phone, MessageSquare } from "lucide-react";
+import { Package, ScanLine, CheckCircle2, HandHeart, Receipt, CreditCard, Printer, Banknote, Smartphone, Landmark, Calendar, Phone, MessageSquare, Search } from "lucide-react";
 import { sendTextMessage } from "../../../../features/messages/message.api";
+import { apiClient } from "../../../../lib/api/api-client";
 import {
   useLaundryOrders,
   useLaundryOrder,
@@ -19,7 +20,7 @@ import {
   confirmLaundryPrice,
 } from "../../../../features/laundry/laundry-api";
 import { LaundryStageNav } from "../../../../features/laundry/LaundryStageNav";
-import { getLocalDayRange, LIFECYCLE_UI } from "../../../../features/laundry/laundry-labels";
+import { formatHumanDate, getLocalDayRange, LIFECYCLE_UI } from "../../../../features/laundry/laundry-labels";
 import {
   getInvoices,
   getInvoiceSettings,
@@ -51,6 +52,8 @@ function todayYmd(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+const PAGE_SIZE = 20;
+
 export default function LaundryPackingPage() {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   const searchParams = useSearchParams();
@@ -60,6 +63,9 @@ export default function LaundryPackingPage() {
   const [dateFilter, setDateFilter] = useState<"TODAY" | "YESTERDAY" | "CUSTOM" | "ALL">("ALL");
   const [customDate, setCustomDate] = useState<string>(() => todayYmd());
   const [statusTab, setStatusTab] = useState<"ACTIVE" | "DONE">("ACTIVE");
+  const [orderSearch, setOrderSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [scanToken, setScanToken] = useState("");
   const [useScanner, setUseScanner] = useState(false);
   const [activePackageId, setActivePackageId] = useState<string | null>(null);
@@ -73,11 +79,16 @@ export default function LaundryPackingPage() {
     if (orderId) setSelectedOrderId(orderId);
   }, [searchParams]);
 
-  const { data: ordersData } = useLaundryOrders({ limit: 100 });
-  const { data: detail } = useLaundryOrder(selectedOrderId);
-  const { data: settings } = useLaundrySettings();
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(orderSearch.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [orderSearch]);
 
-  const orders = ordersData?.items || [];
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, dateFilter, customDate, statusTab]);
 
   const dateRange = useMemo(() => {
     if (dateFilter === "TODAY") return getLocalDayRange(0);
@@ -86,34 +97,35 @@ export default function LaundryPackingPage() {
     return null;
   }, [dateFilter, customDate]);
 
-  const { activeOrders, doneOrders } = useMemo(() => {
-    const inRange = (iso?: string | null) => {
-      if (!dateRange) return true;
-      if (!iso) return false;
-      const t = new Date(iso).getTime();
-      return t >= new Date(dateRange.from).getTime() && t <= new Date(dateRange.to).getTime();
-    };
+  const otherTab = statusTab === "ACTIVE" ? "DONE" : "ACTIVE";
+  const { data: ordersData, isLoading: isLoadingOrders } = useLaundryOrders({
+    page,
+    limit: PAGE_SIZE,
+    search: debouncedSearch || undefined,
+    lifecycle: statusTab === "ACTIVE" ? "ACTIVE" : "COMPLETED",
+    packingFrom: dateRange?.from,
+    packingTo: dateRange?.to,
+    packingTab: dateRange ? statusTab : undefined,
+    includeReady: dateFilter === "TODAY" && statusTab === "ACTIVE" ? true : undefined,
+  });
+  const { data: otherTabData } = useLaundryOrders({
+    page: 1,
+    limit: 1,
+    search: debouncedSearch || undefined,
+    lifecycle: otherTab === "ACTIVE" ? "ACTIVE" : "COMPLETED",
+    packingFrom: dateRange?.from,
+    packingTo: dateRange?.to,
+    packingTab: dateRange ? otherTab : undefined,
+    includeReady: dateFilter === "TODAY" && otherTab === "ACTIVE" ? true : undefined,
+  });
+  const { data: detail } = useLaundryOrder(selectedOrderId);
+  const { data: settings } = useLaundrySettings();
 
-    const active = orders.filter((o) => {
-      if (["COMPLETED", "CANCELLED"].includes(o.lifecycle)) return false;
-      if (!dateRange) return true;
-      // Always keep Ready / Partly Given orders visible on Today so nothing is missed
-      if (dateFilter === "TODAY" && ["READY", "PARTIALLY_HANDED_OVER"].includes(o.lifecycle)) {
-        return true;
-      }
-      return inRange(o.createdAt) || inRange(o.promisedReturnAt);
-    });
-
-    const done = orders.filter((o) => {
-      if (o.lifecycle !== "COMPLETED") return false;
-      if (!dateRange) return true;
-      return inRange(o.updatedAt || o.createdAt);
-    });
-
-    return { activeOrders: active, doneOrders: done };
-  }, [orders, dateRange, dateFilter]);
-
-  const visibleOrders = statusTab === "ACTIVE" ? activeOrders : doneOrders;
+  const visibleOrders = ordersData?.items || [];
+  const totalOrders = ordersData?.total ?? visibleOrders.length;
+  const totalPages = Math.max(1, Math.ceil(totalOrders / PAGE_SIZE));
+  const activeCount = statusTab === "ACTIVE" ? totalOrders : (otherTabData?.total ?? 0);
+  const doneCount = statusTab === "DONE" ? totalOrders : (otherTabData?.total ?? 0);
 
   useEffect(() => {
     if (!selectedOrderId && visibleOrders.length > 0) {
@@ -215,9 +227,10 @@ export default function LaundryPackingPage() {
   const readyWaMutation = useMutation({
     mutationFn: () => {
       if (!detail?.order?.customer?.phone) throw new Error("Customer phone not available");
-      return sendTextMessage({
-        to: detail.order.customer.phone,
-        body: `Hi ${detail.order.customer.displayName}, your laundry order ${detail.order.orderNumber} is ready for ${detail.order.returnMethod === "HOME_DELIVERY" ? "delivery" : "collection at the shop"}!`,
+      if (!activeInvoice || activeInvoice.status !== "ISSUED" || activeInvoice.paymentStatus !== "PAID") throw new Error("A paid issued invoice is required");
+      return apiClient.post(`/invoices/${activeInvoice._id}/whatsapp`, {
+        templateName: "global_laundry_ready_invoice",
+        bodyVariables: [detail.order.customer.displayName, detail.order.orderNumber, detail.order.returnMethod === "HOME_DELIVERY" ? "delivery" : "collection", invoiceSettings?.businessName || "", invoiceSettings?.phone || ""],
       });
     },
     onSuccess: () => setFeedback({ text: "WhatsApp ready notice sent!" }),
@@ -346,6 +359,18 @@ export default function LaundryPackingPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-4 rounded-2xl border bg-card p-3.5 space-y-3">
+          {/* Search */}
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <input
+              type="text"
+              value={orderSearch}
+              onChange={(e) => setOrderSearch(e.target.value)}
+              placeholder="Search name, phone, or LAU-..."
+              className="w-full rounded-xl border bg-background pl-8 pr-3 py-2 text-xs"
+            />
+          </div>
+
           {/* Date Filter Chips */}
           <div className="space-y-2">
             <div className="grid grid-cols-4 gap-1.5">
@@ -402,7 +427,7 @@ export default function LaundryPackingPage() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Active ({activeOrders.length})
+              Active ({activeCount})
             </button>
             <button
               type="button"
@@ -413,20 +438,40 @@ export default function LaundryPackingPage() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Completed ({doneOrders.length})
+              Completed ({doneCount})
             </button>
           </div>
 
-          {visibleOrders.length === 0 ? (
+          {isLoadingOrders ? (
             <div className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground">
-              {statusTab === "ACTIVE"
-                ? "No active orders for this date."
-                : "No completed orders for this date."}
+              Loading orders...
+            </div>
+          ) : visibleOrders.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground space-y-2">
+              <p>
+                {statusTab === "ACTIVE"
+                  ? "No active orders for this filter."
+                  : "No completed orders for this filter."}
+              </p>
+              {statusTab === "ACTIVE" && doneCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStatusTab("DONE")}
+                  className="text-primary font-semibold underline"
+                >
+                  View Completed ({doneCount})
+                </button>
+              )}
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {visibleOrders.map((o) => {
                 const ui = LIFECYCLE_UI[o.lifecycle];
+                const garmentTotal = (o.serviceGroups || []).reduce((sum, g) => sum + (g.garmentCount ?? 0), 0);
+                const isOverdue =
+                  !["COMPLETED", "CANCELLED"].includes(o.lifecycle) &&
+                  Boolean(o.promisedReturnAt) &&
+                  new Date(o.promisedReturnAt!).getTime() < Date.now();
                 return (
                   <button
                     key={o._id}
@@ -435,25 +480,64 @@ export default function LaundryPackingPage() {
                       setActivePackageId(null);
                       setFeedback(null);
                     }}
-                    className={`w-full text-left rounded-xl border p-3.5 text-sm transition-colors ${
+                    className={`w-full text-left rounded-xl border px-3 py-2.5 text-sm transition-colors ${
                       selectedOrderId === o._id
                         ? "border-primary bg-primary/5 ring-1 ring-primary"
                         : "hover:bg-muted/40"
                     }`}
                   >
-                    <div className="flex justify-between items-start gap-2">
-                      <span className="font-bold text-foreground">{o.customer.displayName}</span>
-                      <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${ui.badgeClass}`}>
-                        {ui.label}
-                      </span>
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="font-semibold text-foreground truncate">{o.customer.displayName}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {o.priority === "URGENT" && (
+                          <span className="rounded-full bg-rose-100 text-rose-800 border border-rose-200 px-2 py-0.5 text-[10px] font-semibold">
+                            Urgent
+                          </span>
+                        )}
+                        <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ui.badgeClass}`}>
+                          {ui.label}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground mt-1">
-                      <span>{o.customer.phone ? `📞 ${o.customer.phone}` : o.orderNumber}</span>
-                      <span className="text-[11px]">{o.orderNumber}</span>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground mt-1">
+                      <span className="truncate">
+                        {o.orderNumber}
+                        {garmentTotal > 0 ? ` · ${garmentTotal} ${garmentTotal === 1 ? "cloth" : "clothes"}` : ""}
+                      </span>
+                      {o.promisedReturnAt && (
+                        <span className={`shrink-0 ${isOverdue ? "text-rose-600 font-semibold" : ""}`}>
+                          {isOverdue ? "Late · " : ""}
+                          {formatHumanDate(o.promisedReturnAt)}
+                        </span>
+                      )}
                     </div>
                   </button>
                 );
               })}
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between pt-2 border-t text-xs text-muted-foreground">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-md border px-2.5 py-1 hover:bg-muted disabled:opacity-40"
+              >
+                Prev
+              </button>
+              <span>
+                Page {page} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="rounded-md border px-2.5 py-1 hover:bg-muted disabled:opacity-40"
+              >
+                Next
+              </button>
             </div>
           )}
         </div>
@@ -746,7 +830,7 @@ export default function LaundryPackingPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {isReady && detail.order.customer.phone && (
+                    {isReady && !isFinished && detail.order.customer.phone && (
                       <button
                         type="button"
                         onClick={() => readyWaMutation.mutate()}

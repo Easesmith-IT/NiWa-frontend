@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { sendTextMessage } from "../../../../features/messages/message.api";
 import { getPerson } from "../../../../features/people/people.api";
+import { getInvoices, getInvoiceSettings } from "../../../../lib/api/sales-api";
 import { buildGoogleMapsUrl, formatCustomerAddress } from "../../../../lib/utils/google-maps-link";
 import {
   useLaundryDashboard,
@@ -152,6 +153,21 @@ export default function LaundryOrdersPage() {
   const { data: ordersData, isLoading } = useLaundryOrders(queryParams);
   const { data: detail } = useLaundryOrder(selectedOrderId);
   const [showCustomerDetails, setShowCustomerDetails] = useState(false);
+
+  const salesOrderId = detail?.order?.salesOrderId || null;
+  const { data: orderInvoicesData } = useQuery({
+    queryKey: ["laundry", workspaceId, "order-invoice", salesOrderId],
+    queryFn: () => getInvoices({ salesOrderId: salesOrderId!, limit: 5 }),
+    enabled: Boolean(workspaceId && salesOrderId),
+  });
+  const activeInvoice =
+    (orderInvoicesData?.data || []).find((inv) => inv.status === "ISSUED" || inv.status === "DRAFT") || null;
+
+  const { data: invoiceSettings } = useQuery({
+    queryKey: ["invoice-settings", workspaceId],
+    queryFn: () => getInvoiceSettings(),
+    enabled: Boolean(workspaceId && detail?.salesOrder),
+  });
 
   const selectedCustomerId = detail?.order?.customer?.customerId;
   const selectedCustomerType = detail?.order?.customer?.customerType;
@@ -825,12 +841,55 @@ export default function LaundryOrdersPage() {
                     })}
                   </div>
                 )}
-                <div className="pt-2.5 border-t flex items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground">Total</span>
-                  <span className="font-bold text-base text-[#006948]">
-                    {detail.salesOrder ? `Bill ₹${detail.salesOrder.grandTotal}` : "Pending"}
-                  </span>
-                </div>
+                {(() => {
+                  if (!detail.salesOrder) {
+                    return (
+                      <div className="pt-2.5 border-t flex items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground">Total</span>
+                        <span className="font-bold text-base text-[#006948]">Pending</span>
+                      </div>
+                    );
+                  }
+                  const defaultTaxRate =
+                    invoiceSettings?.defaultTax?.enabled && (invoiceSettings.defaultTax.ratePercent ?? 0) > 0
+                      ? Number(invoiceSettings.defaultTax.ratePercent)
+                      : 0;
+                  const soTax = Number(detail.salesOrder.taxAmount || 0);
+                  let billTaxAmount = 0;
+                  let billGrandTotal = Number(detail.salesOrder.grandTotal || 0);
+                  let billTaxLabel = "Tax";
+
+                  if (activeInvoice) {
+                    billTaxAmount = Number(activeInvoice.taxAmount || 0);
+                    billGrandTotal = Number(activeInvoice.grandTotal || 0);
+                    if (defaultTaxRate > 0 && billTaxAmount > 0) {
+                      billTaxLabel = `Tax (${defaultTaxRate}%)`;
+                    }
+                  } else if (soTax > 0) {
+                    billTaxAmount = soTax;
+                  } else if (defaultTaxRate > 0) {
+                    billTaxAmount = Number(((billGrandTotal * defaultTaxRate) / 100).toFixed(2));
+                    billGrandTotal = Number((billGrandTotal + billTaxAmount).toFixed(2));
+                    billTaxLabel = `Tax (${defaultTaxRate}%)`;
+                  }
+
+                  return (
+                    <>
+                      {billTaxAmount > 0 && (
+                        <div className="pt-2 border-t flex items-center justify-between gap-2 text-xs">
+                          <span className="text-muted-foreground">{billTaxLabel}</span>
+                          <span className="font-medium text-foreground">₹{billTaxAmount}</span>
+                        </div>
+                      )}
+                      <div className="pt-2.5 border-t flex items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground">
+                          {billTaxAmount > 0 ? "Total (incl. tax)" : "Total"}
+                        </span>
+                        <span className="font-bold text-base text-[#006948]">Bill ₹{billGrandTotal}</span>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* SINGLE CLEAR NEXT STEP */}
