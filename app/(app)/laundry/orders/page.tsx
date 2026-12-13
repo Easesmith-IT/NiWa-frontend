@@ -372,7 +372,7 @@ export default function LaundryOrdersPage() {
           className="inline-flex items-center gap-2 rounded-lg bg-[#006948] hover:bg-[#00855d] px-5 py-3 text-sm font-semibold text-white shadow-sm transition-colors"
         >
           <Plus className="h-4 w-4" />
-          + New order
+          New order
         </button>
       </div>
 
