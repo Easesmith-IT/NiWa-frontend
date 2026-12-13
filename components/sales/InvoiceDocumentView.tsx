@@ -547,9 +547,18 @@ export function InvoiceDocumentView({
           </div>
 
           {invoice.discountAmount > 0 && (
-            <div className="flex justify-between py-1 text-emerald-600">
-              <span>Total Discount:</span>
-              <span className="font-mono font-medium">-{formatCurrency(invoice.discountAmount, invoice.currency)}</span>
+            <div className="py-1 text-emerald-600">
+              <div className="flex justify-between">
+                <span>
+                  {invoice.discountType === "PERCENT" && (invoice.discountValue ?? 0) > 0
+                    ? `Discount (${invoice.discountValue}%):`
+                    : "Total Discount:"}
+                </span>
+                <span className="font-mono font-medium">-{formatCurrency(invoice.discountAmount, invoice.currency)}</span>
+              </div>
+              {invoice.discountReason && (
+                <div className="text-[10px] text-neutral-500 text-right">{invoice.discountReason}</div>
+              )}
             </div>
           )}
 

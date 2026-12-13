@@ -38,7 +38,9 @@ import {
   PaymentItem,
   PaymentMethod,
   getSalesOrders,
+  BillDiscountInput,
 } from "lib/api/sales-api";
+import { BillDiscountControl, computeBillDiscountPreview } from "components/sales/BillDiscountControl";
 
 import { productsApi, ProductItem } from "lib/api/products-api";
 import { apiClient } from "lib/api/api-client";
@@ -143,6 +145,8 @@ export default function InvoicesPage() {
   const [serviceUnit, setServiceUnit] = useState("SERVICE");
   const [serviceQty, setServiceQty] = useState("1");
   const [servicePrice, setServicePrice] = useState("");
+  const [billDiscount, setBillDiscount] = useState<BillDiscountInput | null>(null);
+  const [billDiscountReason, setBillDiscountReason] = useState("");
 
   // Payment form state
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -445,10 +449,16 @@ export default function InvoicesPage() {
 
   // Calculate live preview totals for create modal
   const previewSubtotal = invoiceLines.reduce((acc, l) => acc + l.quantity * l.unitPrice, 0);
-  const previewDiscount = invoiceLines.reduce((acc, l) => acc + (l.quantity * l.unitPrice * (l.discountValue || 0)) / 100, 0);
-  const previewNet = previewSubtotal - previewDiscount;
+  const previewLineDiscount = invoiceLines.reduce((acc, l) => acc + (l.quantity * l.unitPrice * (l.discountValue || 0)) / 100, 0);
+  const previewLineNet = previewSubtotal - previewLineDiscount;
+  const { discountAmount: previewDocDiscount, finalAmount: previewNet } = computeBillDiscountPreview(
+    previewLineNet,
+    billDiscount
+  );
+  const previewDiscount = previewLineDiscount + previewDocDiscount;
+  const taxScale = previewLineNet > 0 ? previewNet / previewLineNet : 1;
   const previewTax = invoiceLines.reduce((acc, l) => {
-    const lineNet = l.quantity * l.unitPrice * (1 - (l.discountValue || 0) / 100);
+    const lineNet = l.quantity * l.unitPrice * (1 - (l.discountValue || 0) / 100) * taxScale;
     return acc + (lineNet * (l.taxRatePercent || 0)) / 100;
   }, 0);
   const previewGrandTotal = previewNet + previewTax;
@@ -1429,8 +1439,17 @@ export default function InvoicesPage() {
               )}
             </div>
 
-            {/* Live Financial Rollup */}
+            {/* Bill-Level Discount & Live Financial Rollup */}
             {invoiceLines.length > 0 && (
+              <div className="space-y-3">
+                <BillDiscountControl
+                  baseAmount={previewLineNet}
+                  currencySymbol={getCurrencySymbol(invoiceCurrency)}
+                  discount={billDiscount}
+                  reason={billDiscountReason}
+                  onChangeDiscount={setBillDiscount}
+                  onChangeReason={setBillDiscountReason}
+                />
               <div className="bg-neutral-50 dark:bg-neutral-800/40 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs space-y-1.5">
                 <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
                   <span>Subtotal:</span>
@@ -1453,6 +1472,7 @@ export default function InvoicesPage() {
                   <span className="font-mono text-emerald-600 dark:text-emerald-400">{formatCurrency(previewGrandTotal, invoiceCurrency)}</span>
                 </div>
               </div>
+              </div>
             )}
 
             <div className="flex justify-end gap-2 pt-2 border-t border-neutral-200 dark:border-neutral-800">
@@ -1473,6 +1493,8 @@ export default function InvoicesPage() {
                     dueDate: invoiceDueDate || null,
                     notes: invoiceNotes || null,
                     currency: invoiceCurrency,
+                    discount: billDiscount && billDiscount.value > 0 ? billDiscount : null,
+                    discountReason: billDiscountReason.trim() || null,
                     lines: invoiceLines.map((l) =>
                       l.lineType === "SERVICE"
                         ? {
@@ -1721,6 +1743,13 @@ export default function InvoicesPage() {
         isOpen={!!previewInvoice}
         invoice={previewInvoice}
         onClose={() => setPreviewInvoice(null)}
+        onInvoiceUpdated={(updated) => {
+          setPreviewInvoice(updated);
+          queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
+          if (selectedInvoiceId) {
+            queryClient.invalidateQueries({ queryKey: ["invoice", selectedInvoiceId] });
+          }
+        }}
         businessInfo={businessInfo}
         paymentInstructions={paymentInstructions}
         design={design}

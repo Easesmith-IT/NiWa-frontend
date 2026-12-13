@@ -1315,6 +1315,11 @@ export default function SalesOrderDetailPage() {
         isOpen={Boolean(previewInvoice)}
         invoice={previewInvoice}
         onClose={() => setPreviewInvoice(null)}
+        onInvoiceUpdated={(updated) => {
+          setPreviewInvoice(updated);
+          queryClient.invalidateQueries({ queryKey: ["invoices"] });
+          queryClient.invalidateQueries({ queryKey: ["sales-order"] });
+        }}
         businessInfo={docProps.businessInfo}
         paymentInstructions={docProps.paymentInstructions}
         design={docProps.design}

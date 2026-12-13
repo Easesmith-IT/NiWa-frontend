@@ -27,9 +27,13 @@ import {
   createInvoiceFromSalesOrder,
   issueInvoice,
   recordInvoicePayment,
+  reviseInvoiceDiscount,
+  updateInvoice,
+  type BillDiscountInput,
   type InvoiceItem,
   type PaymentMethod,
 } from "../../../../lib/api/sales-api";
+import { BillDiscountControl } from "../../../../components/sales/BillDiscountControl";
 import { InvoicePrintPreviewModal } from "../../../../components/sales/InvoicePrintPreviewModal";
 import { mapInvoiceSettingsToDocumentProps } from "../../../../lib/utils/invoice-settings-mapper";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
@@ -72,7 +76,16 @@ export default function LaundryPackingPage() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [previewInvoice, setPreviewInvoice] = useState<InvoiceItem | null>(null);
   const [selectedAddOns, setSelectedAddOns] = useState<Array<{ code: string; quantity: number }>>([]);
+  const [showDiscountBox, setShowDiscountBox] = useState(false);
+  const [billDiscount, setBillDiscount] = useState<BillDiscountInput | null>(null);
+  const [billDiscountReason, setBillDiscountReason] = useState("");
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  useEffect(() => {
+    setShowDiscountBox(false);
+    setBillDiscount(null);
+    setBillDiscountReason("");
+  }, [selectedOrderId]);
 
   useEffect(() => {
     const orderId = searchParams.get("orderId");
@@ -267,8 +280,14 @@ export default function LaundryPackingPage() {
       if (!soId) throw new Error("Failed to create bill");
 
       let inv = activeInvoice;
+      const discountPayload =
+        billDiscount && billDiscount.value > 0
+          ? { discount: billDiscount, discountReason: billDiscountReason.trim() || null }
+          : undefined;
       if (!inv) {
-        inv = await createInvoiceFromSalesOrder(soId);
+        inv = await createInvoiceFromSalesOrder(soId, discountPayload);
+      } else if (inv.status === "DRAFT" && discountPayload) {
+        inv = await updateInvoice(inv._id, discountPayload);
       }
       if (inv.status === "DRAFT") {
         inv = await issueInvoice(inv._id);
@@ -276,11 +295,29 @@ export default function LaundryPackingPage() {
       return inv;
     },
     onSuccess: (inv) => {
+      setShowDiscountBox(false);
       setFeedback({ text: `Bill ${inv.invoiceId} ready (₹${inv.grandTotal.toFixed(2)}).` });
       invalidate();
     },
     onError: (err: any) =>
       setFeedback({ text: toSimpleErrorMessage(err, "Could not create bill. Please try again."), isError: true }),
+  });
+
+  const reviseDiscountMutation = useMutation({
+    mutationFn: async () => {
+      if (!activeInvoice) throw new Error("No bill found");
+      return reviseInvoiceDiscount(activeInvoice._id, {
+        discount: billDiscount && billDiscount.value > 0 ? billDiscount : null,
+        discountReason: billDiscountReason.trim() || null,
+      });
+    },
+    onSuccess: (inv) => {
+      setShowDiscountBox(false);
+      setFeedback({ text: `Updated bill ${inv.invoiceId} (₹${inv.grandTotal.toFixed(2)}).` });
+      invalidate();
+    },
+    onError: (err: any) =>
+      setFeedback({ text: toSimpleErrorMessage(err, "Could not update discount. Please try again."), isError: true }),
   });
 
   const payInvoiceMutation = useMutation({
@@ -683,18 +720,49 @@ export default function LaundryPackingPage() {
 
                   <div className="flex flex-wrap items-center gap-2">
                     {(!activeInvoice || activeInvoice.status === "DRAFT") && !isFinished && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setShowDiscountBox((v) => !v)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-2 text-xs font-medium hover:bg-muted"
+                        >
+                          {billDiscount && billDiscount.value > 0
+                            ? `Discount: ${billDiscount.type === "PERCENT" ? `${billDiscount.value}%` : `₹${billDiscount.value}`}`
+                            : "+ Give Discount"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => generateAndIssueMutation.mutate()}
+                          disabled={generateAndIssueMutation.isPending}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium disabled:opacity-50 ${
+                            isPacked
+                              ? "bg-primary text-primary-foreground"
+                              : "border bg-background hover:bg-muted"
+                          }`}
+                        >
+                          <Receipt className="h-3.5 w-3.5" />
+                          {generateAndIssueMutation.isPending ? "Creating Bill..." : "Create & Send Bill"}
+                        </button>
+                      </>
+                    )}
+
+                    {activeInvoice?.status === "ISSUED" && activeInvoice.paidAmount === 0 && !isFinished && (
                       <button
                         type="button"
-                        onClick={() => generateAndIssueMutation.mutate()}
-                        disabled={generateAndIssueMutation.isPending}
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium disabled:opacity-50 ${
-                          isPacked
-                            ? "bg-primary text-primary-foreground"
-                            : "border bg-background hover:bg-muted"
-                        }`}
+                        onClick={() => {
+                          setBillDiscount(
+                            activeInvoice.discountType && (activeInvoice.discountValue ?? 0) > 0
+                              ? { type: activeInvoice.discountType, value: activeInvoice.discountValue ?? 0 }
+                              : null
+                          );
+                          setBillDiscountReason(activeInvoice.discountReason || "");
+                          setShowDiscountBox((v) => !v);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border bg-background px-3 py-2 text-xs font-semibold hover:bg-muted"
                       >
-                        <Receipt className="h-3.5 w-3.5" />
-                        {generateAndIssueMutation.isPending ? "Creating Bill..." : "Create & Send Bill"}
+                        {activeInvoice.documentDiscountAmount && activeInvoice.documentDiscountAmount > 0
+                          ? "Edit Discount"
+                          : "+ Give Discount"}
                       </button>
                     )}
 
@@ -755,6 +823,27 @@ export default function LaundryPackingPage() {
                     )}
                   </div>
                 </div>
+                {showDiscountBox && !isFinished && (!activeInvoice || activeInvoice.status === "DRAFT" || activeInvoice.paidAmount === 0) && (
+                  <BillDiscountControl
+                    baseAmount={
+                      activeInvoice
+                        ? Math.max(
+                            0,
+                            activeInvoice.subtotal -
+                              (activeInvoice.lines || []).reduce((acc, l) => acc + (l.discountAmount || 0), 0)
+                          )
+                        : Number(detail.order.billTotal || 0)
+                    }
+                    discount={billDiscount}
+                    reason={billDiscountReason}
+                    onChangeDiscount={setBillDiscount}
+                    onChangeReason={setBillDiscountReason}
+                    onApply={activeInvoice?.status === "ISSUED" ? () => reviseDiscountMutation.mutate() : undefined}
+                    onCancel={() => setShowDiscountBox(false)}
+                    isApplying={reviseDiscountMutation.isPending}
+                    applyLabel="Save & Update Bill"
+                  />
+                )}
                 {detail.order.pricingStatus === "PENDING" && !activeInvoice && !isFinished && (settings?.addOnRates?.filter((a) => a.isActive !== false).length || 0) > 0 && (
                   <div className="rounded-lg border bg-background p-2.5 space-y-1.5">
                     <div className="text-[11px] font-medium text-muted-foreground">Optional Extra Add-Ons</div>
@@ -948,6 +1037,10 @@ export default function LaundryPackingPage() {
         isOpen={Boolean(previewInvoice)}
         invoice={previewInvoice}
         onClose={() => setPreviewInvoice(null)}
+        onInvoiceUpdated={(updated) => {
+          setPreviewInvoice(updated);
+          invalidate();
+        }}
         businessInfo={docProps.businessInfo}
         paymentInstructions={docProps.paymentInstructions}
         design={docProps.design}

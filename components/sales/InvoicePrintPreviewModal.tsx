@@ -19,9 +19,16 @@
  */
 
 import React, { useEffect, useState } from "react";
-import { InvoiceDesignConfig, InvoiceItem } from "lib/api/sales-api";
+import {
+  BillDiscountInput,
+  InvoiceDesignConfig,
+  InvoiceItem,
+  reviseInvoiceDiscount,
+  updateInvoice,
+} from "lib/api/sales-api";
 import { InvoiceDocumentView, BusinessInfo, PaymentInstructions } from "./InvoiceDocumentView";
-import { Printer, X, CreditCard, CheckCircle2, Download } from "lucide-react";
+import { BillDiscountControl } from "./BillDiscountControl";
+import { Printer, X, CreditCard, CheckCircle2, Download, Tag } from "lucide-react";
 import { apiClient } from "lib/api/api-client";
 
 export interface InvoicePrintPreviewModalProps {
@@ -30,6 +37,7 @@ export interface InvoicePrintPreviewModalProps {
   onClose: () => void;
   onIssueInvoice?: (invoiceId: string) => void;
   onRecordPayment?: (invoice: InvoiceItem) => void;
+  onInvoiceUpdated?: (updated: InvoiceItem) => void;
   isIssuing?: boolean;
   businessInfo?: BusinessInfo;
   paymentInstructions?: PaymentInstructions;
@@ -42,6 +50,7 @@ export function InvoicePrintPreviewModal({
   onClose,
   onIssueInvoice,
   onRecordPayment,
+  onInvoiceUpdated,
   isIssuing = false,
   businessInfo,
   paymentInstructions,
@@ -50,13 +59,33 @@ export function InvoicePrintPreviewModal({
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [whatsappFeedback, setWhatsappFeedback] = useState("");
   const [isSendingWhatsApp, setIsSendingWhatsApp] = useState(false);
+  const [localInvoice, setLocalInvoice] = useState<InvoiceItem | null>(invoice);
+  const [showDiscountEditor, setShowDiscountEditor] = useState(false);
+  const [discountInput, setDiscountInput] = useState<BillDiscountInput | null>(null);
+  const [discountReason, setDiscountReason] = useState("");
+  const [isSavingDiscount, setIsSavingDiscount] = useState(false);
+  const [discountError, setDiscountError] = useState("");
+
+  useEffect(() => {
+    setLocalInvoice(invoice);
+    setShowDiscountEditor(false);
+    setDiscountError("");
+    if (invoice) {
+      setDiscountInput(
+        invoice.discountType && (invoice.discountValue ?? 0) > 0
+          ? { type: invoice.discountType, value: invoice.discountValue ?? 0 }
+          : null
+      );
+      setDiscountReason(invoice.discountReason || "");
+    }
+  }, [invoice]);
   useEffect(() => {
     setWhatsappFeedback("");
-    if (!isOpen || invoice?.status !== "ISSUED") return;
+    if (!isOpen || localInvoice?.status !== "ISSUED") return;
     let cancelled = false;
     const refresh = async () => {
       try {
-        const { data } = await apiClient.get(`/invoices/${invoice._id}/whatsapp`);
+        const { data } = await apiClient.get(`/invoices/${localInvoice._id}/whatsapp`);
         if (cancelled || !data.delivery) return;
         setWhatsappFeedback(data.delivery.lastError || (data.delivery.status === "sent" ? "PDF sent to WhatsApp. Check sent messages for delivery status." : ["cancelled", "paused", "failed"].includes(data.delivery.status) ? `Invoice sending is ${data.delivery.status}.` : "Invoice PDF is waiting to be sent."));
       } catch { /* Keep the last known delivery status if a refresh fails. */ }
@@ -64,7 +93,7 @@ export function InvoicePrintPreviewModal({
     void refresh();
     const timer = window.setInterval(refresh, 5000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [isOpen, invoice?._id, invoice?.status]);
+  }, [isOpen, localInvoice?._id, localInvoice?.status]);
   useEffect(() => {
     if (!isOpen) return;
 
@@ -81,12 +110,43 @@ export function InvoicePrintPreviewModal({
     };
   }, [isOpen, onClose]);
 
-  if (!isOpen || !invoice) return null;
+  if (!isOpen || !localInvoice) return null;
+
+  const activeInv = localInvoice;
+  const canEditDiscount =
+    activeInv.status === "DRAFT" ||
+    (activeInv.status === "ISSUED" && activeInv.paidAmount === 0 && activeInv.paymentStatus === "UNPAID");
+
+  const lineDiscountSum = (activeInv.lines || []).reduce((acc, l) => acc + (l.discountAmount || 0), 0);
+  const discountBase = Math.max(0, activeInv.subtotal - lineDiscountSum);
+
+  const handleSaveDiscount = async () => {
+    if (isSavingDiscount) return;
+    setIsSavingDiscount(true);
+    setDiscountError("");
+    try {
+      const payload = {
+        discount: discountInput && discountInput.value > 0 ? discountInput : null,
+        discountReason: discountReason.trim() || null,
+      };
+      const updated =
+        activeInv.status === "DRAFT"
+          ? await updateInvoice(activeInv._id, payload)
+          : await reviseInvoiceDiscount(activeInv._id, payload);
+      setLocalInvoice(updated);
+      setShowDiscountEditor(false);
+      onInvoiceUpdated?.(updated);
+    } catch (err: any) {
+      setDiscountError(err?.response?.data?.message || err?.message || "Could not apply discount.");
+    } finally {
+      setIsSavingDiscount(false);
+    }
+  };
 
   const handlePrint = () => {
     if (typeof window !== "undefined") {
       const previousTitle = document.title;
-      document.title = invoice.invoiceId;
+      document.title = activeInv.invoiceId;
       window.addEventListener(
         "afterprint",
         () => {
@@ -101,7 +161,7 @@ export function InvoicePrintPreviewModal({
   const sendInvoice = async () => {
     setIsSendingWhatsApp(true);
     try {
-      const { data } = await apiClient.post(`/invoices/${invoice._id}/whatsapp`);
+      const { data } = await apiClient.post(`/invoices/${activeInv._id}/whatsapp`);
       setWhatsappFeedback(data.delivery?.lastError || (data.delivery?.status === "sent" ? "Invoice was already sent. Check sent messages for delivery status." : "Invoice queued. It will be sent as a PDF using your WhatsApp balance."));
     } catch (error: any) {
       setWhatsappFeedback(error.response?.data?.message || "Could not queue this invoice. Please try again.");
@@ -109,16 +169,16 @@ export function InvoicePrintPreviewModal({
   };
 
   const handleDownloadPdf = async () => {
-    if (!invoice || isDownloadingPdf) return;
+    if (!activeInv || isDownloadingPdf) return;
     setIsDownloadingPdf(true);
     try {
-      const { data } = await apiClient.get(`/invoices/${invoice._id}/pdf`, {
+      const { data } = await apiClient.get(`/invoices/${activeInv._id}/pdf`, {
         responseType: "blob",
       });
       const blobUrl = window.URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
       const link = document.createElement("a");
       link.href = blobUrl;
-      link.download = `${invoice.invoiceId}.pdf`;
+      link.download = `${activeInv.invoiceId}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -132,7 +192,7 @@ export function InvoicePrintPreviewModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Invoice Preview ${invoice.invoiceId}`}
+      aria-label={`Invoice Preview ${activeInv.invoiceId}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -150,28 +210,40 @@ export function InvoicePrintPreviewModal({
             <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
               <span>Invoice Preview</span>
               <span className="font-mono text-emerald-600 dark:text-emerald-400 text-sm font-semibold">
-                {invoice.invoiceId}
+                {activeInv.invoiceId}
               </span>
             </h2>
             <span
               className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${
-                invoice.status === "ISSUED"
+                activeInv.status === "ISSUED"
                   ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                  : invoice.status === "DRAFT"
+                  : activeInv.status === "DRAFT"
                   ? "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
                   : "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
               }`}
             >
-              {invoice.status}
+              {activeInv.status}
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Contextual Action: Issue Draft Invoice */}
-            {invoice.status === "DRAFT" && onIssueInvoice && (
+            {/* Contextual Action: Give / Change Discount */}
+            {canEditDiscount && (
               <button
                 type="button"
-                onClick={() => onIssueInvoice(invoice._id)}
+                onClick={() => setShowDiscountEditor((v) => !v)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 transition flex items-center gap-1.5 cursor-pointer"
+              >
+                <Tag className="w-3.5 h-3.5" />
+                {activeInv.documentDiscountAmount && activeInv.documentDiscountAmount > 0 ? "Edit Discount" : "Give Discount"}
+              </button>
+            )}
+
+            {/* Contextual Action: Issue Draft Invoice */}
+            {activeInv.status === "DRAFT" && onIssueInvoice && (
+              <button
+                type="button"
+                onClick={() => onIssueInvoice(activeInv._id)}
                 disabled={isIssuing}
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
               >
@@ -181,12 +253,12 @@ export function InvoicePrintPreviewModal({
             )}
 
             {/* Contextual Action: Record Payment */}
-            {invoice.status === "ISSUED" && invoice.paymentStatus !== "PAID" && onRecordPayment && (
+            {activeInv.status === "ISSUED" && activeInv.paymentStatus !== "PAID" && onRecordPayment && (
               <button
                 type="button"
                 onClick={() => {
                   onClose();
-                  onRecordPayment(invoice);
+                  onRecordPayment(activeInv);
                 }}
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition flex items-center gap-1.5 cursor-pointer"
               >
@@ -196,7 +268,7 @@ export function InvoicePrintPreviewModal({
             )}
 
             {/* Download PDF Action */}
-            {invoice.status === "ISSUED" && invoice.paymentStatus === "PAID" && (
+            {activeInv.status === "ISSUED" && activeInv.paymentStatus === "PAID" && (
               <button type="button" onClick={sendInvoice} disabled={isSendingWhatsApp} className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white disabled:opacity-50">
                 {isSendingWhatsApp ? "Queuing..." : "Send PDF on WhatsApp"}
               </button>
@@ -236,10 +308,26 @@ export function InvoicePrintPreviewModal({
         </div>
 
         {/* Modal Scrollable Body */}
+        {showDiscountEditor && canEditDiscount && (
+          <div className="no-print px-6 py-3 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900 space-y-2">
+            <BillDiscountControl
+              baseAmount={discountBase}
+              discount={discountInput}
+              reason={discountReason}
+              onChangeDiscount={setDiscountInput}
+              onChangeReason={setDiscountReason}
+              onApply={handleSaveDiscount}
+              onCancel={() => setShowDiscountEditor(false)}
+              isApplying={isSavingDiscount}
+              applyLabel={activeInv.status === "ISSUED" ? "Save & Update Bill" : "Apply Discount"}
+            />
+            {discountError && <p className="text-xs text-rose-600">{discountError}</p>}
+          </div>
+        )}
         {whatsappFeedback && <p role="status" className="px-4 py-2 text-sm no-print">{whatsappFeedback}</p>}
         <div className="overflow-y-auto p-4 sm:p-8 bg-neutral-100/60 dark:bg-neutral-950/50 flex-1 print:p-0 print:bg-white print:overflow-visible">
           <InvoiceDocumentView
-            invoice={invoice}
+            invoice={activeInv}
             businessInfo={businessInfo}
             paymentInstructions={paymentInstructions}
             design={design}

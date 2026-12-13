@@ -183,6 +183,11 @@ export interface InvoiceTaxBreakdownItem {
   amount: number;
 }
 
+export interface BillDiscountInput {
+  type: "PERCENT" | "FIXED";
+  value: number;
+}
+
 export interface InvoiceItem {
   _id: string;
   invoiceId: string;
@@ -191,6 +196,10 @@ export interface InvoiceItem {
   lines: SalesOrderLineItem[];
   currency: string;
   subtotal: number;
+  discountType?: "PERCENT" | "FIXED" | null;
+  discountValue?: number;
+  documentDiscountAmount?: number;
+  discountReason?: string | null;
   discountAmount: number;
   netAmount: number;
   taxAmount: number;
@@ -220,6 +229,8 @@ export interface CreateInvoiceInput {
   };
   lines: CreateOrderLineInput[];
   salesOrderId?: string | null;
+  discount?: BillDiscountInput | null;
+  discountReason?: string | null;
   currency?: string;
   dueDate?: string | null;
   notes?: string | null;
@@ -269,11 +280,27 @@ export async function updateInvoice(id: string, data: Partial<CreateInvoiceInput
 
 export async function createInvoiceFromSalesOrder(
   orderId: string,
-  options?: { dueDate?: string | null; notes?: string | null }
+  options?: {
+    dueDate?: string | null;
+    notes?: string | null;
+    discount?: BillDiscountInput | null;
+    discountReason?: string | null;
+  }
 ): Promise<InvoiceItem> {
   const res = await apiClient.post<{ success: boolean; data: InvoiceItem }>(
     `/api/sales/invoices/convert-order/${orderId}`,
     options || {}
+  );
+  return res.data.data;
+}
+
+export async function reviseInvoiceDiscount(
+  id: string,
+  payload: { discount?: BillDiscountInput | null; discountReason?: string | null }
+): Promise<InvoiceItem> {
+  const res = await apiClient.post<{ success: boolean; data: InvoiceItem }>(
+    `/api/sales/invoices/${id}/revise-discount`,
+    payload
   );
   return res.data.data;
 }

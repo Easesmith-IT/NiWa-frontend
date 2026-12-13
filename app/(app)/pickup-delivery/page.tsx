@@ -60,9 +60,12 @@ import {
   createInvoiceFromSalesOrder,
   issueInvoice,
   recordInvoicePayment,
+  updateInvoice,
+  type BillDiscountInput,
   type InvoiceItem,
   type PaymentMethod,
 } from "../../../lib/api/sales-api";
+import { BillDiscountControl } from "../../../components/sales/BillDiscountControl";
 import { InvoicePrintPreviewModal } from "../../../components/sales/InvoicePrintPreviewModal";
 import { mapInvoiceSettingsToDocumentProps } from "../../../lib/utils/invoice-settings-mapper";
 import { queryKeys } from "../../../lib/api/query-keys";
@@ -154,6 +157,9 @@ export default function PickupDeliveryPage() {
   const [billingVisitId, setBillingVisitId] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [discountVisitId, setDiscountVisitId] = useState<string | null>(null);
+  const [visitDiscount, setVisitDiscount] = useState<BillDiscountInput | null>(null);
+  const [visitDiscountReason, setVisitDiscountReason] = useState("");
 
   // Create visit state
   const [showCreate, setShowCreate] = useState(false);
@@ -300,8 +306,14 @@ export default function PickupDeliveryPage() {
 
       const existing = await getInvoices({ salesOrderId: soId, limit: 5 });
       let inv = (existing?.data || []).find((i) => i.status === "ISSUED" || i.status === "DRAFT");
+      const discountPayload =
+        discountVisitId === visitId && visitDiscount && visitDiscount.value > 0
+          ? { discount: visitDiscount, discountReason: visitDiscountReason.trim() || null }
+          : undefined;
       if (!inv) {
-        inv = await createInvoiceFromSalesOrder(soId);
+        inv = await createInvoiceFromSalesOrder(soId, discountPayload);
+      } else if (inv.status === "DRAFT" && discountPayload) {
+        inv = await updateInvoice(inv._id, discountPayload);
       }
       if (inv.status === "DRAFT") {
         inv = await issueInvoice(inv._id);
@@ -310,6 +322,9 @@ export default function PickupDeliveryPage() {
     },
     onSuccess: () => {
       setBillingVisitId(null);
+      setDiscountVisitId(null);
+      setVisitDiscount(null);
+      setVisitDiscountReason("");
       setErrorMsg(null);
       invalidate();
     },
@@ -1149,23 +1164,42 @@ export default function PickupDeliveryPage() {
 
                   <div className="flex flex-wrap items-center gap-2">
                     {(!activeInvoice || activeInvoice.status === "DRAFT") && v.status !== "COMPLETED" && (
-                      <button
-                        type="button"
-                        disabled={isBillingBusy}
-                        onClick={() =>
-                          createAndIssueBillMutation.mutate({
-                            visitId: v._id,
-                            orderId: linkedOrder._id,
-                            orderRevision: linkedOrder.revision,
-                            pricingStatus: linkedOrder.pricingStatus,
-                            salesOrderId: linkedOrder.salesOrderId,
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#006948] hover:bg-[#00855d] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                      >
-                        <Receipt className="h-3.5 w-3.5" />
-                        {isBillingBusy ? "Creating Bill..." : "Create & Send Bill"}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (discountVisitId === v._id) {
+                              setDiscountVisitId(null);
+                            } else {
+                              setDiscountVisitId(v._id);
+                              setVisitDiscount(null);
+                              setVisitDiscountReason("");
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
+                        >
+                          {discountVisitId === v._id && visitDiscount && visitDiscount.value > 0
+                            ? `Discount: ${visitDiscount.type === "PERCENT" ? `${visitDiscount.value}%` : `₹${visitDiscount.value}`}`
+                            : "+ Give Discount"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBillingBusy}
+                          onClick={() =>
+                            createAndIssueBillMutation.mutate({
+                              visitId: v._id,
+                              orderId: linkedOrder._id,
+                              orderRevision: linkedOrder.revision,
+                              pricingStatus: linkedOrder.pricingStatus,
+                              salesOrderId: linkedOrder.salesOrderId,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#006948] hover:bg-[#00855d] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          <Receipt className="h-3.5 w-3.5" />
+                          {isBillingBusy ? "Creating Bill..." : "Create & Send Bill"}
+                        </button>
+                      </>
                     )}
 
                     {activeInvoice?.status === "ISSUED" &&
@@ -1240,6 +1274,22 @@ export default function PickupDeliveryPage() {
                   </div>
                 </div>
               )}
+              {v.type === "DELIVERY" &&
+                linkedOrder &&
+                v.status !== "COMPLETED" &&
+                v.status !== "CANCELLED" &&
+                discountVisitId === v._id &&
+                (!activeInvoice || activeInvoice.status === "DRAFT") && (
+                  <BillDiscountControl
+                    compact
+                    baseAmount={Number(linkedOrder.billTotal || 0)}
+                    discount={visitDiscount}
+                    reason={visitDiscountReason}
+                    onChangeDiscount={setVisitDiscount}
+                    onChangeReason={setVisitDiscountReason}
+                    onCancel={() => setDiscountVisitId(null)}
+                  />
+                )}
 
               {/* Doorstep Collect & Create Order Form */}
               {collectVisit?.id === v._id && (
@@ -1452,6 +1502,22 @@ export default function PickupDeliveryPage() {
                   </div>
                 </div>
               )}
+              {v.type === "DELIVERY" &&
+                linkedOrder &&
+                v.status !== "COMPLETED" &&
+                v.status !== "CANCELLED" &&
+                discountVisitId === v._id &&
+                (!activeInvoice || activeInvoice.status === "DRAFT") && (
+                  <BillDiscountControl
+                    compact
+                    baseAmount={Number(linkedOrder.billTotal || 0)}
+                    discount={visitDiscount}
+                    reason={visitDiscountReason}
+                    onChangeDiscount={setVisitDiscount}
+                    onChangeReason={setVisitDiscountReason}
+                    onCancel={() => setDiscountVisitId(null)}
+                  />
+                )}
 
               {/* Inline Fail / Reschedule Form (only shown when user clicks Fail or Reschedule) */}
               {activeActionVisit?.id === v._id && (
@@ -1511,6 +1577,22 @@ export default function PickupDeliveryPage() {
                   </button>
                 </div>
               )}
+              {v.type === "DELIVERY" &&
+                linkedOrder &&
+                v.status !== "COMPLETED" &&
+                v.status !== "CANCELLED" &&
+                discountVisitId === v._id &&
+                (!activeInvoice || activeInvoice.status === "DRAFT") && (
+                  <BillDiscountControl
+                    compact
+                    baseAmount={Number(linkedOrder.billTotal || 0)}
+                    discount={visitDiscount}
+                    reason={visitDiscountReason}
+                    onChangeDiscount={setVisitDiscount}
+                    onChangeReason={setVisitDiscountReason}
+                    onCancel={() => setDiscountVisitId(null)}
+                  />
+                )}
             </div>
           );
           })
@@ -1571,6 +1653,10 @@ export default function PickupDeliveryPage() {
         isOpen={Boolean(previewInvoice)}
         invoice={previewInvoice}
         onClose={() => setPreviewInvoice(null)}
+        onInvoiceUpdated={(updated) => {
+          setPreviewInvoice(updated);
+          invalidate();
+        }}
         businessInfo={docProps.businessInfo}
         paymentInstructions={docProps.paymentInstructions}
         design={docProps.design}
