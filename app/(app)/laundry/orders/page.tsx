@@ -51,6 +51,12 @@ import {
   getOrderFlowLabel,
   getServiceLabel,
 } from "../../../../features/laundry/laundry-labels";
+import {
+  DcItemsEditor,
+  createInitialDcItems,
+  toDcItemPayloads,
+  type DcDraftItem,
+} from "../../../../features/laundry/DcItemsEditor";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 
 type StageTab = "ACTIVE" | "NEW" | "WASHING" | "READY" | "DONE";
@@ -92,7 +98,7 @@ export default function LaundryOrdersPage() {
 
   // Collection inputs keyed by groupId
   const [collectGroupInputs, setCollectGroupInputs] = useState<
-    Record<string, { weight: string; note: string; dcVariantId: string; dcPieces: string }>
+    Record<string, { weight: string; note: string; dcItems: DcDraftItem[] }>
   >({});
   const [collectPromise, setCollectPromise] = useState(() => defaultReadyByInput(24));
   const [newPromise, setNewPromise] = useState("");
@@ -224,28 +230,13 @@ export default function LaundryOrdersPage() {
         const entry = collectGroupInputs[g.groupId] || {
           weight: g.collectedQuantity != null ? String(g.collectedQuantity) : (g.receivedQuantity != null ? String(g.receivedQuantity) : ""),
           note: g.garmentCountNote || "",
-          dcVariantId:
-            g.dcItems?.[0]?.itemId ||
-            g.dcItems?.[0]?.productVariantId ||
-            settings?.dcItemRates?.[0]?.itemId ||
-            settings?.dcItemRates?.[0]?.productVariantId ||
-            "",
-          dcPieces: String(g.dcItems?.[0]?.pieces || 1),
+          dcItems: createInitialDcItems(g.dcItems, settings),
         };
         if (g.code === "DC") {
-          const matchedDc = settings?.dcItemRates?.find(
-            (r) => (r.itemId || r.productVariantId || "") === entry.dcVariantId
-          );
           return {
             groupId: g.groupId,
             code: "DC",
-            dcItems: g.dcItems?.length
-              ? g.dcItems
-              : [
-                  matchedDc?.itemId
-                    ? { itemId: matchedDc.itemId, pieces: Number(entry.dcPieces || 1) }
-                    : { productVariantId: entry.dcVariantId, pieces: Number(entry.dcPieces || 1) },
-                ],
+            dcItems: toDcItemPayloads(entry.dcItems, settings),
           };
         }
         return {
@@ -1054,53 +1045,23 @@ export default function LaundryOrdersPage() {
                       const entry = collectGroupInputs[g.groupId] || {
                         weight: g.collectedQuantity != null ? String(g.collectedQuantity) : (g.receivedQuantity != null ? String(g.receivedQuantity) : ""),
                         note: g.garmentCountNote || "",
-                        dcVariantId:
-                          g.dcItems?.[0]?.itemId ||
-                          g.dcItems?.[0]?.productVariantId ||
-                          settings?.dcItemRates?.[0]?.itemId ||
-                          settings?.dcItemRates?.[0]?.productVariantId ||
-                          "",
-                        dcPieces: String(g.dcItems?.[0]?.pieces || 1),
+                        dcItems: createInitialDcItems(g.dcItems, settings),
                       };
                       return (
                         <div key={g.groupId} className="rounded-lg border p-2.5 space-y-1.5">
                           <div className="text-xs font-medium">{getServiceLabel(g.code, settings)}</div>
                           {g.code === "DC" ? (
-                            <div className="grid grid-cols-3 gap-2">
-                              <select
-                                value={entry.dcVariantId}
-                                onChange={(e) =>
-                                  setCollectGroupInputs((prev) => ({
-                                    ...prev,
-                                    [g.groupId]: { ...entry, dcVariantId: e.target.value },
-                                  }))
-                                }
-                                className="col-span-2 rounded border px-2 py-1.5 text-xs bg-background"
-                              >
-                                <option value="">Select item...</option>
-                                {(settings?.dcItemRates || []).map((r, dcIdx) => {
-                                  const dcKey = r.itemId || r.productVariantId || `dc-${dcIdx}`;
-                                  return (
-                                    <option key={dcKey} value={dcKey}>
-                                      {r.label}
-                                    </option>
-                                  );
-                                })}
-                              </select>
-                              <input
-                                type="number"
-                                min={1}
-                                value={entry.dcPieces}
-                                onChange={(e) =>
-                                  setCollectGroupInputs((prev) => ({
-                                    ...prev,
-                                    [g.groupId]: { ...entry, dcPieces: e.target.value },
-                                  }))
-                                }
-                                placeholder="Pieces"
-                                className="rounded border px-2 py-1.5 text-xs"
-                              />
-                            </div>
+                            <DcItemsEditor
+                              compact
+                              items={entry.dcItems}
+                              settings={settings}
+                              onChange={(nextDcItems) =>
+                                setCollectGroupInputs((prev) => ({
+                                  ...prev,
+                                  [g.groupId]: { ...entry, dcItems: nextDcItems },
+                                }))
+                              }
+                            />
                           ) : (
                             <div className="grid grid-cols-2 gap-2">
                               <input

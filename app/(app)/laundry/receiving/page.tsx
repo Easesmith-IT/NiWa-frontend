@@ -24,6 +24,12 @@ import {
   formatHumanDate,
   getServiceLabel,
 } from "../../../../features/laundry/laundry-labels";
+import {
+  DcItemsEditor,
+  createInitialDcItems,
+  toDcItemPayloads,
+  type DcDraftItem,
+} from "../../../../features/laundry/DcItemsEditor";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 
 type DateFilterPreset = "TODAY" | "YESTERDAY" | "LAST_7_DAYS" | "ALL" | "CUSTOM";
@@ -79,7 +85,7 @@ export default function LaundryReceivingPage() {
   const [page, setPage] = useState(1);
   const [tagLookupError, setTagLookupError] = useState<string | null>(null);
   const [groupInputs, setGroupInputs] = useState<
-    Record<string, { receivedKg: string; garmentCount: string; dcVariantId: string; dcPieces: string; discrepancyReason: string }>
+    Record<string, { receivedKg: string; garmentCount: string; dcItems: DcDraftItem[]; discrepancyReason: string }>
   >({});
   const [promisedReturnAt, setPromisedReturnAt] = useState(() => defaultReadyByInput(24));
   const printFrame = useRef<HTMLIFrameElement>(null);
@@ -178,29 +184,14 @@ export default function LaundryReceivingPage() {
                 ? String(g.receivedQuantity)
                 : "",
           garmentCount: defaultCount != null ? String(defaultCount) : "",
-          dcVariantId:
-            g.dcItems?.[0]?.itemId ||
-            g.dcItems?.[0]?.productVariantId ||
-            settings?.dcItemRates?.[0]?.itemId ||
-            settings?.dcItemRates?.[0]?.productVariantId ||
-            "",
-          dcPieces: String(g.dcItems?.[0]?.pieces || 1),
+          dcItems: createInitialDcItems(g.dcItems, settings),
           discrepancyReason: "",
         };
         if (g.code === "DC") {
-          const matchedDc = settings?.dcItemRates?.find(
-            (r) => (r.itemId || r.productVariantId || "") === entry.dcVariantId
-          );
           return {
             groupId: g.groupId,
             code: "DC",
-            dcItems: g.dcItems?.length
-              ? g.dcItems
-              : [
-                  matchedDc?.itemId
-                    ? { itemId: matchedDc.itemId, pieces: Number(entry.dcPieces || 1) }
-                    : { productVariantId: entry.dcVariantId, pieces: Number(entry.dcPieces || 1) },
-                ],
+            dcItems: toDcItemPayloads(entry.dcItems, settings),
             discrepancyReason: entry.discrepancyReason || undefined,
           };
         }
@@ -613,13 +604,7 @@ export default function LaundryReceivingPage() {
                               ? String(g.receivedQuantity)
                               : "",
                         garmentCount: defaultCount != null ? String(defaultCount) : "",
-                        dcVariantId:
-                          g.dcItems?.[0]?.itemId ||
-                          g.dcItems?.[0]?.productVariantId ||
-                          settings?.dcItemRates?.[0]?.itemId ||
-                          settings?.dcItemRates?.[0]?.productVariantId ||
-                          "",
-                        dcPieces: String(g.dcItems?.[0]?.pieces || 1),
+                        dcItems: createInitialDcItems(g.dcItems, settings),
                         discrepancyReason: "",
                       };
                       return (
@@ -627,41 +612,19 @@ export default function LaundryReceivingPage() {
                           <div className="text-xs font-semibold">{getServiceLabel(g.code, settings)}</div>
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                             {g.code === "DC" ? (
-                              <>
-                                <select
-                                  value={entry.dcVariantId}
-                                  onChange={(e) =>
+                              <div className="md:col-span-2">
+                                <DcItemsEditor
+                                  compact
+                                  items={entry.dcItems}
+                                  settings={settings}
+                                  onChange={(nextDcItems) =>
                                     setGroupInputs((prev) => ({
                                       ...prev,
-                                      [g.groupId]: { ...entry, dcVariantId: e.target.value },
+                                      [g.groupId]: { ...entry, dcItems: nextDcItems },
                                     }))
                                   }
-                                  className="rounded-lg border px-2.5 py-2 text-xs bg-background"
-                                >
-                                  <option value="">Choose item...</option>
-                                  {(settings?.dcItemRates || []).map((r, dcIdx) => {
-                                    const dcKey = r.itemId || r.productVariantId || `dc-${dcIdx}`;
-                                    return (
-                                      <option key={dcKey} value={dcKey}>
-                                        {r.label} (₹{r.ratePerPiece})
-                                      </option>
-                                    );
-                                  })}
-                                </select>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  value={entry.dcPieces}
-                                  onChange={(e) =>
-                                    setGroupInputs((prev) => ({
-                                      ...prev,
-                                      [g.groupId]: { ...entry, dcPieces: e.target.value },
-                                    }))
-                                  }
-                                  placeholder="No. of pieces"
-                                  className="rounded-lg border px-2.5 py-2 text-xs bg-background"
                                 />
-                              </>
+                              </div>
                             ) : (
                               <>
                                 <label className="text-[11px] text-muted-foreground">

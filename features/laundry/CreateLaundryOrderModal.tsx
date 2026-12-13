@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Camera, Calendar, Check, ChevronDown, ChevronUp, FileText, Minus, Plus, Search, Store, Tag, Trash2, Truck, UserPlus, X, Zap } from "lucide-react";
 import {
@@ -12,6 +11,13 @@ import {
   type LaundrySettings,
 } from "./laundry-api";
 import { defaultReadyByInput, formatHumanDate, getServiceLabel } from "./laundry-labels";
+import {
+  DcItemsEditor,
+  createDefaultDcItem,
+  findDcRate,
+  toDcItemPayloads,
+  type DcDraftItem,
+} from "./DcItemsEditor";
 import { addPersonAddress, createPerson } from "../people/people.api";
 import {
   DEFAULT_COUNTRY_CODE,
@@ -78,8 +84,7 @@ interface DraftGroupRow {
   weight: string;
   garmentCount: string;
   garmentNote: string;
-  dcVariantId: string;
-  dcPieces: string;
+  dcItems: DcDraftItem[];
   isUrgent: boolean;
   customRate: string;
   overrideReason: string;
@@ -180,14 +185,13 @@ export function CreateLaundryOrderModal({
   const [showCustomDate, setShowCustomDate] = useState(false);
 
   // Service groups
-  const [draftGroups, setDraftGroups] = useState<DraftGroupRow[]>([
+  const [draftGroups, setDraftGroups] = useState<DraftGroupRow[]>(() => [
     {
       code: "WI",
       weight: "",
       garmentCount: "",
       garmentNote: "",
-      dcVariantId: "",
-      dcPieces: "1",
+      dcItems: [createDefaultDcItem(settings)],
       isUrgent: false,
       customRate: "",
       overrideReason: "",
@@ -311,6 +315,15 @@ export function CreateLaundryOrderModal({
     if (hasMissingMeasure) {
       missingRequirements.push("Enter weight and number of clothes to print tags now");
     }
+    const hasInvalidDc = draftGroups.some(
+      (g) =>
+        g.code === "DC" &&
+        (g.dcItems.length === 0 ||
+          g.dcItems.some((item) => !item.dcVariantId || !(Number(item.dcPieces) >= 1)))
+    );
+    if (hasInvalidDc) {
+      missingRequirements.push("Pick at least one Dry Clean item and piece count");
+    }
   }
 
   const createMutation = useMutation({
@@ -320,34 +333,18 @@ export function CreateLaundryOrderModal({
       }
 
       const serviceGroups = draftGroups.map((g) => {
-        const hasCustomRate = g.customRate.trim() !== "";
-        const parsedCustomRate = hasCustomRate ? Number(g.customRate) : null;
-        if (hasCustomRate && (!Number.isFinite(parsedCustomRate) || (parsedCustomRate as number) < 0)) {
-          throw new Error("Enter a valid non-negative price");
-        }
         const row: Record<string, unknown> = {
           code: g.code,
           priority: orderPriority === "URGENT" || g.isUrgent ? "URGENT" : "NORMAL",
         };
         if (g.code === "DC") {
-          const selectedDc =
-            settings?.dcItemRates?.find((r) => (r.itemId || r.productVariantId || "") === g.dcVariantId) ||
-            settings?.dcItemRates?.[0];
-          if (selectedDc) {
-            row.dcItems = [
-              {
-                ...(selectedDc.itemId
-                  ? { itemId: selectedDc.itemId }
-                  : { productVariantId: selectedDc.productVariantId }),
-                pieces: Number(g.dcPieces || 1),
-                ...(hasCustomRate ? { agreedRate: parsedCustomRate } : {}),
-                ...(hasCustomRate && g.overrideReason.trim()
-                  ? { priceOverrideReason: g.overrideReason.trim() }
-                  : {}),
-              },
-            ];
-          }
+          row.dcItems = toDcItemPayloads(g.dcItems, settings, { includePriceOverride: true });
         } else {
+          const hasCustomRate = g.customRate.trim() !== "";
+          const parsedCustomRate = hasCustomRate ? Number(g.customRate) : null;
+          if (hasCustomRate && (!Number.isFinite(parsedCustomRate) || (parsedCustomRate as number) < 0)) {
+            throw new Error("Enter a valid non-negative price");
+          }
           if (g.weight && Number(g.weight) > 0) {
             row.collectedQuantity = Number(g.weight);
             row.receivedQuantity = Number(g.weight);
@@ -432,17 +429,20 @@ export function CreateLaundryOrderModal({
 
     for (const g of draftGroups) {
       if (g.code === "DC") {
-        const dcItem =
-          settings?.dcItemRates?.find((r) => (r.itemId || r.productVariantId || "") === g.dcVariantId) ||
-          settings?.dcItemRates?.[0];
-        const pieces = Math.max(1, Number(g.dcPieces || 1));
-        if (dcItem) {
-          const hasCustom = g.customRate.trim() !== "" && Number.isFinite(Number(g.customRate)) && Number(g.customRate) >= 0;
-          const rate = hasCustom ? Number(g.customRate) : dcItem.ratePerPiece;
-          const amt = pieces * rate;
-          baseSubtotal += amt;
-          totalUnits += pieces;
-          lines.push({ label: `${dcItem.label} (${pieces} × ₹${rate})`, amount: amt });
+        for (const item of g.dcItems) {
+          const dcItem = findDcRate(settings, item.dcVariantId);
+          const pieces = Math.max(1, Number(item.dcPieces || 1));
+          if (dcItem) {
+            const hasCustom =
+              item.customRate.trim() !== "" &&
+              Number.isFinite(Number(item.customRate)) &&
+              Number(item.customRate) >= 0;
+            const rate = hasCustom ? Number(item.customRate) : dcItem.ratePerPiece;
+            const amt = pieces * rate;
+            baseSubtotal += amt;
+            totalUnits += pieces;
+            lines.push({ label: `${dcItem.label} (${pieces} × ₹${rate})`, amount: amt });
+          }
         }
       } else {
         const mapping = settings?.serviceMappings?.find((m) => m.code === g.code);
@@ -962,8 +962,7 @@ export function CreateLaundryOrderModal({
                       weight: "",
                       garmentCount: "",
                       garmentNote: "",
-                      dcVariantId: "",
-                      dcPieces: "1",
+                      dcItems: [createDefaultDcItem(settings)],
                       isUrgent: false,
                       customRate: "",
                       overrideReason: "",
@@ -979,7 +978,6 @@ export function CreateLaundryOrderModal({
             {draftGroups.map((g, idx) => {
               const weightNum = Number(g.weight || 0);
               const clothCountNum = Number(g.garmentCount || 0);
-              const dcPiecesNum = Math.max(1, Number(g.dcPieces || 1));
 
               return (
                 <div key={idx} className="rounded-xl border p-3.5 space-y-3.5 bg-muted/20">
@@ -995,20 +993,35 @@ export function CreateLaundryOrderModal({
                             ? `₹${m.ratePerUnit}/kg`
                             : "By kg";
                         const selected = g.code === code;
+                        const usedElsewhere = usedCodes.has(code) && !selected;
                         return (
                           <button
                             key={code}
                             type="button"
+                            disabled={usedElsewhere}
                             onClick={() =>
                               setDraftGroups((prev) =>
                                 prev.map((row, i) =>
-                                  i === idx ? { ...row, code, customRate: "", overrideReason: "" } : row
+                                  i === idx
+                                    ? {
+                                        ...row,
+                                        code,
+                                        dcItems:
+                                          code === "DC" && row.dcItems.length === 0
+                                            ? [createDefaultDcItem(settings)]
+                                            : row.dcItems,
+                                        customRate: "",
+                                        overrideReason: "",
+                                      }
+                                    : row
                                 )
                               )
                             }
                             className={`rounded-lg border px-3 py-2 text-left transition-colors ${
                               selected
                                 ? "border-primary bg-primary/5"
+                                : usedElsewhere
+                                ? "bg-muted/30 opacity-45 cursor-not-allowed"
                                 : "bg-background hover:bg-muted/50"
                             }`}
                           >
@@ -1051,72 +1064,16 @@ export function CreateLaundryOrderModal({
                   </div>
 
                   {g.code === "DC" ? (
-                    (settings?.dcItemRates?.length || 0) === 0 ? (
-                      <div className="text-xs text-amber-700">
-                        No Dry Clean items set up yet.{" "}
-                        <Link href="/laundry/settings" className="underline font-medium">
-                          Add prices in Settings
-                        </Link>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        <select
-                          value={g.dcVariantId}
-                          onChange={(e) =>
-                            setDraftGroups((prev) =>
-                              prev.map((row, i) =>
-                                i === idx
-                                  ? { ...row, dcVariantId: e.target.value, customRate: "", overrideReason: "" }
-                                  : row
-                              )
-                            )
-                          }
-                          className="w-full rounded-xl border px-3.5 py-3 text-sm font-semibold bg-background"
-                        >
-                          <option value="">Choose Dry Clean item (e.g. Suit, Saree)...</option>
-                          {settings?.dcItemRates.map((r, dcIdx) => {
-                            const dcKey = r.itemId || r.productVariantId || `dc-${dcIdx}`;
-                            return (
-                              <option key={dcKey} value={dcKey}>
-                                {r.label} — ₹{r.ratePerPiece}
-                              </option>
-                            );
-                          })}
-                        </select>
-                        <div className="flex items-center justify-between rounded-xl border bg-background px-3 py-2">
-                          <span className="text-xs font-semibold text-muted-foreground">How many pieces?</span>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraftGroups((prev) =>
-                                  prev.map((row, i) =>
-                                    i === idx ? { ...row, dcPieces: String(Math.max(1, dcPiecesNum - 1)) } : row
-                                  )
-                                )
-                              }
-                              className="flex h-9 w-9 items-center justify-center rounded-lg border bg-muted/40 hover:bg-muted"
-                            >
-                              <Minus className="h-4 w-4" />
-                            </button>
-                            <span className="w-8 text-center text-sm font-bold">{dcPiecesNum}</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraftGroups((prev) =>
-                                  prev.map((row, i) =>
-                                    i === idx ? { ...row, dcPieces: String(dcPiecesNum + 1) } : row
-                                  )
-                                )
-                              }
-                              className="flex h-9 w-9 items-center justify-center rounded-lg border bg-muted/40 hover:bg-muted"
-                            >
-                              <Plus className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )
+                    <DcItemsEditor
+                      items={g.dcItems}
+                      settings={settings}
+                      allowPriceOverride
+                      onChange={(nextDcItems) =>
+                        setDraftGroups((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, dcItems: nextDcItems } : row))
+                        )
+                      }
+                    />
                   ) : (
                     <div className="space-y-3">
                       {/* Weight quick chips + stepper */}
@@ -1294,17 +1251,11 @@ export function CreateLaundryOrderModal({
                     </div>
                   )}
 
-                  {/* Per-order price override */}
-                  {(() => {
+                  {/* Per-order price override (KG services; DC uses per-item pricing above) */}
+                  {g.code !== "DC" && (() => {
                     const defaultRate =
-                      g.code === "DC"
-                        ? (
-                            settings?.dcItemRates?.find(
-                              (r) => (r.itemId || r.productVariantId || "") === g.dcVariantId
-                            ) || settings?.dcItemRates?.[0]
-                          )?.ratePerPiece ?? null
-                        : settings?.serviceMappings?.find((m) => m.code === g.code)?.ratePerUnit ?? null;
-                    const unitLabel = g.code === "DC" ? "pc" : "kg";
+                      settings?.serviceMappings?.find((m) => m.code === g.code)?.ratePerUnit ?? null;
+                    const unitLabel = "kg";
                     const isModified =
                       g.customRate.trim() !== "" &&
                       defaultRate !== null &&

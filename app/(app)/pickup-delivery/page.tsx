@@ -45,6 +45,13 @@ import { listPeople } from "../../../features/people/people.api";
 import { formatCustomerAddress } from "../../../lib/utils/google-maps-link";
 import { LaundryStageNav } from "../../../features/laundry/LaundryStageNav";
 import { defaultReadyByInput, formatHumanDate, getLocalDayRange, getServiceLabel } from "../../../features/laundry/laundry-labels";
+import {
+  DcItemsEditor,
+  createDefaultDcItem,
+  findDcRate,
+  toDcItemPayloads,
+  type DcDraftItem,
+} from "../../../features/laundry/DcItemsEditor";
 import { useWorkspace } from "../../../lib/workspace/workspace-context";
 import { apiClient } from "../../../lib/api/api-client";
 import {
@@ -162,8 +169,8 @@ export default function PickupDeliveryPage() {
   // Doorstep Collect & Create Order state (for standalone PICKUP visits)
   const [collectVisit, setCollectVisit] = useState<{ id: string; revision: number } | null>(null);
   const [collectGroups, setCollectGroups] = useState<
-    Array<{ service: LaundryServiceCode; weight: string; clothes: string; dcVariantId: string; dcPieces: string }>
-  >([{ service: "WI", weight: "", clothes: "", dcVariantId: "", dcPieces: "1" }]);
+    Array<{ service: LaundryServiceCode; weight: string; clothes: string; dcItems: DcDraftItem[] }>
+  >([{ service: "WI", weight: "", clothes: "", dcItems: [] }]);
   const [collectUrgent, setCollectUrgent] = useState(false);
   const [collectReadyBy, setCollectReadyBy] = useState(() => defaultReadyByInput(24));
 
@@ -372,21 +379,7 @@ export default function PickupDeliveryPage() {
         cg.service === "DC"
           ? {
               code: "DC",
-              dcItems: (() => {
-                const selectedDc =
-                  settings?.dcItemRates?.find(
-                    (r: any) => (r.itemId || r.productVariantId || "") === cg.dcVariantId
-                  ) || settings?.dcItemRates?.[0];
-                if (!selectedDc) return [];
-                return [
-                  {
-                    ...(selectedDc.itemId
-                      ? { itemId: selectedDc.itemId }
-                      : { productVariantId: selectedDc.productVariantId }),
-                    pieces: Number(cg.dcPieces || 1),
-                  },
-                ];
-              })(),
+              dcItems: toDcItemPayloads(cg.dcItems, settings),
             }
           : {
               code: cg.service,
@@ -404,7 +397,7 @@ export default function PickupDeliveryPage() {
     },
     onSuccess: () => {
       setCollectVisit(null);
-      setCollectGroups([{ service: "WI", weight: "", clothes: "", dcVariantId: "", dcPieces: "1" }]);
+      setCollectGroups([{ service: "WI", weight: "", clothes: "", dcItems: [] }]);
       setErrorMsg(null);
       qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
       invalidate();
@@ -1257,29 +1250,50 @@ export default function PickupDeliveryPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
+                      disabled={collectGroups.length >= 5}
+                      onClick={() => {
+                        const used = new Set(collectGroups.map((g) => g.service));
+                        const nextCode = (["WI", "PL", "WF", "SI", "DC"] as LaundryServiceCode[]).find((c) => !used.has(c));
+                        if (!nextCode) return;
                         setCollectGroups((prev) => [
                           ...prev,
-                          { service: "DC", weight: "", clothes: "", dcVariantId: "", dcPieces: "1" },
-                        ])
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                          {
+                            service: nextCode,
+                            weight: "",
+                            clothes: "",
+                            dcItems: nextCode === "DC" ? [createDefaultDcItem(settings)] : [],
+                          },
+                        ]);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-muted disabled:opacity-50"
                     >
                       <Plus className="h-3 w-3" /> Add Another Service
                     </button>
                   </div>
                   <div className="space-y-2">
-                    {collectGroups.map((cg, idx) => (
-                      <div key={idx} className="grid grid-cols-1 md:grid-cols-4 gap-2 items-center">
+                    {collectGroups.map((cg, idx) => {
+                      const usedCodes = new Set(collectGroups.map((g) => g.service));
+                      return (
+                      <div key={idx} className="grid grid-cols-1 md:grid-cols-4 gap-2 items-start">
                         <select
                           value={cg.service}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextService = e.target.value as LaundryServiceCode;
                             setCollectGroups((prev) =>
                               prev.map((row, i) =>
-                                i === idx ? { ...row, service: e.target.value as LaundryServiceCode } : row
+                                i === idx
+                                  ? {
+                                      ...row,
+                                      service: nextService,
+                                      dcItems:
+                                        nextService === "DC" && row.dcItems.length === 0
+                                          ? [createDefaultDcItem(settings)]
+                                          : row.dcItems,
+                                    }
+                                  : row
                               )
-                            )
-                          }
+                            );
+                          }}
                           className="h-10 rounded-lg border px-2.5 bg-background"
                         >
                           {(["WI", "PL", "WF", "SI", "DC"] as LaundryServiceCode[]).map((code) => {
@@ -1288,51 +1302,27 @@ export default function PickupDeliveryPage() {
                               code !== "DC" && mapping?.ratePerUnit != null
                                 ? ` (₹${mapping.ratePerUnit}/kg)`
                                 : "";
+                            const usedElsewhere = usedCodes.has(code) && cg.service !== code;
                             return (
-                              <option key={code} value={code}>
+                              <option key={code} value={code} disabled={usedElsewhere}>
                                 {getServiceLabel(code, settings)}{rateHint}
                               </option>
                             );
                           })}
                         </select>
                         {cg.service === "DC" ? (
-                          <>
-                            <select
-                              value={
-                                cg.dcVariantId ||
-                                settings?.dcItemRates?.[0]?.itemId ||
-                                settings?.dcItemRates?.[0]?.productVariantId ||
-                                ""
-                              }
-                              onChange={(e) =>
+                          <div className="md:col-span-2">
+                            <DcItemsEditor
+                              compact
+                              items={cg.dcItems}
+                              settings={settings}
+                              onChange={(nextDcItems) =>
                                 setCollectGroups((prev) =>
-                                  prev.map((row, i) => (i === idx ? { ...row, dcVariantId: e.target.value } : row))
+                                  prev.map((row, i) => (i === idx ? { ...row, dcItems: nextDcItems } : row))
                                 )
                               }
-                              className="h-10 rounded-lg border px-2.5 bg-background"
-                            >
-                              {(settings?.dcItemRates || []).map((r, dcIdx) => {
-                                const dcKey = r.itemId || r.productVariantId || `dc-${dcIdx}`;
-                                return (
-                                  <option key={dcKey} value={dcKey}>
-                                    {r.label} (₹{r.ratePerPiece})
-                                  </option>
-                                );
-                              })}
-                            </select>
-                            <input
-                              type="number"
-                              min={1}
-                              value={cg.dcPieces}
-                              onChange={(e) =>
-                                setCollectGroups((prev) =>
-                                  prev.map((row, i) => (i === idx ? { ...row, dcPieces: e.target.value } : row))
-                                )
-                              }
-                              placeholder="No. of pieces *"
-                              className="h-10 rounded-lg border px-2.5 bg-background"
                             />
-                          </>
+                          </div>
                         ) : (
                           <>
                             <input
@@ -1385,7 +1375,8 @@ export default function PickupDeliveryPage() {
                           )}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div className="flex flex-wrap items-center gap-3">
@@ -1401,22 +1392,20 @@ export default function PickupDeliveryPage() {
                         const est = computeOrderEstimate(
                           collectGroups.map((cg) => {
                             if (cg.service === "DC") {
-                              const selectedDc =
-                                settings?.dcItemRates?.find(
-                                  (r: any) => (r.itemId || r.productVariantId || "") === cg.dcVariantId
-                                ) || settings?.dcItemRates?.[0];
                               return {
                                 code: "DC",
-                                dcItems: selectedDc
-                                  ? [
-                                      {
-                                        ...(selectedDc.itemId
-                                          ? { itemId: selectedDc.itemId }
-                                          : { productVariantId: selectedDc.productVariantId }),
-                                        pieces: Math.max(0, Number(cg.dcPieces || 0)),
-                                      },
-                                    ]
-                                  : [],
+                                dcItems: cg.dcItems
+                                  .map((item) => {
+                                    const selectedDc = findDcRate(settings, item.dcVariantId);
+                                    if (!selectedDc) return null;
+                                    return {
+                                      ...(selectedDc.itemId
+                                        ? { itemId: selectedDc.itemId }
+                                        : { productVariantId: selectedDc.productVariantId }),
+                                      pieces: Math.max(0, Number(item.dcPieces || 0)),
+                                    };
+                                  })
+                                  .filter((x): x is NonNullable<typeof x> => x !== null),
                               };
                             }
                             return {
