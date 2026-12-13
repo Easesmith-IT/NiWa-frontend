@@ -65,7 +65,7 @@ import {
   type InvoiceItem,
   type PaymentMethod,
 } from "../../../lib/api/sales-api";
-import { BillDiscountControl } from "../../../components/sales/BillDiscountControl";
+import { BillDiscountControl, computeBillDiscountPreview } from "../../../components/sales/BillDiscountControl";
 import { InvoicePrintPreviewModal } from "../../../components/sales/InvoicePrintPreviewModal";
 import { mapInvoiceSettingsToDocumentProps } from "../../../lib/utils/invoice-settings-mapper";
 import { queryKeys } from "../../../lib/api/query-keys";
@@ -179,6 +179,9 @@ export default function PickupDeliveryPage() {
   >([{ service: "WI", weight: "", clothes: "", dcItems: [] }]);
   const [collectUrgent, setCollectUrgent] = useState(false);
   const [collectReadyBy, setCollectReadyBy] = useState(() => defaultReadyByInput(24));
+  const [showCollectDiscount, setShowCollectDiscount] = useState(false);
+  const [collectDiscount, setCollectDiscount] = useState<BillDiscountInput | null>(null);
+  const [collectDiscountReason, setCollectDiscountReason] = useState("");
 
   // Inline modal state for Failed or Reschedule (only shown when clicked!)
   const [activeActionVisit, setActiveActionVisit] = useState<{
@@ -407,12 +410,17 @@ export default function PickupDeliveryPage() {
         expectedRevision: collectVisit.revision,
         priority: collectUrgent ? "URGENT" : "NORMAL",
         promisedReturnAt: collectReadyBy ? new Date(collectReadyBy).toISOString() : undefined,
+        discount: collectDiscount && collectDiscount.value > 0 ? collectDiscount : undefined,
+        discountReason: collectDiscountReason.trim() || undefined,
         serviceGroups,
       });
     },
     onSuccess: () => {
       setCollectVisit(null);
       setCollectGroups([{ service: "WI", weight: "", clothes: "", dcItems: [] }]);
+      setShowCollectDiscount(false);
+      setCollectDiscount(null);
+      setCollectDiscountReason("");
       setErrorMsg(null);
       qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
       invalidate();
@@ -1468,18 +1476,32 @@ export default function PickupDeliveryPage() {
                           taxRatePercent,
                         );
                         if (est.total <= 0) return null;
+                        const { discountAmount, finalAmount } = computeBillDiscountPreview(est.subtotal, collectDiscount);
+                        const discountedTax =
+                          taxRatePercent > 0 ? Number(((finalAmount * taxRatePercent) / 100).toFixed(2)) : 0;
+                        const finalTotal = Number((finalAmount + discountedTax).toFixed(2));
                         const details: string[] = [];
                         if (est.urgentFee > 0) details.push(`incl. ₹${formatRupees(est.urgentFee)} urgent`);
-                        if (est.taxAmount > 0) details.push(`₹${formatRupees(est.subtotal)} + ₹${formatRupees(est.taxAmount)} tax ${taxRatePercent}%`);
+                        if (discountAmount > 0) details.push(`-₹${formatRupees(discountAmount)} discount`);
+                        if (discountedTax > 0) details.push(`+₹${formatRupees(discountedTax)} tax ${taxRatePercent}%`);
                         return (
                           <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-bold text-[#005137]">
-                            Estimated Price: ₹{formatRupees(est.total)}
+                            Estimated Price: ₹{formatRupees(finalTotal)}
                             {details.length > 0 ? ` (${details.join(", ")})` : ""}
                           </span>
                         );
                       })()}
                     </div>
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowCollectDiscount((v) => !v)}
+                        className="rounded-lg border px-2.5 py-1.5 bg-background text-xs font-medium hover:bg-muted"
+                      >
+                        {collectDiscount && collectDiscount.value > 0
+                          ? `Discount: ${collectDiscount.type === "PERCENT" ? `${collectDiscount.value}%` : `₹${collectDiscount.value}`}`
+                          : "+ Give Discount"}
+                      </button>
                       <button
                         type="button"
                         onClick={() => setCollectVisit(null)}
@@ -1500,6 +1522,28 @@ export default function PickupDeliveryPage() {
                       </button>
                     </div>
                   </div>
+                  {showCollectDiscount && (
+                    <BillDiscountControl
+                      compact
+                      baseAmount={
+                        computeOrderEstimate(
+                          collectGroups.map((cg) =>
+                            cg.service === "DC"
+                              ? { code: "DC" as const, dcItems: toDcItemPayloads(cg.dcItems, settings) as any }
+                              : { code: cg.service, collectedQuantity: Math.max(0, Number(cg.weight || 0)) }
+                          ),
+                          settings,
+                          collectUrgent,
+                          0
+                        ).subtotal
+                      }
+                      discount={collectDiscount}
+                      reason={collectDiscountReason}
+                      onChangeDiscount={setCollectDiscount}
+                      onChangeReason={setCollectDiscountReason}
+                      onCancel={() => setShowCollectDiscount(false)}
+                    />
+                  )}
                 </div>
               )}
               {v.type === "DELIVERY" &&

@@ -78,6 +78,9 @@ export interface LaundryOrder {
   lifecycle: LaundryOrderLifecycle;
   pricingStatus: "PENDING" | "CONFIRMED";
   urgentSurchargeAmount: number;
+  discountType?: "PERCENT" | "FIXED" | null;
+  discountValue?: number;
+  discountReason?: string | null;
   salesOrderId?: string | null;
   billTotal?: number | null;
   billPaid?: boolean;

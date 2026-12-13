@@ -156,6 +156,15 @@ export default function LaundryPackingPage() {
   const activeInvoice =
     (orderInvoicesData?.data || []).find((inv) => inv.status === "ISSUED" || inv.status === "DRAFT") || null;
 
+  useEffect(() => {
+    const ord = detail?.order;
+    if (!ord || activeInvoice) return;
+    if (ord.discountType && (ord.discountValue ?? 0) > 0) {
+      setBillDiscount({ type: ord.discountType, value: ord.discountValue ?? 0 });
+      setBillDiscountReason(ord.discountReason || "");
+    }
+  }, [detail?.order?._id, detail?.order?.discountType, detail?.order?.discountValue, activeInvoice]);
+
   const { data: invoiceSettings } = useQuery({
     queryKey: ["invoice-settings", workspaceId],
     queryFn: () => getInvoiceSettings(),

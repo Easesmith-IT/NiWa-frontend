@@ -27,7 +27,8 @@ import {
 } from "../../components/ui/phone-input";
 import { uploadMedia } from "../media/media.api";
 import { apiClient } from "../../lib/api/api-client";
-import { getInvoiceSettings } from "../../lib/api/sales-api";
+import { getInvoiceSettings, type BillDiscountInput } from "../../lib/api/sales-api";
+import { BillDiscountControl, computeBillDiscountPreview } from "../../components/sales/BillDiscountControl";
 import { queryKeys } from "../../lib/api/query-keys";
 import type { CrmAddress } from "../../lib/api/api-types";
 import { formatCustomerAddress, parseCoordinatesFromInput } from "../../lib/utils/google-maps-link";
@@ -183,6 +184,9 @@ export function CreateLaundryOrderModal({
   const [promisedReturnAt, setPromisedReturnAt] = useState(() => presetReadyByInput(1, 18));
   const [readyPreset, setReadyPreset] = useState<"TODAY" | "TOMORROW" | "2DAYS" | "CUSTOM">("TOMORROW");
   const [showCustomDate, setShowCustomDate] = useState(false);
+  const [showDiscountBox, setShowDiscountBox] = useState(false);
+  const [orderDiscount, setOrderDiscount] = useState<BillDiscountInput | null>(null);
+  const [orderDiscountReason, setOrderDiscountReason] = useState("");
 
   // Service groups
   const [draftGroups, setDraftGroups] = useState<DraftGroupRow[]>(() => [
@@ -377,6 +381,8 @@ export function CreateLaundryOrderModal({
         promisedReturnAt: promisedReturnAt ? new Date(promisedReturnAt).toISOString() : undefined,
         priority: orderPriority,
         serviceGroups,
+        discount: orderDiscount && orderDiscount.value > 0 ? orderDiscount : undefined,
+        discountReason: orderDiscountReason.trim() || undefined,
         photoMediaIds: photos.map((p) => p.id),
         notes: notes.trim() || undefined,
       });
@@ -474,9 +480,18 @@ export function CreateLaundryOrderModal({
     }
 
     const subtotal = Number((baseSubtotal + urgentSurcharge).toFixed(2));
-    const gst = Number(((subtotal * taxRatePercent) / 100).toFixed(2));
-    const total = Number((subtotal + gst).toFixed(2));
-    return { lines, urgentSurcharge: Number(urgentSurcharge.toFixed(2)), subtotal, gst, total };
+    const { discountAmount, finalAmount: netSubtotal } = computeBillDiscountPreview(subtotal, orderDiscount);
+    const gst = Number(((netSubtotal * taxRatePercent) / 100).toFixed(2));
+    const total = Number((netSubtotal + gst).toFixed(2));
+    return {
+      lines,
+      urgentSurcharge: Number(urgentSurcharge.toFixed(2)),
+      subtotal,
+      discountAmount,
+      netSubtotal,
+      gst,
+      total,
+    };
   })();
 
   const isWalkIn = arrivalMethod === "COUNTER_DROP_OFF" && returnMethod === "COUNTER_COLLECTION";
@@ -1338,6 +1353,20 @@ export function CreateLaundryOrderModal({
               </label>
               <button
                 type="button"
+                onClick={() => setShowDiscountBox((v) => !v)}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold hover:bg-muted ${
+                  showDiscountBox || (orderDiscount && orderDiscount.value > 0)
+                    ? "border-primary bg-primary/5 text-primary"
+                    : ""
+                }`}
+              >
+                <Tag className="h-4 w-4" />
+                {orderDiscount && orderDiscount.value > 0
+                  ? `Discount: ${orderDiscount.type === "PERCENT" ? `${orderDiscount.value}%` : `₹${orderDiscount.value}`}`
+                  : "+ Give Discount"}
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowOptionalExtras((v) => !v)}
                 className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold hover:bg-muted ${
                   showOptionalExtras || notes ? "border-primary bg-primary/5 text-primary" : ""
@@ -1416,6 +1445,18 @@ export function CreateLaundryOrderModal({
             )}
           </div>
 
+          {showDiscountBox && (
+            <BillDiscountControl
+              compact
+              baseAmount={priceEstimate.subtotal}
+              discount={orderDiscount}
+              reason={orderDiscountReason}
+              onChangeDiscount={setOrderDiscount}
+              onChangeReason={setOrderDiscountReason}
+              onCancel={() => setShowDiscountBox(false)}
+            />
+          )}
+
           {/* Live Price Preview */}
           {priceEstimate.lines.length > 0 && (
             <div className="rounded-2xl border-2 border-emerald-500/30 bg-emerald-50/40 p-3.5 space-y-1.5 text-xs">
@@ -1429,6 +1470,15 @@ export function CreateLaundryOrderModal({
                 <div className="flex justify-between text-amber-700 font-medium">
                   <span>Urgent / Fast Fee</span>
                   <span>₹{priceEstimate.urgentSurcharge.toFixed(2)}</span>
+                </div>
+              )}
+              {priceEstimate.discountAmount > 0 && (
+                <div className="flex justify-between text-emerald-700 font-medium">
+                  <span>
+                    Discount
+                    {orderDiscount?.type === "PERCENT" ? ` (${orderDiscount.value}%)` : ""}
+                  </span>
+                  <span>-₹{priceEstimate.discountAmount.toFixed(2)}</span>
                 </div>
               )}
               <div className="flex justify-between border-t pt-2 font-bold text-foreground text-base">
