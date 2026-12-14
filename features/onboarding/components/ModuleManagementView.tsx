@@ -20,7 +20,9 @@ import { useWorkspaceExperience } from "../../../lib/workspace/use-workspace-exp
 import { useUpdateModuleStatusMutation } from "../onboarding.queries";
 import type { WorkspaceModuleView } from "../onboarding.types";
 
-export const ModuleManagementView: React.FC = () => {
+export const ModuleManagementView: React.FC<{ embedded?: boolean }> = ({
+  embedded = false,
+}) => {
   const router = useRouter();
   const {
     modules,
@@ -125,26 +127,28 @@ export const ModuleManagementView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <Link className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" href="/settings">
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Settings
-          </Link>
-          <h1 className="mt-1 text-xl font-semibold text-foreground">{copy.nav.modules}</h1>
-          <p className="text-xs text-muted-foreground">
-            Manage optional tools for your workspace. Turning off a tool preserves all existing data.
-          </p>
+      {!embedded ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <Link className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" href="/settings">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Settings
+            </Link>
+            <h1 className="mt-1 text-xl font-semibold text-foreground">{copy.nav.modules}</h1>
+            <p className="text-xs text-muted-foreground">
+              Manage optional tools for your workspace. Turning off a tool preserves all existing data.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link href="/onboarding">
+              <Button size="sm" type="button" variant="secondary">
+                <Wrench className="mr-1.5 h-3.5 w-3.5" />
+                {copy.actions.reviewSetup}
+              </Button>
+            </Link>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Link href="/onboarding">
-            <Button size="sm" type="button" variant="secondary">
-              <Wrench className="mr-1.5 h-3.5 w-3.5" />
-              {copy.actions.reviewSetup}
-            </Button>
-          </Link>
-        </div>
-      </div>
+      ) : null}
 
       {onboarding ? (
         <div className="rounded-lg border border-border bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground">

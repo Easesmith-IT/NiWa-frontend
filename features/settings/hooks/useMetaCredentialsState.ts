@@ -27,7 +27,7 @@ export type SettingsValues = z.infer<typeof settingsSchema>;
 const getErrorMessage = (error: unknown, fallback: string) =>
   error instanceof AxiosError ? error.response?.data?.message ?? fallback : fallback;
 
-export function useMetaCredentialsState() {
+export function useMetaCredentialsState(enabled = true) {
   const [showStoredSecrets, setShowStoredSecrets] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -48,7 +48,7 @@ export function useMetaCredentialsState() {
     },
   });
 
-  const settingsQuery = useSettingsQuery(showStoredSecrets);
+  const settingsQuery = useSettingsQuery(showStoredSecrets, enabled);
   const saveMutation = useUpdateSettingsMutation();
   const connectionTestMutation = useTestConnectionMutation();
 

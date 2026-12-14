@@ -11,19 +11,21 @@ import {
   useAttendancePermissions,
   useTeamRegisterQuery,
 } from "../attendance.queries";
+import { useWorkspaceMembers } from "../../workspace-members/workspace-members.queries";
 import { attendanceApi } from "../attendance.api";
 import { formatMinutesToHours, getStatusBadgeClass } from "../attendance.mappers";
 import { AttendanceCorrectionDialog } from "./AttendanceCorrectionDialog";
 
 export const TeamRegisterView: React.FC = () => {
   const perms = useAttendancePermissions();
+  const { data: team } = useWorkspaceMembers();
   const qc = useQueryClient();
-  const [workDate, setWorkDate] = useState(new Date().toISOString().slice(0, 10));
+  const [workDate, setWorkDate] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [manualUserId, setManualUserId] = useState<string | null>(null);
 
-  const { data: registerData, isLoading } = useTeamRegisterQuery(
-    { workDate, status: statusFilter || undefined },
+  const { data: registerData, isLoading, isError, refetch, isFetching } = useTeamRegisterQuery(
+    { workDate: workDate || undefined, status: statusFilter || undefined },
     perms.canViewTeamOperations
   );
   const { data: correctionsData } = useAttendanceCorrectionsQuery();
@@ -43,13 +45,15 @@ export const TeamRegisterView: React.FC = () => {
 
   if (!perms.canViewTeamOperations) {
     return (
-      <Card className="p-6 text-xs text-muted-foreground">
+      <Card className="p-6 text-sm text-muted-foreground">
         Access restricted to Workspace Owners, Admins, and Attendance Managers.
       </Card>
     );
   }
 
+  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
   const rows = registerData?.rows || [];
+  const names = new Map(team?.members.map(m => [m.userId, m.user?.name || m.user?.email]));
   const pendingCorrections = (correctionsData?.corrections || []).filter(
     (c: any) => c.status === "PENDING"
   );
@@ -59,20 +63,23 @@ export const TeamRegisterView: React.FC = () => {
       <Card className="p-4 space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-base font-semibold text-foreground">Team Daily Register</h1>
-            <p className="text-xs text-muted-foreground">
-              Live status, worked hours, and audited manual entries. {registerData?.locked ? "(Period Locked)" : ""}
+            <h1 className="text-base font-semibold text-foreground">Team attendance</h1>
+            <p className="text-sm text-muted-foreground">
+              {registerData && `${rows.length} people · Times shown in ${Intl.DateTimeFormat().resolvedOptions().timeZone}`}
+              {registerData?.locked && " · Changes are closed for this date."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Input
               type="date"
-              className="w-auto text-xs"
-              value={workDate}
+              className="w-auto text-sm"
+              aria-label="Attendance date"
+              value={workDate || registerData?.workDate || ""}
               onChange={(e) => setWorkDate(e.target.value)}
             />
             <select
-              className="rounded-md border border-input bg-background px-2.5 py-2 text-xs"
+              className="rounded-md border border-input bg-background px-2.5 py-2 text-sm"
+              aria-label="Show by attendance status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             >
@@ -83,15 +90,19 @@ export const TeamRegisterView: React.FC = () => {
               <option value="HALF_DAY">Half-day</option>
               <option value="ON_LEAVE">On Leave</option>
               <option value="MISSING_CHECK_OUT">Missing Check-out</option>
+              <option value="HOLIDAY">Holiday</option>
+              <option value="WEEKLY_OFF">Weekly day off</option>
+              <option value="ON_BREAK">On break</option>
             </select>
+            <Button variant="secondary" disabled={isFetching} onClick={() => void refetch()}>Refresh</Button>
           </div>
         </div>
 
-        {isLoading ? (
-          <div className="py-8 text-center text-xs text-muted-foreground">Loading register...</div>
+        {isError ? <p role="alert">Could not load attendance. Tap Refresh to try again.</p> : isLoading ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">Loading register...</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-sm max-md:[&_thead]:sr-only max-md:[&_tr]:grid max-md:[&_tr]:grid-cols-3 max-md:[&_td:first-child]:col-span-3 max-md:[&_td:first-child]:break-all max-md:[&_td:nth-child(3)]:col-span-2 max-md:[&_td:last-child]:col-span-3">
               <thead>
                 <tr className="border-b border-border text-muted-foreground">
                   <th className="pb-2 font-medium">Employee</th>
@@ -99,7 +110,7 @@ export const TeamRegisterView: React.FC = () => {
                   <th className="pb-2 font-medium">Status</th>
                   <th className="pb-2 font-medium">Worked</th>
                   <th className="pb-2 font-medium">Late</th>
-                  <th className="pb-2 font-medium">OT</th>
+                  <th className="pb-2 font-medium">Overtime</th>
                   <th className="pb-2 font-medium text-right">Actions</th>
                 </tr>
               </thead>
@@ -113,21 +124,24 @@ export const TeamRegisterView: React.FC = () => {
                     <td className="py-2.5 pr-2">{r.shiftName}</td>
                     <td className="py-2.5 pr-2">
                       <span
-                        className={`inline-flex rounded border px-2 py-0.5 text-[10px] font-medium ${getStatusBadgeClass(
+                        className={`inline-flex rounded border px-2 py-0.5 text-xs font-medium ${getStatusBadgeClass(
                           r.status
                         )}`}
                       >
                         {r.displayStatus}
                       </span>
-                      {r.manualLocationUnavailable && (
-                        <span className="ml-1 text-[10px] text-amber-700 dark:text-amber-300">
+                      <div className="mt-1 whitespace-nowrap text-sm">
+                        In {r.firstCheckInAt ? time.format(new Date(r.firstCheckInAt)) : "—"} · Out {r.lastCheckOutAt ? time.format(new Date(r.lastCheckOutAt)) : "—"}
+                      </div>
+                      {r.isManualEntry && (
+                        <span className="ml-1 text-xs text-amber-700 dark:text-amber-300">
                           (Manual)
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 pr-2">{formatMinutesToHours(r.totalWorkedMinutes)}</td>
-                    <td className="py-2.5 pr-2">{r.lateMinutes ? `${r.lateMinutes}m` : "—"}</td>
-                    <td className="py-2.5 pr-2">{r.overtimeMinutes ? `${r.overtimeMinutes}m` : "—"}</td>
+                    <td className="py-2.5 pr-2"><span className="block md:hidden">Worked</span>{formatMinutesToHours(r.totalWorkedMinutes)}</td>
+                    <td className="py-2.5 pr-2"><span className="block md:hidden">Late</span>{r.lateMinutes ? `${r.lateMinutes}m` : "—"}</td>
+                    <td className="py-2.5 pr-2"><span className="block md:hidden">Overtime</span>{r.overtimeMinutes ? `${r.overtimeMinutes}m` : "—"}</td>
                     <td className="py-2.5 text-right">
                       <Button
                         size="sm"
@@ -156,16 +170,20 @@ export const TeamRegisterView: React.FC = () => {
 
       {pendingCorrections.length > 0 && (
         <Card className="p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-foreground">Pending Correction Requests</h2>
+          <h2 className="text-sm font-semibold text-foreground">Time changes to review</h2>
+          {decideCorrection.isError && <p role="alert">Could not save your decision. Refresh and try again.</p>}
           <div className="space-y-2">
             {pendingCorrections.map((c: any) => (
               <div
                 key={c._id}
-                className="flex flex-col gap-2 rounded-md border border-border p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-2 rounded-md border border-border p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
               >
                 <div>
                   <div className="font-medium text-foreground">
-                    {c.workDate} · {c.requestType}
+                    {names.get(c.userId) || rows.find((r: any) => r.userId === c.userId)?.name || "Team member"} · {c.workDate} · {c.requestType.replaceAll("_", " ").toLowerCase()}
+                    {c.proposedCheckInAt && ` · In ${time.format(new Date(c.proposedCheckInAt))}`}
+                    {c.proposedCheckOutAt && ` · Out ${time.format(new Date(c.proposedCheckOutAt))}`}
+                    {c.proposedStatus && ` · ${c.proposedStatus.replaceAll("_", " ").toLowerCase()}`}
                   </div>
                   <div className="text-muted-foreground">Reason: {c.reason}</div>
                 </div>
@@ -173,6 +191,7 @@ export const TeamRegisterView: React.FC = () => {
                   <Button
                     size="sm"
                     variant="primary"
+                    disabled={decideCorrection.isPending}
                     onClick={() =>
                       decideCorrection.mutate({
                         id: c._id,
@@ -187,6 +206,7 @@ export const TeamRegisterView: React.FC = () => {
                   <Button
                     size="sm"
                     variant="destructive"
+                    disabled={decideCorrection.isPending}
                     onClick={() =>
                       decideCorrection.mutate({
                         id: c._id,
@@ -205,11 +225,11 @@ export const TeamRegisterView: React.FC = () => {
         </Card>
       )}
 
-      {manualUserId && (
+      {manualUserId && registerData && (
         <AttendanceCorrectionDialog
           open={true}
           onClose={() => setManualUserId(null)}
-          defaultWorkDate={workDate}
+          defaultWorkDate={registerData.workDate}
           mode="MANAGER_MANUAL"
           targetUserId={manualUserId}
         />

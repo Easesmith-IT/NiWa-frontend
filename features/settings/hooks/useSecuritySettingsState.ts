@@ -9,12 +9,12 @@ import { useChangePasswordMutation } from "../settings.queries";
 
 export const passwordSchema = z
   .object({
-    currentPassword: z.string().min(8),
-    newPassword: z.string().min(8),
-    confirmPassword: z.string().min(8),
+    currentPassword: z.string().min(8, "Enter your current password (at least 8 characters)."),
+    newPassword: z.string().min(8, "New password must be at least 8 characters."),
+    confirmPassword: z.string().min(8, "Please confirm your new password (at least 8 characters)."),
   })
   .refine((value) => value.newPassword === value.confirmPassword, {
-    message: "Password confirmation does not match.",
+    message: "New password and confirmation do not match.",
     path: ["confirmPassword"],
   });
 

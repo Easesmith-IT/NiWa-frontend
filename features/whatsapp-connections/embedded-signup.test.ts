@@ -13,12 +13,18 @@ beforeAll(async () => {
       import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
       import { WorkspaceProvider, useWorkspace } from "./lib/workspace/workspace-context";
       import { WhatsAppSettingsModule } from "./features/whatsapp-connections/WhatsAppSettingsModule";
+      import InboxPage from "./app/(app)/inbox/page";
+      import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
       localStorage.activeWorkspaceId = "shop";
       function Screen() {
         const { setWorkspaceContext } = useWorkspace();
         useEffect(() => setWorkspaceContext({ activeWorkspaceId: "shop",
           activeMembership: { workspaceId: "shop", role: location.hash.slice(1) } }), []);
-        return <WhatsAppSettingsModule />;
+        return location.pathname === "/inbox" ? (
+          <SearchParamsContext.Provider value={new URLSearchParams(location.search)}>
+            <InboxPage />
+          </SearchParamsContext.Provider>
+        ) : <WhatsAppSettingsModule />;
       }
       createRoot(document.body).render(<QueryClientProvider client={new QueryClient()}>
         <WorkspaceProvider><Screen /></WorkspaceProvider></QueryClientProvider>);
@@ -34,7 +40,7 @@ beforeAll(async () => {
 });
 afterAll(async () => browser?.close());
 
-async function screen(role = "owner", failOnce = false, multiple = false, shared = false) {
+async function screen(role = "owner", failOnce = false, multiple = false, shared = false, inbox = false) {
   const page = await browser.newPage();
   page.setDefaultTimeout(3000);
   const calls: Record<string, unknown>[] = [];
@@ -50,12 +56,12 @@ async function screen(role = "owner", failOnce = false, multiple = false, shared
     }
     const connection = { id: "one", connectionStatus: calls.length ? "CONNECTED" : "TOKEN_EXPIRED", displayPhoneNumber: "555" };
     if (req.url().endsWith("/whatsapp/connections")) {
-      if (shared && !calls.length) return route.fulfill({ json: { connections: [
+      if (shared && !calls.length) return route.fulfill({ json: { workspaceId: "shop", connections: [
         { ...connection, connectionStatus: "CONNECTED", shared: true },
       ] } });
       const connections = [connection];
       if (multiple) connections.push({ id: "two", connectionStatus: "CONNECTED", displayPhoneNumber: "556" });
-      return route.fulfill({ json: { connections } });
+      return route.fulfill({ json: { workspaceId: "shop", connections } });
     }
     if (req.url().endsWith("/embedded-signup/complete")) {
       calls.push(req.postDataJSON());
@@ -63,11 +69,30 @@ async function screen(role = "owner", failOnce = false, multiple = false, shared
     }
     return route.fulfill({ contentType: "text/html", body: "<body></body>" });
   });
-  await page.goto("https://shop.test/#" + role);
+  await page.goto("https://shop.test/" + (inbox ? "inbox" : "") + "#" + role);
   await page.addScriptTag({ content: bundle });
+  if (inbox) return { page, calls };
   await page.getByText(shared ? "NiWa shared messaging" : multiple ? "Open inbox" : "Reconnect WhatsApp", { exact: true }).waitFor();
   return { page, calls };
 }
+
+test.each(["owner", "member"])("inbox guides %s without showing chats for a shared sender", async role => {
+  const { page } = await screen(role, false, false, true, true);
+  await page.getByText("Connect WhatsApp to start chatting").waitFor();
+  expect(await page.getByPlaceholder("Search conversations...").count()).toBe(0);
+  const setup = page.getByRole("link", { name: "Connect WhatsApp" });
+  if (role === "owner") expect(await setup.getAttribute("href")).toBe("/settings?tab=whatsapp");
+  else {
+    expect(await setup.count()).toBe(0);
+    await page.getByText(/Ask your workspace owner/).waitFor();
+  }
+});
+
+test("inbox opens chats when a workspace number is connected", async () => {
+  const { page } = await screen("owner", false, true, false, true);
+  await page.getByPlaceholder("Search conversations...").waitFor();
+  expect(await page.getByText("Connect WhatsApp to start chatting").count()).toBe(0);
+});
 
 test("shared sending stays separate from workspace number setup", async () => {
   const { page } = await screen("owner", false, false, true);

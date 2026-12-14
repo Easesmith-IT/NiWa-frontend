@@ -125,7 +125,7 @@ export const WhatsAppSettingsModule: React.FC = () => {
         </Card>
       ) : connectionsQuery.isError ? (
         <Card className="space-y-3 p-5">
-          <p>We couldnâ€™t check your WhatsApp connection.</p>
+          <p>We couldn't check your WhatsApp connection.</p>
           <Button onClick={() => connectionsQuery.refetch()}>Try again</Button>
         </Card>
       ) : !activeConnection || activeConnection.connectionStatus !== "CONNECTED" ? (

@@ -101,7 +101,7 @@ describe("Frontend Navigation Module Filtering", () => {
     expect(withoutInventory.map((g) => g.label)).not.toContain("Operations");
   });
 
-  it("consolidates production navigationGroups into task-oriented groups", () => {
+  it("consolidates production navigationGroups into task-oriented groups with one Settings group", () => {
     expect(navigationGroups.map((g) => g.label)).toEqual([
       "Workspace",
       "CRM & Customers",
@@ -110,8 +110,12 @@ describe("Frontend Navigation Module Filtering", () => {
       "Catalog & Stock",
       "Finance",
       "Attendance",
-      "Automate & System",
+      "Automate",
+      "Settings",
     ]);
+
+    const settingsItems = navigationGroups.flatMap((g) => g.items).filter((i) => i.label === "Settings");
+    expect(settingsItems.map((i) => i.href)).toEqual(["/settings"]);
   });
 
   it("resolves accurate breadcrumbs via getRouteBreadcrumb", () => {
@@ -129,5 +133,10 @@ describe("Frontend Navigation Module Filtering", () => {
     expect(poCrumb.groupLabel).toBe("Catalog & Stock");
     expect(poCrumb.item.label).toBe("Purchase Orders");
     expect(poCrumb.isDetailSubpage).toBe(true);
+
+    const attendanceSettingsCrumb = getRouteBreadcrumb("/attendance/settings");
+    expect(attendanceSettingsCrumb.groupLabel).toBe("Attendance");
+    expect(attendanceSettingsCrumb.item.label).toBe("Attendance Settings");
+    expect(attendanceSettingsCrumb.isDetailSubpage).toBe(false);
   });
 });

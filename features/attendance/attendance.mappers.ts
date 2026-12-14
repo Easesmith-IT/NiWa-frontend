@@ -1,4 +1,8 @@
-import type { AttendanceStatus } from "./attendance.types";
+import type { AttendanceHoliday, AttendanceStatus } from "./attendance.types";
+
+export function holidayDate(holiday: Pick<AttendanceHoliday, "date" | "recurrence">, year: number) {
+  return holiday.recurrence === "ANNUAL_FIXED" ? `${year}${holiday.date.slice(4)}` : holiday.date;
+}
 
 export function formatMinutesToHours(minutes: number | undefined | null): string {
   const safe = Math.max(0, Math.round(minutes || 0));

@@ -23,7 +23,15 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = 
     setActiveWorkspace(
       nextWorkspaceId,
       target
-        ? { workspaceId: target.workspaceId, role: target.role, status: target.status }
+        ? {
+            workspaceId: target.workspaceId,
+            role: target.role,
+            status: target.status,
+            accessMode: target.accessMode,
+            permissions: target.permissions,
+            dataScope: target.dataScope,
+            manageAttendance: target.manageAttendance,
+          }
         : activeMembership,
       user,
     );

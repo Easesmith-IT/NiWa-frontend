@@ -139,13 +139,10 @@ export const AIAgentShell: React.FC<AIAgentShellProps> = ({ orchestration }) => 
         <div>
           <div className="flex items-center gap-2">
             <Bot className="h-6 w-6 text-primary" />
-            <h1 className="text-xl font-bold tracking-tight">AI Agent Studio</h1>
-            <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary border border-primary/20">
-              v2.0 Generic Core
-            </span>
+            <h1 className="text-xl font-bold tracking-tight">Advanced AI Settings</h1>
           </div>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Configure your AI employee persona, diagnostic behaviors, generic memory, and safety handoffs.
+            Fine-tune your AI assistant persona, reply behavior, business information, and human handoff rules.
           </p>
         </div>
 
@@ -232,7 +229,7 @@ export const AIAgentShell: React.FC<AIAgentShellProps> = ({ orchestration }) => 
             )}
           >
             <Sliders className="h-4 w-4" />
-            Agent Persona & Rules
+            Tone &amp; Handoff Rules
           </button>
           <button
             onClick={() => setActiveTab("knowledge")}
@@ -244,7 +241,7 @@ export const AIAgentShell: React.FC<AIAgentShellProps> = ({ orchestration }) => 
             )}
           >
             <BookOpen className="h-4 w-4" />
-            Knowledge Base (RAG)
+            Business Info &amp; FAQs
           </button>
           <button
             onClick={() => setActiveTab("playground")}

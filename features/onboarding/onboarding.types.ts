@@ -103,4 +103,12 @@ export interface UserWorkspaceSummary {
   status: string;
   businessName: string | null;
   businessTypeId: BusinessTypeId | null;
+  accessMode?: "FULL" | "RESTRICTED";
+  permissions?: Record<string, "NONE" | "READ" | "WRITE">;
+  dataScope?: {
+    customers?: "ALL" | "ASSIGNED_ONLY" | "NONE";
+    pickupDelivery?: "ALL" | "ASSIGNED_ONLY";
+    orders?: "ALL" | "ASSIGNED_ONLY" | "STAGE_ONLY" | "NONE";
+  };
+  manageAttendance?: boolean;
 }

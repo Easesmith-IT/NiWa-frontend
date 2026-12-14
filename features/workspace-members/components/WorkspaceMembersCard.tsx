@@ -345,7 +345,7 @@ export const WorkspaceMembersCard: React.FC = () => {
                         )}
                         {member.manageAttendance && member.role === "member" && (
                           <span className="inline-flex items-center rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10px] font-medium text-teal-800 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300">
-                            Attendance Manager
+                            Attendance Supervisor
                           </span>
                         )}
                       </div>
@@ -651,9 +651,9 @@ export const WorkspaceMembersCard: React.FC = () => {
                     onChange={(e) => setEditManageAttendance(e.target.checked)}
                   />
                   <div>
-                    <div className="font-medium text-foreground">Attendance Manager (manageAttendance)</div>
+                    <div className="font-medium text-foreground">Attendance Supervisor</div>
                     <div className="text-[11px] text-muted-foreground">
-                      Allows viewing team register &amp; reports, approving leave/corrections, and managing operational shifts.
+                      Allows viewing team register &amp; reports, approving leave/corrections, and managing shifts.
                     </div>
                   </div>
                 </label>

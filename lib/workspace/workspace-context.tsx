@@ -13,6 +13,16 @@ export interface ActiveMembershipState {
   workspaceId: string;
   role: string;
   status: string;
+  jobTitle?: string | null;
+  presetId?: string | null;
+  accessMode?: "FULL" | "RESTRICTED";
+  permissions?: Record<string, "NONE" | "READ" | "WRITE">;
+  dataScope?: {
+    customers?: "ALL" | "ASSIGNED_ONLY" | "NONE";
+    pickupDelivery?: "ALL" | "ASSIGNED_ONLY";
+    orders?: "ALL" | "ASSIGNED_ONLY" | "STAGE_ONLY" | "NONE";
+  };
+  manageAttendance?: boolean;
 }
 
 export interface WorkspaceUserContext {

@@ -36,7 +36,7 @@ export const AttendanceSetupWizard: React.FC<Props> = ({ onCompleted }) => {
     setError(null);
     const workingDays = [0, 1, 2, 3, 4, 5, 6].filter((d) => !weeklyOffDays.includes(d));
     if (workingDays.length === 0) {
-      setError("Select at least one working day.");
+      setError("All days are marked off. Tap a day to make it a workday.");
       return;
     }
 
@@ -74,20 +74,20 @@ export const AttendanceSetupWizard: React.FC<Props> = ({ onCompleted }) => {
         </div>
         <div>
           <h2 className="text-base font-semibold text-foreground">
-            Attendance Setup Wizard
+            Set up attendance
           </h2>
-          <p className="text-xs text-muted-foreground">
-            Configure your workspace timezone, default shift, weekly offs, and attendance rules before your team begins punching.
+          <p className="text-sm text-muted-foreground">
+            Choose your usual work hours and tap the days your team has off. You can add holidays after saving.
           </p>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+      <form onSubmit={handleSubmit} className="space-y-4 text-sm">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block font-medium text-foreground">Workspace Timezone</label>
+            <label className="mb-1 block font-medium text-foreground">Time zone</label>
             <select
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs"
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
             >
@@ -100,7 +100,7 @@ export const AttendanceSetupWizard: React.FC<Props> = ({ onCompleted }) => {
             </select>
           </div>
           <div>
-            <label className="mb-1 block font-medium text-foreground">Default Shift Name</label>
+            <label className="mb-1 block font-medium text-foreground">Shift name</label>
             <Input value={shiftName} onChange={(e) => setShiftName(e.target.value)} required />
           </div>
         </div>
@@ -109,7 +109,7 @@ export const AttendanceSetupWizard: React.FC<Props> = ({ onCompleted }) => {
           <div>
             <label className="mb-1 block font-medium text-foreground">Shift Type</label>
             <select
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs"
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={shiftType}
               onChange={(e) => setShiftType(e.target.value as any)}
             >
@@ -133,22 +133,23 @@ export const AttendanceSetupWizard: React.FC<Props> = ({ onCompleted }) => {
         </div>
 
         <div>
-          <label className="mb-1.5 block font-medium text-foreground">Weekly Off Days</label>
+          <label className="mb-1.5 block font-medium text-foreground">Tap your days off each week</label>
           <div className="flex flex-wrap gap-2">
             {DAY_OF_WEEK_LABELS.map((label, idx) => {
               const active = weeklyOffDays.includes(idx);
               return (
                 <button
                   key={label}
+                  aria-pressed={active}
                   type="button"
                   onClick={() => toggleOffDay(idx)}
-                  className={`rounded-md border px-3 py-1.5 text-xs font-medium transition ${
+                  className={`rounded-md border min-h-11 px-3 py-1.5 text-sm font-medium transition ${
                     active
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-border bg-background text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {label}
+                  {active && "✓ "}{label}
                 </button>
               );
             })}
@@ -157,7 +158,7 @@ export const AttendanceSetupWizard: React.FC<Props> = ({ onCompleted }) => {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block font-medium text-foreground">Late Grace (minutes)</label>
+            <label className="mb-1 block font-medium text-foreground">Minutes allowed before someone is late</label>
             <Input
               type="number"
               min={0}
@@ -167,7 +168,7 @@ export const AttendanceSetupWizard: React.FC<Props> = ({ onCompleted }) => {
             />
           </div>
           <div>
-            <label className="mb-1 block font-medium text-foreground">Half-day Threshold (minutes)</label>
+            <label className="mb-1 block font-medium text-foreground">Minutes needed for a full day</label>
             <Input
               type="number"
               min={60}
@@ -188,10 +189,10 @@ export const AttendanceSetupWizard: React.FC<Props> = ({ onCompleted }) => {
           <div>
             <div className="font-medium text-foreground flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-              Enable Geofence Enforcement (Optional)
+              Check assigned work locations
             </div>
-            <p className="text-[11px] text-muted-foreground">
-              You can configure office/branch geofence circles under Attendance → Geofences anytime.
+            <p className="text-sm text-muted-foreground">
+              Only people or shifts with assigned work areas are restricted. This new shift has no area assigned.
             </p>
           </div>
         </label>
@@ -203,9 +204,9 @@ export const AttendanceSetupWizard: React.FC<Props> = ({ onCompleted }) => {
         )}
 
         <div className="flex justify-end pt-2">
-          <Button type="submit" variant="primary" size="sm" disabled={updateSettings.isPending}>
+          <Button type="submit" variant="primary" size="lg" disabled={updateSettings.isPending}>
             <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-            {updateSettings.isPending ? "Saving Setup..." : "Complete Attendance Setup"}
+            {updateSettings.isPending ? "Saving Setup..." : "Save and start attendance"}
           </Button>
         </div>
       </form>

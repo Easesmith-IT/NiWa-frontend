@@ -65,7 +65,8 @@ test.describe('NIWA UX Simplification E2E Verification', () => {
     await expect(sidebar).toContainText('Workspace');
     await expect(sidebar).toContainText('CRM & Customers');
     await expect(sidebar).toContainText('Catalog & Stock');
-    await expect(sidebar).toContainText('Automate & System');
+    await expect(sidebar).toContainText('Automate');
+    await expect(sidebar).toContainText('Settings');
   });
 
   test('3. Customer 360 Searchable Directory & Full Profile Deep-Link (Zero Raw ObjectId Input)', async ({ page }) => {

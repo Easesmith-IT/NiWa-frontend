@@ -14,6 +14,7 @@ import {
   ListFilter,
   X,
 } from "lucide-react";
+import { ConfirmDialog } from "../../../components/shared/ConfirmDialog";
 import {
   crmFieldsApi,
   CrmFieldRecordType,
@@ -55,11 +56,18 @@ export function CustomFieldsSettingsCard() {
   // Form states
   const [label, setLabel] = useState("");
   const [key, setKey] = useState("");
+  const [showAdvancedKey, setShowAdvancedKey] = useState(false);
   const [type, setType] = useState<CrmFieldType>("TEXT");
   const [required, setRequired] = useState(false);
   const [description, setDescription] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
 
   // Inline Option Editor States for Field Creation
   const [newOptions, setNewOptions] = useState<Array<{ label: string; value: string }>>([]);
@@ -125,6 +133,7 @@ export function CustomFieldsSettingsCard() {
       setShowCreateModal(false);
       setLabel("");
       setKey("");
+      setShowAdvancedKey(false);
       setDescription("");
       setRequired(false);
       setType("TEXT");
@@ -297,10 +306,10 @@ export function CustomFieldsSettingsCard() {
         <div>
           <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Sliders className="w-4 h-4 text-[#176B4D]" />
-            Custom Fields & Extensible Attributes
+            Custom Fields
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Configure custom domain fields for products, suppliers, and CRM entities without code modifications.
+            Add extra fields for products, suppliers, customers, and sales orders.
           </p>
         </div>
 
@@ -462,12 +471,17 @@ export function CustomFieldsSettingsCard() {
                         </button>
                         <button
                           type="button"
-                          title="Delete definition"
-                          onClick={() => {
-                            if (confirm(`Delete custom field "${field.label}"? Existing records will keep stored values.`)) {
-                              deleteMutation.mutate(field._id);
-                            }
-                          }}
+                          title="Delete custom field"
+                          onClick={() =>
+                            setConfirmAction({
+                              title: `Delete "${field.label}"?`,
+                              description: "Existing records will keep their saved values, and you cannot undo removing this field definition.",
+                              confirmLabel: "Delete Field",
+                              onConfirm: () => {
+                                deleteMutation.mutate(field._id);
+                              },
+                            })
+                          }
                           className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/30 text-red-500 hover:text-red-700"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -507,20 +521,31 @@ export function CustomFieldsSettingsCard() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-muted-foreground mb-1">
-                  Machine Key <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. gstin, sourcing_region"
-                  value={key}
-                  onChange={(e) => setKey(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))}
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#E4E4E7] dark:border-[#24272A] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-[#176B4D]"
-                />
-                <p className="text-[10px] text-muted-foreground mt-0.5">
-                  Unique identifier (letters, numbers, and underscores).
-                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedKey((v) => !v)}
+                  className="text-[11px] font-medium text-[#176B4D] hover:underline"
+                >
+                  {showAdvancedKey ? "Hide system field key" : `Auto field ID: ${key || "generated from name"} (Edit)`}
+                </button>
+                {showAdvancedKey ? (
+                  <div className="mt-1.5">
+                    <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                      Field ID Key <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. gstin, sourcing_region"
+                      value={key}
+                      onChange={(e) => setKey(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))}
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#E4E4E7] dark:border-[#24272A] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-[#176B4D]"
+                    />
+                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                      Letters, numbers, and underscores only.
+                    </p>
+                  </div>
+                ) : null}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -782,14 +807,19 @@ export function CustomFieldsSettingsCard() {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          if (confirm(`Remove option "${opt.label}"?`)) {
-                            deleteOptionMutation.mutate({
-                              fieldDefinitionId: managingField._id,
-                              optionId: opt._id,
-                            });
-                          }
-                        }}
+                        onClick={() =>
+                          setConfirmAction({
+                            title: `Remove option "${opt.label}"?`,
+                            description: "This choice will no longer appear when filling out this field.",
+                            confirmLabel: "Remove Option",
+                            onConfirm: () => {
+                              deleteOptionMutation.mutate({
+                                fieldDefinitionId: managingField._id,
+                                optionId: opt._id,
+                              });
+                            },
+                          })
+                        }
                         disabled={deleteOptionMutation.isPending}
                         className="p-1 rounded text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 transition"
                         title="Remove option"
@@ -814,6 +844,18 @@ export function CustomFieldsSettingsCard() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmAction(null);
+        }}
+        title={confirmAction?.title || ""}
+        description={confirmAction?.description}
+        confirmLabel={confirmAction?.confirmLabel || "Confirm"}
+        variant="destructive"
+        onConfirm={() => confirmAction?.onConfirm()}
+      />
     </div>
   );
 }

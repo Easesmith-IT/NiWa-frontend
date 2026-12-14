@@ -24,10 +24,10 @@ export const MetaCredentialsCard: React.FC<MetaCredentialsCardProps> = ({ meta }
             </div>
             <div>
               <h3 className="text-sm font-bold text-foreground">
-                Advanced WhatsApp settings for manual connections
+                Manual WhatsApp Connection (Developer Only)
               </h3>
               <p className="text-xs text-muted-foreground">
-                Configure Meta App ID, App Secret, System User Token, and Webhook Endpoints.
+                Only needed if entering Meta App ID, App Secret, and System User Token manually instead of Connect WhatsApp above.
               </p>
             </div>
           </div>

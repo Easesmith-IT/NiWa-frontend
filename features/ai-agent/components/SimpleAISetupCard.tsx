@@ -33,6 +33,8 @@ export const SimpleAISetupCard: React.FC<SimpleAISetupCardProps> = ({
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
   useEffect(() => {
     if (!settings) return;
     setSelectedTemplateId(settings.templateId || "");
@@ -44,25 +46,35 @@ export const SimpleAISetupCard: React.FC<SimpleAISetupCardProps> = ({
   const handleApplyTemplate = async (templateId: string) => {
     setSelectedTemplateId(templateId);
     setStatusMessage(null);
-    await applyTemplateMutation.mutateAsync(templateId);
-    setStatusMessage("Business AI preset applied. Review activation below.");
+    setErrorMessage(null);
+    try {
+      await applyTemplateMutation.mutateAsync(templateId);
+      setStatusMessage("Business AI preset applied. Choose your language and save below when ready.");
+    } catch (err: any) {
+      setErrorMessage(err?.response?.data?.message || err?.message || "Could not apply this preset. Please try again.");
+    }
   };
 
   const handleSaveSimple = async () => {
     if (!settings) return;
     setStatusMessage(null);
-    await updateSettingsMutation.mutateAsync({
-      ...settings,
-      languageMode,
-      enabled,
-      autoReplyEnabled: enabled ? autoReplyEnabled : false,
-      humanHandoffEnabled: true,
-    });
-    setStatusMessage(
-      enabled
-        ? "AI assistant settings saved."
-        : "AI assistant paused. Staff will handle all chats.",
-    );
+    setErrorMessage(null);
+    try {
+      await updateSettingsMutation.mutateAsync({
+        ...settings,
+        languageMode,
+        enabled,
+        autoReplyEnabled: enabled ? autoReplyEnabled : false,
+        humanHandoffEnabled: true,
+      });
+      setStatusMessage(
+        enabled
+          ? "AI assistant settings saved."
+          : "AI assistant paused. Staff will handle all chats.",
+      );
+    } catch (err: any) {
+      setErrorMessage(err?.response?.data?.message || err?.message || "Could not save AI settings. Please try again.");
+    }
   };
 
   if (settingsQuery.isLoading || templatesQuery.isLoading) {
@@ -179,6 +191,12 @@ export const SimpleAISetupCard: React.FC<SimpleAISetupCardProps> = ({
         <p className="flex items-center gap-1.5 text-xs font-medium text-[#176B4D] dark:text-[#63B592]" role="status">
           <Bot className="h-3.5 w-3.5" />
           {statusMessage}
+        </p>
+      ) : null}
+
+      {errorMessage ? (
+        <p className="text-xs font-medium text-[#C2413A] dark:text-[#D7685C]" role="alert">
+          {errorMessage}
         </p>
       ) : null}
 

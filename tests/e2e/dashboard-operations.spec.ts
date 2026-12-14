@@ -63,7 +63,8 @@ test.describe('NiWa Non-Tech Operations Dashboard & Navigation E2E', () => {
     await expect(sidebar).toContainText('Sales');
     await expect(sidebar).toContainText('Catalog & Stock');
     await expect(sidebar).toContainText('Finance');
-    await expect(sidebar).toContainText('Automate & System');
+    await expect(sidebar).toContainText('Automate');
+    await expect(sidebar).toContainText('Settings');
   });
 
   test('3. WhatsApp Telemetry accordion toggles on and off without layout shifts', async ({ page }) => {

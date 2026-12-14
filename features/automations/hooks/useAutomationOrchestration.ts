@@ -63,8 +63,16 @@ export function useAutomationOrchestration() {
     );
   };
 
+  const handleRemoveCondition = (index: number) => {
+    setConditions((current) => current.filter((_, itemIndex) => itemIndex !== index));
+  };
+
   const handleAddStep = () => {
     setSteps((current) => [...current, newStep()]);
+  };
+
+  const handleRemoveStep = (index: number) => {
+    setSteps((current) => (current.length <= 1 ? current : current.filter((_, itemIndex) => itemIndex !== index)));
   };
 
   const handleUpdateStepType = (index: number, type: AutomationStepRecord["type"]) => {
@@ -174,10 +182,12 @@ export function useAutomationOrchestration() {
     testAutomationMutation,
     automations,
     handleAddCondition,
+    handleRemoveCondition,
     handleUpdateConditionSource,
     handleUpdateConditionOperator,
     handleUpdateConditionValue,
     handleAddStep,
+    handleRemoveStep,
     handleUpdateStepType,
     handleUpdateStepConfig,
     handleCreateAutomation,

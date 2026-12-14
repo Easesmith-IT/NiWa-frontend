@@ -56,7 +56,7 @@ export const MyAttendanceView: React.FC = () => {
   const perms = useAttendancePermissions();
   const qc = useQueryClient();
   const { data: todayData, isLoading, refetch } = useMyAttendanceTodayQuery();
-  const { data: historyData } = useMyAttendanceHistoryQuery();
+  const { data: historyData, refetch: reloadHistory, isError: historyError, isLoading: loadingHistory } = useMyAttendanceHistoryQuery();
   const { data: notificationsData } = useAttendanceNotificationsQuery();
   const [showLocationMap, setShowLocationMap] = useState(false);
   const { data: locationsData } = useMyLocationsQuery(undefined, showLocationMap);
@@ -93,7 +93,9 @@ export const MyAttendanceView: React.FC = () => {
     return Math.max(0, elapsed - (record.totalBreakMinutes || 0));
   })();
 
+  const [locating, setLocating] = useState(false);
   const handlePunch = async (direction: "IN" | "OUT") => {
+    setLocating(true);
     setFeedback(null);
     let coords: { latitude: number; longitude: number; accuracyMeters: number } | null = null;
     try {
@@ -101,9 +103,11 @@ export const MyAttendanceView: React.FC = () => {
     } catch {
       setFeedback({
         type: "error",
-        text: "Location permission was denied or unavailable. Normal punches require GPS coordinates; use 'Request Correction' for an audited manual entry.",
+        text: "Turn on location and allow access, then try again. Or tap “Ask to fix my time”.",
       });
       return;
+    } finally {
+      setLocating(false);
     }
 
     const idempotencyKey = `${direction}-${todayData?.workDate || "today"}-${Date.now()}`;
@@ -148,6 +152,8 @@ export const MyAttendanceView: React.FC = () => {
     );
   }
 
+  if (!todayData) return <Button onClick={() => void refetch()}>Could not load attendance. Try again</Button>;
+
   const schedule = todayData?.schedule;
   const splitSegments = schedule?.shiftType === "SPLIT" ? schedule?.segments || [] : [];
   const notifications = notificationsData?.notifications || [];
@@ -180,7 +186,7 @@ export const MyAttendanceView: React.FC = () => {
               </span>
             ) : (
               <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
-                {todayData?.expected ? "Not Checked In" : todayData?.exemptReason || "Off Day"}
+                {todayData?.expected ? "Not Checked In" : schedule?.holidayName || "Day off"}
               </span>
             )}
           </div>
@@ -213,22 +219,22 @@ export const MyAttendanceView: React.FC = () => {
               size="lg"
               variant="primary"
               className="h-14 text-sm font-semibold sm:col-span-2"
-              disabled={punchInMut.isPending}
+              disabled={locating || punchInMut.isPending}
               onClick={() => void handlePunch("IN")}
             >
               <LogIn className="mr-2 h-5 w-5" />
-              {punchInMut.isPending ? "Capturing Location..." : "Check In Now"}
+              {locating ? "Finding your location…" : punchInMut.isPending ? "Saving…" : "Check In Now"}
             </Button>
           ) : (
             <Button
               size="lg"
               variant="destructive"
               className="h-14 text-sm font-semibold"
-              disabled={punchOutMut.isPending}
+              disabled={locating || punchOutMut.isPending}
               onClick={() => void handlePunch("OUT")}
             >
               <LogOut className="mr-2 h-5 w-5" />
-              {punchOutMut.isPending ? "Capturing Location..." : "Check Out Now"}
+              {locating ? "Finding your location…" : punchOutMut.isPending ? "Saving…" : "Check Out Now"}
             </Button>
           )}
 
@@ -253,7 +259,7 @@ export const MyAttendanceView: React.FC = () => {
             className="h-14 text-xs"
             onClick={() => setCorrectionOpen(true)}
           >
-            Request Correction / Manual Entry
+            Ask to fix my time
           </Button>
         </div>
 
@@ -270,9 +276,10 @@ export const MyAttendanceView: React.FC = () => {
           </div>
         </div>
 
+        {(startBreakMut.isError || endBreakMut.isError) && <p role="alert">Could not update your break. Try again.</p>}
         {feedback && (
           <div
-            className={`rounded-md border px-3 py-2 text-xs ${
+            role="status" className={`rounded-md border px-3 py-2 text-sm ${
               feedback.type === "success"
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200"
                 : "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-200"
@@ -291,10 +298,12 @@ export const MyAttendanceView: React.FC = () => {
               <History className="h-4 w-4 text-primary" />
               Recent Attendance History
             </h3>
-            <Button size="sm" variant="ghost" onClick={() => void refetch()}>
+            <Button size="sm" variant="ghost" onClick={() => void reloadHistory()}>
               Refresh
             </Button>
           </div>
+          {loadingHistory && <p role="status">Loading history…</p>}
+          {historyError && <p role="alert">Could not load history. Tap Refresh to try again.</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
@@ -322,7 +331,7 @@ export const MyAttendanceView: React.FC = () => {
                     <td className="py-2">{r.lateMinutes ? `${r.lateMinutes}m` : "—"}</td>
                   </tr>
                 ))}
-                {(!historyData?.records || historyData.records.length === 0) && (
+                {!historyError && !loadingHistory && !historyData?.records?.length && (
                   <tr>
                     <td colSpan={4} className="py-4 text-center text-muted-foreground">
                       No attendance history yet.

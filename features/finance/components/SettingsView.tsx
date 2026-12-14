@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { financeApi, FinanceSettings, Account } from "lib/api/finance-api";
 import { formatCurrency } from "features/sales/utils/currency-formatter";
+import { useWorkspaceDefaultCurrency } from "lib/workspace/use-workspace-currency";
 import { useFinancePermissions } from "../hooks/use-finance-permissions";
 
 interface OpeningBalanceLine {
@@ -30,6 +31,7 @@ interface OpeningBalanceLine {
 export function SettingsView() {
   const queryClient = useQueryClient();
   const { canManage } = useFinancePermissions();
+  const { currency: invoiceCurrency } = useWorkspaceDefaultCurrency();
 
   // State
   const [activationDate, setActivationDate] = useState("");
@@ -197,7 +199,7 @@ export function SettingsView() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-medium text-slate-700">Base Reporting Currency</label>
+                  <label className="text-xs font-medium text-slate-700">Accounting Ledger Currency</label>
                   <select
                     disabled={!canManage}
                     value={baseCurrency}
@@ -211,8 +213,22 @@ export function SettingsView() {
                     <option value="AED">AED (UAE Dirham)</option>
                   </select>
                   <span className="mt-1 block text-[11px] text-slate-400">
-                    Standard general ledger currency for double-entry reports.
+                    Used for accounting reports and ledgers.
                   </span>
+                  {invoiceCurrency && invoiceCurrency !== baseCurrency ? (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-amber-700">
+                      <span>Bills &amp; invoices use {invoiceCurrency}.</span>
+                      {canManage && ["INR", "USD", "EUR", "GBP", "AED"].includes(invoiceCurrency) ? (
+                        <button
+                          type="button"
+                          onClick={() => setBaseCurrency(invoiceCurrency)}
+                          className="font-semibold underline hover:text-amber-900"
+                        >
+                          Match {invoiceCurrency}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
@@ -254,19 +270,22 @@ export function SettingsView() {
           </div>
 
           {/* Section 2: Opening Balances Journal Setup */}
-          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <details open={!activationDate} className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Scale className="h-5 w-5 text-emerald-600" />
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Opening Balances Initialization</h3>
+                  <h3 className="text-base font-bold text-slate-900">Initial Setup: Opening Balances</h3>
                   <p className="text-xs text-slate-500">
-                    Establish initial ledger balances for bank accounts, inventory, payables, and equity.
+                    Optional one-time setup to record starting cash, bank, supplier, and customer balances.
                   </p>
                 </div>
               </div>
+              <span className="text-xs font-medium text-emerald-700">Expand / Collapse</span>
+            </summary>
 
-              {canManage && (
+            {canManage && (
+              <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={handleAddObLine}
@@ -275,8 +294,8 @@ export function SettingsView() {
                   <Plus className="h-3.5 w-3.5" />
                   Add Account Line
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
             {openingBalancesMutation.isSuccess && (
               <div className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800 flex items-center gap-2">
@@ -387,15 +406,21 @@ export function SettingsView() {
                     )}
                     <span>
                       {isObBalanced
-                        ? "Opening balances are in equilibrium (Debits = Credits)."
-                        : `Opening balances out of balance! Difference: ${formatCurrency(
+                        ? "Opening balances match (Debits equal Credits)."
+                        : `Debits and credits must match before saving (Difference: ${formatCurrency(
                             obDifference,
                             baseCurrency
-                          )}. Balance against Opening Equity (3030).`}
+                          )}). Usually balanced against Opening Equity (3030).`}
                     </span>
                   </div>
                   <span className="font-mono font-bold">Diff: {formatCurrency(obDifference, baseCurrency)}</span>
                 </div>
+
+                {canManage && !activationDate && (
+                  <p className="text-xs font-medium text-amber-700">
+                    Please set and save an Accounting Activation Date above before posting opening balances.
+                  </p>
+                )}
 
                 {canManage && (
                   <div className="flex justify-end pt-2">
@@ -422,7 +447,7 @@ export function SettingsView() {
                 )}
               </div>
             )}
-          </div>
+          </details>
         </div>
       )}
     </div>

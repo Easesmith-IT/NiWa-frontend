@@ -3,6 +3,7 @@ import {
   clearActiveWorkspaceId,
   getActiveWorkspaceId,
   isValidWorkspaceId,
+  resolveWorkspaceSelection,
   setActiveWorkspaceId,
 } from "./workspace-state";
 
@@ -108,5 +109,63 @@ describe("Workspace State & Isolation", () => {
 
     clearActiveWorkspaceId();
     expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  it("6. resolveWorkspaceSelection preserves a valid switched workspace and its restricted membership", () => {
+    const result = resolveWorkspaceSelection({
+      storedWorkspaceId: "ws_tenant_B",
+      serverWorkspaceId: "ws_tenant_A",
+      serverMembership: {
+        workspaceId: "ws_tenant_A",
+        role: "OWNER",
+        status: "ACTIVE",
+        accessMode: "FULL",
+      },
+      userWorkspaces: [
+        {
+          workspaceId: "ws_tenant_A",
+          role: "OWNER",
+          status: "ACTIVE",
+          accessMode: "FULL",
+        },
+        {
+          workspaceId: "ws_tenant_B",
+          role: "AGENT",
+          status: "ACTIVE",
+          accessMode: "RESTRICTED",
+          permissions: { settings: "NONE", attendance: "READ" },
+          manageAttendance: true,
+        },
+      ],
+    });
+
+    expect(result.workspaceId).toBe("ws_tenant_B");
+    expect(result.shouldPersistServerWorkspace).toBe(false);
+    expect(result.membership).toMatchObject({
+      workspaceId: "ws_tenant_B",
+      role: "AGENT",
+      accessMode: "RESTRICTED",
+      manageAttendance: true,
+    });
+  });
+
+  it("7. resolveWorkspaceSelection resets stale workspace IDs back to the server workspace", () => {
+    const serverMembership = {
+      workspaceId: "ws_tenant_A",
+      role: "ADMIN",
+      status: "ACTIVE",
+      accessMode: "FULL" as const,
+    };
+
+    const result = resolveWorkspaceSelection({
+      storedWorkspaceId: "ws_other_user_stale",
+      serverWorkspaceId: "ws_tenant_A",
+      serverMembership,
+      userWorkspaces: [serverMembership],
+    });
+
+    expect(result.workspaceId).toBe("ws_tenant_A");
+    expect(result.shouldPersistServerWorkspace).toBe(true);
+    expect(result.membership).toEqual(serverMembership);
   });
 });

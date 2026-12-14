@@ -1,49 +1,18 @@
 "use client";
 
-import {
-  MetaCredentialsCard,
-  OperatorProfileCard,
-  SecurityCredentialsCard,
-  SettingsHeader,
-  InvoiceSettingsCard,
-  CustomFieldsSettingsCard,
-  useSettingsOrchestration,
-} from "../../../features/settings";
-import { WhatsAppSettingsModule } from "../../../features/whatsapp-connections/WhatsAppSettingsModule";
-import { WorkspaceMembersCard } from "../../../features/workspace-members";
-import { BusinessSettingsCard } from "../../../features/onboarding/components/BusinessSettingsCard";
+import { Suspense } from "react";
+import { SettingsHubShell } from "../../../features/settings";
 
 export default function SettingsPage() {
-  const { profile, security, meta } = useSettingsOrchestration();
-
   return (
-    <div className="space-y-4">
-      {/* Header Banner */}
-      <SettingsHeader />
-
-      {/* WhatsApp Embedded Signup & Connections Module */}
-      <WhatsAppSettingsModule />
-
-      {/* Business Setup, Modules & Interface Language Card */}
-      <BusinessSettingsCard />
-
-      {/* Workspace Team Member Management Card */}
-      <WorkspaceMembersCard />
-
-      {/* Operator Profile & Security Credentials Cards */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <OperatorProfileCard profile={profile} />
-        <SecurityCredentialsCard security={security} />
-      </div>
-
-      {/* Meta WABA Credentials Card */}
-      <MetaCredentialsCard meta={meta} />
-
-      {/* Workspace Invoice & Payment Presentation Settings Card */}
-      <InvoiceSettingsCard />
-
-      {/* Extensible Custom Fields Settings Card */}
-      <CustomFieldsSettingsCard />
-    </div>
+    <Suspense
+      fallback={
+        <div className="rounded-lg border border-[#E4E4E7] bg-white p-6 text-xs text-muted-foreground dark:border-[#24272A] dark:bg-[#121416]">
+          Loading settings...
+        </div>
+      }
+    >
+      <SettingsHubShell />
+    </Suspense>
   );
 }

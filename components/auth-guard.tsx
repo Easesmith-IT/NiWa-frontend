@@ -5,9 +5,15 @@ import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect } from "react";
 
 import { getProfile } from "../features/auth";
+import { useUserWorkspacesQuery } from "../features/onboarding/onboarding.queries";
 import { getAccessToken } from "../lib/auth";
 import { queryKeys } from "../lib/api/query-keys";
-import { getActiveWorkspaceId, isValidWorkspaceId, setActiveWorkspaceId } from "../lib/workspace/workspace-state";
+import {
+  getActiveWorkspaceId,
+  isValidWorkspaceId,
+  resolveWorkspaceSelection,
+  setActiveWorkspaceId,
+} from "../lib/workspace/workspace-state";
 import { useWorkspace } from "../lib/workspace/workspace-context";
 
 export const AuthGuard = ({ children }: { children: ReactNode }) => {
@@ -22,6 +28,7 @@ export const AuthGuard = ({ children }: { children: ReactNode }) => {
     enabled: hasToken,
     retry: false,
   });
+  const workspacesQuery = useUserWorkspacesQuery(Boolean(hasToken && profileQuery.isSuccess && profileQuery.data?.user?.id));
 
   useEffect(() => {
     if (!hasToken) {
@@ -37,24 +44,40 @@ export const AuthGuard = ({ children }: { children: ReactNode }) => {
     if (profileQuery.isSuccess && profileQuery.data) {
       const serverWorkspaceId =
         profileQuery.data.activeWorkspaceId || profileQuery.data.activeMembership?.workspaceId;
+      const storedWorkspaceId = getActiveWorkspaceId();
 
-      if (serverWorkspaceId && isValidWorkspaceId(serverWorkspaceId)) {
-        // The backend-assigned workspace is authoritative. This application currently
-        // supports one customer workspace, so a stale local workspace must not survive
-        // an account/session change.
-        if (getActiveWorkspaceId() !== serverWorkspaceId) {
-          setActiveWorkspaceId(serverWorkspaceId);
-        }
+      if (storedWorkspaceId && isValidWorkspaceId(storedWorkspaceId) && workspacesQuery.isPending) {
+        return;
+      }
+
+      const selection = resolveWorkspaceSelection({
+        storedWorkspaceId,
+        serverWorkspaceId,
+        serverMembership: profileQuery.data.activeMembership,
+        userWorkspaces: workspacesQuery.data,
+      });
+
+      if (selection.shouldPersistServerWorkspace && selection.workspaceId) {
+        setActiveWorkspaceId(selection.workspaceId);
       }
 
       setWorkspaceContext({
-        activeWorkspaceId:
-          serverWorkspaceId && isValidWorkspaceId(serverWorkspaceId) ? serverWorkspaceId : null,
-        activeMembership: profileQuery.data.activeMembership ?? null,
+        activeWorkspaceId: selection.workspaceId,
+        activeMembership: selection.membership,
         user: profileQuery.data.user ?? null,
       });
     }
-  }, [hasToken, pathname, profileQuery.isError, profileQuery.isSuccess, profileQuery.data, router, setWorkspaceContext]);
+  }, [
+    hasToken,
+    pathname,
+    profileQuery.isError,
+    profileQuery.isSuccess,
+    profileQuery.data,
+    workspacesQuery.isPending,
+    workspacesQuery.data,
+    router,
+    setWorkspaceContext,
+  ]);
 
   if (!hasToken || profileQuery.isLoading) {
     return (

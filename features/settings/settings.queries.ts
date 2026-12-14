@@ -20,10 +20,11 @@ export const settingsKeys = {
   profile: queryKeys.profile,
 };
 
-export const useSettingsQuery = (showStoredSecrets: boolean) =>
+export const useSettingsQuery = (showStoredSecrets: boolean, enabled = true) =>
   useQuery({
     queryKey: settingsKeys.settings(showStoredSecrets),
     queryFn: () => getSettings(showStoredSecrets),
+    enabled,
   });
 
 export const useProfileQuery = () =>

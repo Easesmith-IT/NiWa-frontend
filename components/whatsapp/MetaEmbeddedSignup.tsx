@@ -347,7 +347,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         if (fields.get("pin") !== fields.get("confirmPin")) {
-          setErrorMessage("The PINs donÃ¢â‚¬â„¢t match. Enter the same six digits twice.");
+          setErrorMessage("The PINs don't match. Enter the same six digits twice.");
           return;
         }
         pin.current = String(fields.get("pin") ?? "");
@@ -361,11 +361,11 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
           Keep using my WhatsApp Business app on this number
         </label>
         {keepApp ? (
-          <p className="text-sm text-muted-foreground">If eligible, follow FacebookÃ¢â‚¬â„¢s instructions on your phone. NiWa will request the contacts and chat history you agree to share.</p>
+          <p className="text-sm text-muted-foreground">If eligible, follow Facebook's instructions on your phone. NiWa will request the contacts and chat history you agree to share.</p>
         ) : <>
         <p className="text-sm leading-6">
           <strong>New number?</strong> Choose a six-digit PIN to protect your WhatsApp number.
-          Save it somewhere safe. NiWa wonÃ¢â‚¬â„¢t save it.
+          Save it somewhere safe. NiWa won't save it.
         </p>
         <p className="text-sm text-muted-foreground">
           Already set up two-step verification? Use your existing WhatsApp PIN.
@@ -385,7 +385,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
           className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-5 py-2.5 rounded-lg shadow-sm transition-all flex items-center gap-2"
         >
           <ShieldCheck className="w-4 h-4" />
-          {sdk === "ready" ? "Connect WhatsApp" : "Loading FacebookÃ¢â‚¬Â¦"}
+          {sdk === "ready" ? "Connect WhatsApp" : "Loading Facebook..."}
           <ArrowRight className="w-4 h-4 ml-1" />
         </Button>
       </form>

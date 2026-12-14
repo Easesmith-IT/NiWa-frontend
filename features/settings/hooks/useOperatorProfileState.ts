@@ -7,7 +7,11 @@ import { z } from "zod";
 import { useProfileQuery, useUpdateProfileMutation } from "../settings.queries";
 
 export const profileSchema = z.object({
-  name: z.string().trim().min(2).max(100),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Please enter your name (at least 2 characters).")
+    .max(100, "Name must be 100 characters or less."),
 });
 
 export type ProfileValues = z.infer<typeof profileSchema>;

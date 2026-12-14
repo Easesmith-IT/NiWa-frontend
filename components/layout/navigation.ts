@@ -159,14 +159,6 @@ export const navigationGroups: NavigationGroup[] = [
         description: "Assign riders and track home pickups and deliveries.",
         moduleKey: "pickup_delivery",
       },
-      {
-        href: "/laundry/settings",
-        icon: Settings,
-        label: "Laundry Settings",
-        description: "Configure kg/piece rate cards, urgent fees, and operational policies.",
-        moduleKey: "laundry",
-        requiresManage: true,
-      },
     ],
   },
   {
@@ -358,13 +350,6 @@ export const navigationGroups: NavigationGroup[] = [
         description: "Tax rates, GST codes, and default account mappings.",
         moduleKey: "finance",
       },
-      {
-        href: "/finance/settings",
-        icon: Settings,
-        label: "Settings",
-        description: "Activation date, period locks, and opening balances.",
-        moduleKey: "finance",
-      },
     ],
   },
   {
@@ -422,25 +407,18 @@ export const navigationGroups: NavigationGroup[] = [
         description: "Monthly matrix, exception reports, CSV/PDF exports, and location audit.",
         moduleKey: "attendance",
       },
-      {
-        href: "/attendance/settings",
-        icon: Settings,
-        label: "Settings",
-        description: "Timezone, default shift, rules, period locks, and WhatsApp templates.",
-        moduleKey: "attendance",
-      },
     ],
   },
   {
-    label: "Automate & System",
+    label: "Automate",
     collapsible: true,
     defaultCollapsed: true,
     items: [
       {
         href: "/ai-agent",
         icon: Sparkles,
-        label: "AI Settings",
-        description: "AI auto-reply settings, testing playground, and activity logs.",
+        label: "AI Assistant",
+        description: "AI auto-reply setup, testing playground, and activity logs.",
         requiresManage: true,
       },
       {
@@ -468,8 +446,8 @@ export const navigationGroups: NavigationGroup[] = [
       {
         href: "/automations",
         icon: Bot,
-        label: "Automations",
-        description: "Automation registry and builders.",
+        label: "Auto-Replies",
+        description: "Automatic WhatsApp rules and follow-up actions.",
         requiresManage: true,
       },
       {
@@ -498,6 +476,17 @@ export const navigationGroups: NavigationGroup[] = [
         description: "WhatsApp message pricing, allowance, and financial ledger.",
         requiresWhatsApp: true,
       },
+    ],
+  },
+  {
+    label: "Settings",
+    items: [
+      {
+        href: "/settings",
+        icon: Settings,
+        label: "Settings",
+        description: "Account, business tools, WhatsApp, team, bills, and module rules.",
+      },
       {
         href: "/settings/modules",
         icon: Boxes,
@@ -505,42 +494,84 @@ export const navigationGroups: NavigationGroup[] = [
         description: "Enable or disable workspace tools and view setup status.",
         requiresManage: true,
       },
-      {
-        href: "/settings",
-        icon: Settings,
-        label: "Settings",
-        description: "Workspace, messaging, and integration settings.",
-      },
-      {
-        href: "/webhooks",
-        icon: Webhook,
-        label: "Webhooks",
-        description: "Webhook status and event processing.",
-        requiresManage: true,
-      },
-      {
-        href: "/logs/api",
-        icon: ScrollText,
-        label: "API Logs",
-        description: "Outbound and backend API request logs.",
-        requiresManage: true,
-      },
-      {
-        href: "/logs/webhooks",
-        icon: FileJson,
-        label: "Webhook Logs",
-        description: "Inbound webhook payload and processing logs.",
-        requiresManage: true,
-      },
-      {
-        href: "/message-studio",
-        icon: MessageSquare,
-        label: "Message Studio",
-        description: "Developer-oriented message payload testing.",
-        requiresWhatsApp: true,
-        requiresManage: true,
-      },
     ],
+  },
+];
+
+const hiddenSettingsRoutes: Array<{ groupLabel: string; item: NavigationItem }> = [
+  {
+    groupLabel: "Laundry",
+    item: {
+      href: "/laundry/settings",
+      icon: Settings,
+      label: "Laundry Settings",
+      description: "Configure kg/piece rate cards, urgent fees, and operational policies.",
+      moduleKey: "laundry",
+      requiresManage: true,
+    },
+  },
+  {
+    groupLabel: "Finance",
+    item: {
+      href: "/finance/settings",
+      icon: Settings,
+      label: "Finance Settings",
+      description: "Activation date, period locks, and opening balances.",
+      moduleKey: "finance",
+      requiresManage: true,
+    },
+  },
+  {
+    groupLabel: "Attendance",
+    item: {
+      href: "/attendance/settings",
+      icon: Settings,
+      label: "Attendance Settings",
+      description: "Timezone, default shift, rules, period locks, and WhatsApp templates.",
+      moduleKey: "attendance",
+      requiresManage: true,
+    },
+  },
+  {
+    groupLabel: "Settings",
+    item: {
+      href: "/webhooks",
+      icon: Webhook,
+      label: "Webhooks",
+      description: "Webhook status and event processing.",
+      requiresManage: true,
+    },
+  },
+  {
+    groupLabel: "Settings",
+    item: {
+      href: "/logs/api",
+      icon: ScrollText,
+      label: "API Logs",
+      description: "Outbound and backend API request logs.",
+      requiresManage: true,
+    },
+  },
+  {
+    groupLabel: "Settings",
+    item: {
+      href: "/logs/webhooks",
+      icon: FileJson,
+      label: "Webhook Logs",
+      description: "Inbound webhook payload and processing logs.",
+      requiresManage: true,
+    },
+  },
+  {
+    groupLabel: "Settings",
+    item: {
+      href: "/message-studio",
+      icon: MessageSquare,
+      label: "Message Studio",
+      description: "Developer-oriented message payload testing.",
+      requiresWhatsApp: true,
+      requiresManage: true,
+    },
   },
 ];
 
@@ -554,10 +585,11 @@ export const secondaryActions = [
 ];
 
 export const routeMeta = new Map(
-  [...navigationGroups.flatMap((group) => group.items), ...secondaryActions].map((item) => [
-    item.href,
-    item,
-  ]),
+  [
+    ...navigationGroups.flatMap((group) => group.items),
+    ...hiddenSettingsRoutes.map((entry) => entry.item),
+    ...secondaryActions,
+  ].map((item) => [item.href, item]),
 );
 
 export interface RouteBreadcrumb {
@@ -586,6 +618,15 @@ export function getRouteBreadcrumb(pathname: string): RouteBreadcrumb {
         bestItem = item;
         bestMatchLen = item.href.length;
       }
+    }
+  }
+
+  for (const entry of hiddenSettingsRoutes) {
+    const matches = pathname === entry.item.href || pathname.startsWith(`${entry.item.href}/`);
+    if (matches && entry.item.href.length > bestMatchLen) {
+      bestGroup = { label: entry.groupLabel, items: [entry.item] };
+      bestItem = entry.item;
+      bestMatchLen = entry.item.href.length;
     }
   }
 

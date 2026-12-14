@@ -40,12 +40,15 @@ const primaryActions: Array<{
   { href: "/products", label: "Product Catalog", keywords: ["inventory", "skus", "items", "goods"], moduleKey: "products" },
   { href: "/sales/orders", label: "Sales Orders", keywords: ["orders", "sales", "invoicing"], moduleKey: "sales" },
   { href: "/purchasing/orders", label: "Purchase Orders", keywords: ["procurement", "suppliers", "po"], moduleKey: "purchasing" },
-  { href: "/automations", label: "Create Automation", keywords: ["workflow", "automation"], requiresManage: true },
+  { href: "/automations", label: "Auto-Replies & Rules", keywords: ["workflow", "automation", "rules"], requiresManage: true },
   { href: "/scheduled", label: "Schedule Message", keywords: ["queue", "follow-up"], requiresWhatsApp: true },
   { href: "/templates", label: "Open Templates", keywords: ["whatsapp", "meta"], requiresWhatsApp: true },
   { href: "/templates?action=create", label: "Create WhatsApp Template", keywords: ["template", "whatsapp", "meta", "create", "new"], requiresWhatsApp: true },
   { href: "/settings/modules", label: "Business Tools", keywords: ["modules", "setup", "tools"], requiresManage: true },
-  { href: "/settings", label: "Open Settings", keywords: ["configuration", "account"] },
+  { href: "/settings", label: "Open Settings", keywords: ["configuration", "account", "profile", "password"] },
+  { href: "/settings?tab=whatsapp", label: "WhatsApp Settings", keywords: ["whatsapp", "connect", "qr"], requiresManage: true },
+  { href: "/settings?tab=team", label: "Team & Permissions", keywords: ["team", "staff", "members", "roles"], requiresManage: true },
+  { href: "/settings?tab=billing", label: "Bills, Tax & Currency Settings", keywords: ["invoice", "gst", "currency", "upi", "logo"], requiresManage: true },
 ];
 
 export const CommandPalette = ({

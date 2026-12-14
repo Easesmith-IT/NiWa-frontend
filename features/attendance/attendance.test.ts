@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { resolveAttendancePermissions } from "./attendance.permissions";
-import { formatMinutesToHours, getStatusBadgeClass } from "./attendance.mappers";
+import { formatMinutesToHours, getStatusBadgeClass, holidayDate } from "./attendance.mappers";
 import { filterNavigationByModules, navigationGroups } from "../../components/layout/navigation";
 
 describe("Attendance Frontend Logic", () => {
@@ -9,6 +9,11 @@ describe("Attendance Frontend Logic", () => {
     expect(owner.canPunch).toBe(true);
     expect(owner.canConfigurePolicyAndGeofences).toBe(true);
     expect(owner.canReopenLockedPeriod).toBe(true);
+
+    const admin = resolveAttendancePermissions({ role: "admin" });
+    expect(admin.canViewTeamOperations).toBe(true);
+    expect(admin.canConfigurePolicyAndGeofences).toBe(true);
+    expect(admin.canReopenLockedPeriod).toBe(false);
 
     const manager = resolveAttendancePermissions({ role: "member", manageAttendance: true });
     expect(manager.canPunch).toBe(true);
@@ -28,6 +33,11 @@ describe("Attendance Frontend Logic", () => {
     expect(viewer.canViewOwnHistory).toBe(false);
   });
 
+  it("shows annual holidays in the selected year and keeps one-time dates unchanged", () => {
+    expect(holidayDate({ date: "2025-01-26", recurrence: "ANNUAL_FIXED" }, 2027)).toBe("2027-01-26");
+    expect(holidayDate({ date: "2025-01-26", recurrence: "NONE" }, 2027)).toBe("2025-01-26");
+  });
+
   it("formats minutes and status badges cleanly", () => {
     expect(formatMinutesToHours(515)).toBe("8h 35m");
     expect(formatMinutesToHours(0)).toBe("0h 00m");
@@ -42,8 +52,9 @@ describe("Attendance Frontend Logic", () => {
     const withAttendance = filterNavigationByModules(navigationGroups, ["crm", "attendance"]);
     const group = withAttendance.find((g) => g.label === "Attendance");
     expect(group).toBeDefined();
-    expect(group?.items.length).toBe(8);
+    expect(group?.items.length).toBe(7);
     expect(group?.items.map((i) => i.href)).toContain("/attendance/register");
+    expect(group?.items.map((i) => i.href)).toContain("/attendance/holidays");
     expect(group?.items.map((i) => i.href)).toContain("/attendance/geofences");
   });
 });

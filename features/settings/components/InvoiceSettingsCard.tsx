@@ -33,6 +33,7 @@ import {
   DEFAULT_INVOICE_DESIGN,
   mapInvoiceSettingsToDocumentProps,
 } from "lib/utils/invoice-settings-mapper";
+import { useWorkspaceExperience } from "lib/workspace/use-workspace-experience";
 import { InvoiceDocumentView } from "../../../components/sales/InvoiceDocumentView";
 
 type SettingsTab = "business" | "payment" | "design";
@@ -141,6 +142,7 @@ async function compressRasterImage(
 }
 
 export const InvoiceSettingsCard: React.FC = () => {
+  const { canManage } = useWorkspaceExperience();
   const queryClient = useQueryClient();
   const logoInputRef = useRef<HTMLInputElement>(null);
   const signatureInputRef = useRef<HTMLInputElement>(null);
@@ -273,6 +275,14 @@ export const InvoiceSettingsCard: React.FC = () => {
     mutation.mutate(formData);
   };
 
+  if (!canManage) {
+    return (
+      <Card className="p-6 text-xs text-muted-foreground">
+        Only workspace owners or admins can view and change bill, currency, and GST settings.
+      </Card>
+    );
+  }
+
   if (isLoading) {
     return (
       <Card className="p-6">
@@ -321,11 +331,11 @@ export const InvoiceSettingsCard: React.FC = () => {
         <div className="flex items-center gap-2">
           <FileText className="w-5 h-5 text-neutral-600 dark:text-neutral-400" />
           <h2 className="text-sm font-semibold text-foreground">
-            Invoice Details & Design Studio
+            Bills, Receipts &amp; Tax
           </h2>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          Configure workspace branding, logo, GST/tax labels, bank/UPI payment instructions, and PDF layout. Only workspace owners and admins can save changes.
+          Set your business logo, GST rate, default billing currency, UPI / bank details, and PDF bill layout.
         </p>
       </div>
 

@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 
 import { cn } from "../../lib/utils";
+import { useWorkspace } from "../../lib/workspace/workspace-context";
 import { useWorkspaceDefaultCurrency } from "../../lib/workspace/use-workspace-currency";
 import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experience";
 import {
@@ -25,6 +26,7 @@ interface MobileNavProps {
 
 export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
   const pathname = usePathname();
+  const { activeMembership } = useWorkspace();
   const { currency, symbol } = useWorkspaceDefaultCurrency();
   const {
     enabledModuleKeys,
@@ -41,6 +43,7 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
       canManage,
       hasConnectedWhatsApp,
       isWhatsAppStatusKnown,
+      membershipAccess: activeMembership,
     });
     return filtered.map((group, idx) => {
       if (idx !== 0) return group;
@@ -60,7 +63,7 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
       }
       return { ...group, items };
     });
-  }, [enabledModuleKeys, canManage, hasConnectedWhatsApp, isWhatsAppStatusKnown, thirdDestination, copy]);
+  }, [enabledModuleKeys, canManage, hasConnectedWhatsApp, isWhatsAppStatusKnown, thirdDestination, copy, activeMembership]);
 
   const handleLinkClick = () => {
     onOpenChange(false);
