@@ -55,7 +55,7 @@ export const WhatsAppSettingsModule: React.FC = () => {
           </p>
         </div>
 
-        {activeConnection && !activeConnection.shared && activeConnection.connectionStatus === "CONNECTED" && (
+        {activeConnection?.connectionStatus === "CONNECTED" && (
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
@@ -125,16 +125,8 @@ export const WhatsAppSettingsModule: React.FC = () => {
         </Card>
       ) : connectionsQuery.isError ? (
         <Card className="space-y-3 p-5">
-          <p>We couldn’t check your WhatsApp connection.</p>
+          <p>We couldnâ€™t check your WhatsApp connection.</p>
           <Button onClick={() => connectionsQuery.refetch()}>Try again</Button>
-        </Card>
-      ) : activeConnection?.shared ? (
-        <Card className="p-6 space-y-4">
-          <h3 className="text-lg font-semibold">NiWa WhatsApp</h3>
-          <p>{activeConnection.displayPhoneNumber}</p>
-          <p className="text-sm text-muted-foreground">Send invoices and approved messages using NiWa's number. You can see your sent messages and delivery status. Customer replies are not available here.</p>
-          <p className="text-sm text-muted-foreground">Your workspace pays from its own WhatsApp balance. To receive replies and chat, connect your own account.</p>
-          <MetaEmbeddedSignup onSuccess={conn => refreshConnections(conn.id)} />
         </Card>
       ) : !activeConnection || activeConnection.connectionStatus !== "CONNECTED" ? (
         /* Empty State */
@@ -145,10 +137,10 @@ export const WhatsAppSettingsModule: React.FC = () => {
 
           <div className="max-w-md mx-auto space-y-2">
             <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              {activeConnection ? "Reconnect WhatsApp" : "Connect WhatsApp to NiWa"}
+              {activeConnection ? "Reconnect WhatsApp" : "No WhatsApp number connected to this workspace"}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Have your business phone ready. After you choose a PIN, sign in with Facebook, select your business and verify your phone number in the window that opens.
+              Connect your own number to receive customer replies and chat in NiWa. Have your business phone ready for verification.
             </p>
           </div>
 
@@ -255,6 +247,14 @@ export const WhatsAppSettingsModule: React.FC = () => {
             </div>
           </div>
         </Card>
+      )}
+
+      {connectionsQuery.isSuccess && connectionsQuery.data.connections.some(c => c.shared) && (
+        <aside className="rounded-xl border p-4 text-sm space-y-1">
+          <h3 className="font-semibold">NiWa shared messaging</h3>
+          <p>You can send invoices and approved messages using NiWa's number. Your workspace pays from its WhatsApp balance.</p>
+          <p className="text-muted-foreground">You can track delivery here. Replies to NiWa's number do not appear in your inbox.</p>
+        </aside>
       )}
 
       {/* Detail Drawer / Modal */}

@@ -20,9 +20,9 @@ export function useWhatsAppSettingsState() {
   const connectionsQuery = useWhatsAppConnections();
   const client = useQueryClient();
   const [selectedId, setSelectedId] = useState("");
-  const connections = connectionsQuery.data?.connections ?? [];
+  const connections = connectionsQuery.data?.connections.filter(c => !c.shared) ?? [];
   const activeConnection = connections.find(c => c.id === selectedId) ??
-    connections.find(c => c.connectionStatus === "CONNECTED" && !c.shared) ?? connections[0] ?? null;
+    connections.find(c => c.connectionStatus === "CONNECTED") ?? connections[0] ?? null;
   const refreshConnections = (id = "") => {
     setSelectedId(id);
     for (const queryKey of [queryKeys.whatsappConnections, queryKeys.templates, queryKeys.settings, queryKeys.inbox]) {

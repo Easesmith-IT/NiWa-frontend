@@ -34,7 +34,7 @@ beforeAll(async () => {
 });
 afterAll(async () => browser?.close());
 
-async function screen(role = "owner", failOnce = false, multiple = false) {
+async function screen(role = "owner", failOnce = false, multiple = false, shared = false) {
   const page = await browser.newPage();
   page.setDefaultTimeout(3000);
   const calls: Record<string, unknown>[] = [];
@@ -50,6 +50,9 @@ async function screen(role = "owner", failOnce = false, multiple = false) {
     }
     const connection = { id: "one", connectionStatus: calls.length ? "CONNECTED" : "TOKEN_EXPIRED", displayPhoneNumber: "555" };
     if (req.url().endsWith("/whatsapp/connections")) {
+      if (shared && !calls.length) return route.fulfill({ json: { connections: [
+        { ...connection, connectionStatus: "CONNECTED", shared: true },
+      ] } });
       const connections = [connection];
       if (multiple) connections.push({ id: "two", connectionStatus: "CONNECTED", displayPhoneNumber: "556" });
       return route.fulfill({ json: { connections } });
@@ -62,9 +65,17 @@ async function screen(role = "owner", failOnce = false, multiple = false) {
   });
   await page.goto("https://shop.test/#" + role);
   await page.addScriptTag({ content: bundle });
-  await page.getByText(multiple ? "Open inbox" : "Reconnect WhatsApp", { exact: true }).waitFor();
+  await page.getByText(shared ? "NiWa shared messaging" : multiple ? "Open inbox" : "Reconnect WhatsApp", { exact: true }).waitFor();
   return { page, calls };
 }
+
+test("shared sending stays separate from workspace number setup", async () => {
+  const { page } = await screen("owner", false, false, true);
+  await page.getByText("No WhatsApp number connected to this workspace").waitFor();
+  await page.getByText("Connect WhatsApp", { exact: true }).waitFor();
+  expect(await page.getByText(/555|Manage Connection|Reconnect WhatsApp|Open inbox/).count()).toBe(0);
+  expect(await page.getByRole("combobox").count()).toBe(0);
+});
 
 test("a connected number is preferred and an expired number can be selected for reconnection", async () => {
   const { page } = await screen("owner", false, true);
