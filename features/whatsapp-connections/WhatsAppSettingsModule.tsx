@@ -33,6 +33,7 @@ export const WhatsAppSettingsModule: React.FC = () => {
     setActionFeedback,
     connectionsQuery,
     activeConnection,
+    connections, setSelectedId, refreshConnections,
     syncMutation,
     disconnectMutation,
     handleSync,
@@ -82,6 +83,14 @@ export const WhatsAppSettingsModule: React.FC = () => {
         )}
       </div>
 
+      {connections.length > 1 && (
+        <label className="block text-sm">Manage a WhatsApp number
+          <select className="ml-2 rounded border bg-background p-2" value={activeConnection?.id}
+            onChange={event => { setSelectedId(event.target.value); setActionFeedback(null); }}>
+            {connections.map(c => <option key={c.id} value={c.id}>{c.displayPhoneNumber || c.displayName}</option>)}
+          </select>
+        </label>
+      )}
       {/* Action Feedback Banner */}
       {actionFeedback && (
         <div
@@ -125,9 +134,9 @@ export const WhatsAppSettingsModule: React.FC = () => {
           <p>{activeConnection.displayPhoneNumber}</p>
           <p className="text-sm text-muted-foreground">Send invoices and approved messages using NiWa's number. You can see your sent messages and delivery status. Customer replies are not available here.</p>
           <p className="text-sm text-muted-foreground">Your workspace pays from its own WhatsApp balance. To receive replies and chat, connect your own account.</p>
-          <MetaEmbeddedSignup onSuccess={() => { connectionsQuery.refetch(); }} />
+          <MetaEmbeddedSignup onSuccess={conn => refreshConnections(conn.id)} />
         </Card>
-      ) : !activeConnection || activeConnection.connectionStatus === "DISCONNECTED" ? (
+      ) : !activeConnection || activeConnection.connectionStatus !== "CONNECTED" ? (
         /* Empty State */
         <Card className="p-8 border-dashed border-2 border-slate-200 dark:border-slate-800 text-center space-y-6">
           <div className="w-16 h-16 rounded-full bg-emerald-50 dark:bg-emerald-950/50 flex items-center justify-center mx-auto text-emerald-600 dark:text-emerald-400 shadow-inner">
@@ -136,7 +145,7 @@ export const WhatsAppSettingsModule: React.FC = () => {
 
           <div className="max-w-md mx-auto space-y-2">
             <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              Connect WhatsApp to NiWa
+              {activeConnection ? "Reconnect WhatsApp" : "Connect WhatsApp to NiWa"}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               Have your business phone ready. After you choose a PIN, sign in with Facebook, select your business and verify your phone number in the window that opens.
@@ -147,7 +156,7 @@ export const WhatsAppSettingsModule: React.FC = () => {
             <MetaEmbeddedSignup
               onSuccess={(conn) => {
                 setActionFeedback({ type: "success", message: `Connected ${conn.displayName || "WhatsApp Account"}!` });
-                connectionsQuery.refetch();
+                refreshConnections(conn.id);
               }}
             />
           </div>
@@ -178,6 +187,7 @@ export const WhatsAppSettingsModule: React.FC = () => {
                     <p>Send a WhatsApp message to this number from another phone, then reply here to test the connection.</p>
                   </div>
                 )}
+                {activeConnection.healthStatus === "warning" && <p role="alert">{activeConnection.healthMessage}</p>}
                 {activeConnection.verifiedName && (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Verified Name: {activeConnection.verifiedName}

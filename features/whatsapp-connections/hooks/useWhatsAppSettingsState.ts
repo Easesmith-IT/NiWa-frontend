@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../../../lib/api/query-keys";
 import { useState } from "react";
 import { AxiosError } from "axios";
 import type { WhatsAppConnectionRecord } from "../../../lib/api/types";
@@ -16,7 +18,17 @@ export function useWhatsAppSettingsState() {
 
   // Fetch connections query
   const connectionsQuery = useWhatsAppConnections();
-  const activeConnection = connectionsQuery.data?.connections?.[0] || null;
+  const client = useQueryClient();
+  const [selectedId, setSelectedId] = useState("");
+  const connections = connectionsQuery.data?.connections ?? [];
+  const activeConnection = connections.find(c => c.id === selectedId) ??
+    connections.find(c => c.connectionStatus === "CONNECTED" && !c.shared) ?? connections[0] ?? null;
+  const refreshConnections = (id = "") => {
+    setSelectedId(id);
+    for (const queryKey of [queryKeys.whatsappConnections, queryKeys.templates, queryKeys.settings, queryKeys.inbox]) {
+      void client.invalidateQueries({ queryKey });
+    }
+  };
 
   // Mutations
   const syncMutation = useSyncWhatsAppConnectionMutation();
@@ -27,7 +39,7 @@ export function useWhatsAppSettingsState() {
     syncMutation.mutate(connectionId, {
       onSuccess: () => {
         setActionFeedback({ type: "success", message: "WhatsApp connection and templates synced successfully." });
-        connectionsQuery.refetch();
+        refreshConnections();
       },
       onError: (err: unknown) => {
         const msg = err instanceof AxiosError ? err.response?.data?.message || "Failed to sync connection." : "Failed to sync connection.";
@@ -42,7 +54,7 @@ export function useWhatsAppSettingsState() {
         setActionFeedback({ type: "success", message: "WhatsApp connection disconnected. Historical messages preserved." });
         setIsDisconnectModalOpen(false);
         setIsDetailOpen(false);
-        connectionsQuery.refetch();
+        refreshConnections();
       },
       onError: (err: unknown) => {
         const msg = err instanceof AxiosError ? err.response?.data?.message || "Failed to disconnect account." : "Failed to disconnect account.";
@@ -77,6 +89,7 @@ export function useWhatsAppSettingsState() {
     setActionFeedback,
     connectionsQuery,
     activeConnection,
+    connections, setSelectedId, refreshConnections,
     syncMutation,
     healthMutation,
     disconnectMutation,

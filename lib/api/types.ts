@@ -65,7 +65,8 @@ export interface WhatsAppConnectionsResponse {
 }
 
 export interface CompleteEmbeddedSignupPayload {
-  code?: string;
+  code: string;
+  pin: string;
   wabaId: string;
   phoneNumberId: string;
   businessId?: string;

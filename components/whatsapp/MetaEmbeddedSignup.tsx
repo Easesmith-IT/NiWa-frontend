@@ -45,6 +45,8 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
   const { activeMembership, activeWorkspaceId } = useWorkspace();
   const canConnect = activeWorkspaceId && activeMembership?.workspaceId === activeWorkspaceId &&
     (activeMembership.role === "owner" || activeMembership.role === "admin");
+  const [sdk, setSdk] = useState<"loading" | "ready" | "failed">("loading");
+  const [keepApp, setKeepApp] = useState(false);
   const pin = useRef("");
   const attempt = useRef<symbol | null>(null);
 
@@ -67,6 +69,8 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
 
   useEffect(() => {
     setStep("idle");
+    setKeepApp(false);
+    setErrorMessage(null);
     pin.current = "";
     return () => {
       attempt.current = null;
@@ -78,9 +82,24 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     if (step !== "authenticating" && step !== "launching") pin.current = "";
   }, [step]);
 
+  useEffect(() => {
+    if (step !== "authenticating") return;
+    const timeout = window.setTimeout(() => {
+      attempt.current = null;
+      clearTtlTimer();
+      setErrorMessage("Sign-in timed out. Allow pop-ups and try again.");
+      setStep("failed");
+    }, 300000);
+    return () => window.clearTimeout(timeout);
+  }, [step]);
+
   // Initialize Facebook SDK
   useEffect(() => {
-    if (!canConnect || !META_APP_ID || window.FB || document.getElementById("facebook-jssdk")) return;
+    if (!canConnect || !META_APP_ID || sdk !== "loading") return;
+    if (window.FB) {
+      setSdk("ready");
+      return;
+    }
 
     window.fbAsyncInit = function () {
       window.FB?.init({
@@ -89,6 +108,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
         xfbml: true,
         version: "v27.0",
       });
+      setSdk("ready");
     };
 
     const script = document.createElement("script");
@@ -96,8 +116,15 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     script.src = "https://connect.facebook.net/en_US/sdk.js";
     script.async = true;
     script.defer = true;
+    script.onerror = () => setSdk("failed");
+    const timeout = window.setTimeout(() => setSdk("failed"), 15000);
     document.body.appendChild(script);
-  }, [canConnect]);
+    return () => {
+      window.clearTimeout(timeout);
+      script.onerror = null;
+      if (!window.FB) script.remove();
+    };
+  }, [canConnect, sdk]);
 
   const checkAndTriggerCompletion = () => {
     if (isCompletingRef.current) return;
@@ -163,6 +190,13 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
               ? payload.data?.messaging_account_ids[0]
               : undefined);
           const phone_number_id = payload.data?.phone_number_id;
+          if (!phone_number_id || !waba_id) {
+            clearTtlTimer();
+            attempt.current = null;
+            setErrorMessage("Choose a WhatsApp account and add or select a phone number in Facebook.");
+            setStep("failed");
+            return;
+          }
           const business_id = payload.data?.business_id;
           const isCoexistence = Boolean(
             payload.data?.is_on_biz_app ||
@@ -258,31 +292,38 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
       setStep("authenticating");
       setStatusMessage("Sign in and select your number in the Facebook window.");
 
-      window.FB.login(
-        (response) => {
-          if (attempt.current !== current) return;
-          const authCode = response?.authResponse?.code;
-          if (authCode) {
-            codeRef.current = authCode;
-            checkAndTriggerCompletion();
-          } else {
-            attempt.current = null;
-            clearTtlTimer();
-            isCompletingRef.current = false;
-            setStep("idle");
-          }
-        },
-        {
-          config_id: META_CONFIG_ID,
-          response_type: "code",
-          override_default_response_type: true,
-          extras: {
-            version: "v4",
-            sessionInfoVersion: "3",
-            setup: {},
+      try {
+        window.FB.login(
+          (response) => {
+            if (attempt.current !== current) return;
+            const authCode = response?.authResponse?.code;
+            if (authCode) {
+              codeRef.current = authCode;
+              checkAndTriggerCompletion();
+            } else {
+              attempt.current = null;
+              clearTtlTimer();
+              isCompletingRef.current = false;
+              setStep("idle");
+            }
           },
-        },
-      );
+          {
+            config_id: META_CONFIG_ID,
+            response_type: "code",
+            override_default_response_type: true,
+            extras: {
+              version: "v4",
+              ...(keepApp ? { featureType: "whatsapp_business_app_onboarding" } : {}),
+              sessionInfoVersion: "3",
+              setup: {},
+            },
+          },
+        );
+      } catch {
+        attempt.current = null;
+        setStep("failed");
+        setErrorMessage("Allow pop-ups for this site and try again.");
+      }
     } else {
       clearTtlTimer();
       setStep("failed");
@@ -293,21 +334,38 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
   if (!canConnect) return <p>Ask a workspace owner or admin to connect WhatsApp.</p>;
   if (!META_APP_ID) return <p>WhatsApp setup is unavailable. Please contact support.</p>;
 
+  if (sdk === "failed") return (
+    <div role="alert" className="space-y-2">
+      <p>Facebook could not load. Check your connection and allow Facebook on this site.</p>
+      <Button type="button" onClick={() => setSdk("loading")}>Retry loading Facebook</Button>
+    </div>
+  );
+
   if (step === "idle") {
     return (
       <form key={activeWorkspaceId} className="max-w-sm space-y-3 text-left" onSubmit={event => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         if (fields.get("pin") !== fields.get("confirmPin")) {
-          setErrorMessage("The PINs don’t match. Enter the same six digits twice.");
+          setErrorMessage("The PINs donâ€™t match. Enter the same six digits twice.");
           return;
         }
-        pin.current = String(fields.get("pin"));
+        pin.current = String(fields.get("pin") ?? "");
         launchEmbeddedSignup();
       }}>
+        <label className="flex gap-2 text-sm font-medium">
+          <input type="checkbox" checked={keepApp} onChange={event => {
+            setKeepApp(event.target.checked);
+            setErrorMessage(null);
+          }} />
+          Keep using my WhatsApp Business app on this number
+        </label>
+        {keepApp ? (
+          <p className="text-sm text-muted-foreground">If eligible, follow Facebookâ€™s instructions on your phone. NiWa will request the contacts and chat history you agree to share.</p>
+        ) : <>
         <p className="text-sm leading-6">
           <strong>New number?</strong> Choose a six-digit PIN to protect your WhatsApp number.
-          Save it somewhere safe. NiWa won’t save it.
+          Save it somewhere safe. NiWa wonâ€™t save it.
         </p>
         <p className="text-sm text-muted-foreground">
           Already set up two-step verification? Use your existing WhatsApp PIN.
@@ -320,13 +378,14 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
               pattern="[0-9]{6}" maxLength={6} placeholder="6 digits" className="mt-1" />
           </label>
         ))}
+        </>}
         {errorMessage && <p role="alert" className="text-sm text-red-600">{errorMessage}</p>}
         <Button
-          type="submit"
+          type="submit" disabled={sdk !== "ready"}
           className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-5 py-2.5 rounded-lg shadow-sm transition-all flex items-center gap-2"
         >
           <ShieldCheck className="w-4 h-4" />
-          Connect WhatsApp
+          {sdk === "ready" ? "Connect WhatsApp" : "Loading Facebookâ€¦"}
           <ArrowRight className="w-4 h-4 ml-1" />
         </Button>
       </form>

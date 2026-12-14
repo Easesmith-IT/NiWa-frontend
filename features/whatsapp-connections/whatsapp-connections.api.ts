@@ -1,5 +1,5 @@
 import { apiClient } from "../../lib/api/api-client";
-import type { EmbeddedSignupResponse, WhatsAppConnectionsResponse } from "../../lib/api/types";
+import type { CompleteEmbeddedSignupPayload, EmbeddedSignupResponse, WhatsAppConnectionsResponse } from "../../lib/api/types";
 
 export const getWhatsAppConnections = async () => {
   const { data } = await apiClient.get<WhatsAppConnectionsResponse>("/whatsapp/connections");
@@ -21,14 +21,7 @@ export const disconnectWhatsAppConnection = async (connectionId: string) => {
   return data;
 };
 
-export const completeEmbeddedSignup = async (payload: {
-  wabaId: string;
-  phoneNumberId: string;
-  businessId?: string;
-  code?: string;
-  pin: string;
-  isCoexistence?: boolean;
-}) => {
+export const completeEmbeddedSignup = async (payload: CompleteEmbeddedSignupPayload) => {
   const { data } = await apiClient.post<EmbeddedSignupResponse>(
     "/whatsapp/connections/embedded-signup/complete",
     payload

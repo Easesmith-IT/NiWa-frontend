@@ -37,10 +37,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Meta WABA Credentials Card */}
-      <details>
-        <summary className="cursor-pointer text-sm text-muted-foreground">Advanced WhatsApp settings for manual connections</summary>
-        <MetaCredentialsCard meta={meta} />
-      </details>
+      <MetaCredentialsCard meta={meta} />
 
       {/* Workspace Invoice & Payment Presentation Settings Card */}
       <InvoiceSettingsCard />
