@@ -189,12 +189,12 @@ export function NiwaLandingPage() {
             >
               Sign in
             </Link>
-            <a
+            <Link
               className="rounded-[6px] bg-[#0F5257] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#0B3E42]"
-              href="#demo"
+              href="/register"
             >
-              Request demo
-            </a>
+              Get started
+            </Link>
           </div>
 
           <button
@@ -229,13 +229,13 @@ export function NiwaLandingPage() {
                 >
                   Sign in
                 </Link>
-                <a
+                <Link
                   className="rounded-[6px] bg-[#0F5257] px-4 py-2.5 text-center text-sm font-medium text-white"
-                  href="#demo"
+                  href="/register"
                   onClick={() => setMobileMenuOpen(false)}
                 >
-                  Request demo
-                </a>
+                  Get started
+                </Link>
               </div>
             </nav>
           </div>
@@ -261,13 +261,13 @@ export function NiwaLandingPage() {
                 NiWa connects the entire operational chain in one workspace.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-3">
-                <a
+                <Link
                   className="inline-flex items-center gap-2 rounded-[6px] bg-[#0F5257] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#0B3E42]"
-                  href="#demo"
+                  href="/register"
                 >
-                  Request a walkthrough
+                  Create free workspace
                   <ArrowRight className="h-4 w-4" />
-                </a>
+                </Link>
                 <Link
                   className="inline-flex items-center rounded-[6px] border border-[#DEDCD4] bg-white px-5 py-2.5 text-sm font-medium text-[#141413] transition-colors hover:border-[#B8B5AA]"
                   href="/login"

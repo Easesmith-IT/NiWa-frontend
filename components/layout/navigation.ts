@@ -60,6 +60,7 @@ export interface NavigationItem {
   description: string;
   moduleKey?: string;
   requiresWhatsApp?: boolean;
+  allowSharedWhatsApp?: boolean;
   requiresManage?: boolean;
 }
 
@@ -475,6 +476,7 @@ export const navigationGroups: NavigationGroup[] = [
         label: "WhatsApp Usage",
         description: "WhatsApp message pricing, allowance, and financial ledger.",
         requiresWhatsApp: true,
+        allowSharedWhatsApp: true,
       },
     ],
   },
@@ -734,6 +736,7 @@ export function filterNavigationForExperience(
     enabledModuleKeys: string[];
     canManage: boolean;
     hasConnectedWhatsApp: boolean;
+    hasSharedWhatsApp?: boolean;
     isWhatsAppStatusKnown: boolean;
     membershipAccess?: MemberNavigationAccess | null;
   },
@@ -747,7 +750,12 @@ export function filterNavigationForExperience(
         if (item.requiresManage && !options.canManage) {
           return false;
         }
-        if (item.requiresWhatsApp && options.isWhatsAppStatusKnown && !options.hasConnectedWhatsApp) {
+        if (
+          item.requiresWhatsApp &&
+          options.isWhatsAppStatusKnown &&
+          !options.hasConnectedWhatsApp &&
+          !(item.allowSharedWhatsApp && options.hasSharedWhatsApp)
+        ) {
           return false;
         }
         const target = resolveNavPermissionTarget(item, group);

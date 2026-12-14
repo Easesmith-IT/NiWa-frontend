@@ -49,10 +49,18 @@ test.describe("Live Business Onboarding, Today, Modules & AI Setup E2E", () => {
     await page.getByRole("radio", { name: /shop \/ retail/i }).click();
     await page.getByRole("button", { name: /aage badhein/i }).click();
 
-    // Step 3: Included CRM + Add more tools + Finish setup
+    // Step 3: Included CRM + Add more tools + Advance to Step 4
     await expect(page.getByText(/customer records \(included\)/i)).toBeVisible();
     await page.getByRole("button", { name: /aur tools add karein/i }).click();
     await page.getByRole("button", { name: /setup complete karein/i }).click();
+
+    // Step 4: WhatsApp setup or Skip for now
+    await expect(page.getByRole("heading", { name: /connect your whatsapp/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /configure later in settings/i })).toHaveAttribute(
+      "href",
+      "/settings?tab=whatsapp",
+    );
+    await page.getByRole("button", { name: /skip for now/i }).click();
 
     // 2. Redirected to Today
     await page.waitForURL((url) => url.pathname === "/", { timeout: 15000 });

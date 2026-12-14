@@ -32,6 +32,7 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
     enabledModuleKeys,
     canManage,
     hasConnectedWhatsApp,
+    hasSharedWhatsApp,
     isWhatsAppStatusKnown,
     thirdDestination,
     copy,
@@ -42,6 +43,7 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
       enabledModuleKeys,
       canManage,
       hasConnectedWhatsApp,
+      hasSharedWhatsApp,
       isWhatsAppStatusKnown,
       membershipAccess: activeMembership,
     });

@@ -112,7 +112,7 @@ export function ChatComposer({
     <div className="border-t p-4 space-y-3">
       <p className="text-sm text-muted-foreground">Sent using NiWa WhatsApp. Customer replies are not shown here.</p>
       <Button onClick={onOpenTemplatePicker} type="button">Send approved message</Button>
-      <a className="ml-3 text-sm underline" href="/settings">Connect your own WhatsApp to chat</a>
+      <a className="ml-3 text-sm underline" href="/settings?tab=whatsapp">Connect your own WhatsApp to chat</a>
     </div>
   );
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

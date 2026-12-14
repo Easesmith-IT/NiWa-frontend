@@ -62,6 +62,7 @@ export const CommandPalette = ({
     enabledModuleKeys,
     canManage,
     hasConnectedWhatsApp,
+    hasSharedWhatsApp,
     isWhatsAppStatusKnown,
   } = useWorkspaceExperience();
   const [query, setQuery] = useState("");
@@ -116,6 +117,7 @@ export const CommandPalette = ({
       enabledModuleKeys,
       canManage,
       hasConnectedWhatsApp,
+      hasSharedWhatsApp,
       isWhatsAppStatusKnown,
     }).flatMap((group) => group.items);
 
@@ -139,6 +141,7 @@ export const CommandPalette = ({
     isModuleEnabled,
     canManage,
     hasConnectedWhatsApp,
+    hasSharedWhatsApp,
     isWhatsAppStatusKnown,
     enabledModuleKeys,
   ]);

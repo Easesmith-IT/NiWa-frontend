@@ -13,6 +13,7 @@ import {
   Zap,
   FileText,
   Layers,
+  Plus,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
@@ -22,6 +23,7 @@ import { WhatsAppConnectionDetailsModal } from "./components/WhatsAppConnectionD
 import { WhatsAppDisconnectModal } from "./components/WhatsAppDisconnectModal";
 
 export const WhatsAppSettingsModule: React.FC = () => {
+  const [showAddNumber, setShowAddNumber] = React.useState(false);
   const {
     isDetailOpen,
     setIsDetailOpen,
@@ -35,8 +37,10 @@ export const WhatsAppSettingsModule: React.FC = () => {
     activeConnection,
     connections, setSelectedId, refreshConnections,
     syncMutation,
+    healthMutation,
     disconnectMutation,
     handleSync,
+    handleHealthCheck,
     handleDisconnect,
     formatDate,
   } = useWhatsAppSettingsState();
@@ -55,18 +59,41 @@ export const WhatsAppSettingsModule: React.FC = () => {
           </p>
         </div>
 
-        {activeConnection?.connectionStatus === "CONNECTED" && (
-          <div className="flex items-center gap-2">
+        {activeConnection && (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => handleSync(activeConnection.id)}
-              disabled={syncMutation.isPending}
+              onClick={() => handleHealthCheck(activeConnection.id)}
+              disabled={healthMutation.isPending}
               className="text-xs gap-1.5"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncMutation.isPending ? "animate-spin" : ""}`} />
-              {syncMutation.isPending ? "Syncing..." : "Sync Now"}
+              <Activity className="w-3.5 h-3.5" />
+              {healthMutation.isPending ? "Checking..." : "Check Status"}
             </Button>
+            {activeConnection.connectionStatus === "CONNECTED" && (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleSync(activeConnection.id)}
+                  disabled={syncMutation.isPending}
+                  className="text-xs gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncMutation.isPending ? "animate-spin" : ""}`} />
+                  {syncMutation.isPending ? "Syncing..." : "Sync Now"}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowAddNumber((prev) => !prev)}
+                  className="text-xs gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {showAddNumber ? "Close Add Number" : "Add Another Number"}
+                </Button>
+              </>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -139,22 +166,42 @@ export const WhatsAppSettingsModule: React.FC = () => {
             <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
               {activeConnection ? "Reconnect WhatsApp" : "No WhatsApp number connected to this workspace"}
             </h3>
+            {activeConnection && (
+              <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                Current status for {activeConnection.displayPhoneNumber || activeConnection.displayName}: {activeConnection.connectionStatus}
+              </p>
+            )}
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               Connect your own number to receive customer replies and chat in NiWa. Have your business phone ready for verification.
             </p>
           </div>
 
-          <div className="pt-2 flex justify-center">
+          <div className="pt-2 flex flex-col items-center gap-3">
             <MetaEmbeddedSignup
               onSuccess={(conn) => {
+                setShowAddNumber(false);
                 setActionFeedback({ type: "success", message: `Connected ${conn.displayName || "WhatsApp Account"}!` });
                 refreshConnections(conn.id);
               }}
             />
+            {activeConnection && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSelectedConnection(activeConnection);
+                  setIsDisconnectModalOpen(true);
+                }}
+                className="text-xs text-red-600 border-red-200 hover:bg-red-50"
+              >
+                Disconnect this number
+              </Button>
+            )}
           </div>
         </Card>
       ) : (
         /* Connected Account Card */
+        <div className="space-y-4">
         <Card className="p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-start gap-4">
@@ -247,6 +294,31 @@ export const WhatsAppSettingsModule: React.FC = () => {
             </div>
           </div>
         </Card>
+        {showAddNumber && (
+          <Card className="p-6 space-y-4 border-dashed border-2 border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Connect another WhatsApp number
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Add another Meta WhatsApp Business phone number to this workspace.
+                </p>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => setShowAddNumber(false)} className="text-xs">
+                Cancel
+              </Button>
+            </div>
+            <MetaEmbeddedSignup
+              onSuccess={(conn) => {
+                setShowAddNumber(false);
+                setActionFeedback({ type: "success", message: `Connected ${conn.displayName || "WhatsApp Account"}!` });
+                refreshConnections(conn.id);
+              }}
+            />
+          </Card>
+        )}
+        </div>
       )}
 
       {connectionsQuery.isSuccess && connectionsQuery.data.connections.some(c => c.shared) && (
@@ -263,6 +335,8 @@ export const WhatsAppSettingsModule: React.FC = () => {
         selectedConnection={selectedConnection}
         onClose={() => setIsDetailOpen(false)}
         onOpenDisconnectModal={() => setIsDisconnectModalOpen(true)}
+        onCheckHealth={() => selectedConnection && handleHealthCheck(selectedConnection.id)}
+        isCheckingHealth={healthMutation.isPending}
         formatDate={formatDate}
       />
 

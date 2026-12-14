@@ -8,7 +8,7 @@ import type {
 
 export interface OnboardingDraft {
   workspaceId: string;
-  step: 1 | 2 | 3;
+  step: 1 | 2 | 3 | 4;
   interfaceLanguage: InterfaceLanguage;
   businessName: string;
   businessTypeId: BusinessTypeId | "";

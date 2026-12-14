@@ -39,10 +39,27 @@ export function useWhatsAppSettingsState() {
     syncMutation.mutate(connectionId, {
       onSuccess: () => {
         setActionFeedback({ type: "success", message: "WhatsApp connection and templates synced successfully." });
-        refreshConnections();
+        refreshConnections(connectionId);
       },
       onError: (err: unknown) => {
         const msg = err instanceof AxiosError ? err.response?.data?.message || "Failed to sync connection." : "Failed to sync connection.";
+        setActionFeedback({ type: "error", message: msg });
+      },
+    });
+  };
+
+  const handleHealthCheck = (connectionId: string) => {
+    healthMutation.mutate(connectionId, {
+      onSuccess: (data) => {
+        const statusText =
+          data && typeof data === "object" && "connectionStatus" in data && typeof data.connectionStatus === "string"
+            ? ` (${data.connectionStatus})`
+            : "";
+        setActionFeedback({ type: "success", message: `WhatsApp connection check completed${statusText}.` });
+        refreshConnections(connectionId);
+      },
+      onError: (err: unknown) => {
+        const msg = err instanceof AxiosError ? err.response?.data?.message || "Failed to check connection health." : "Failed to check connection health.";
         setActionFeedback({ type: "error", message: msg });
       },
     });
@@ -94,6 +111,7 @@ export function useWhatsAppSettingsState() {
     healthMutation,
     disconnectMutation,
     handleSync,
+    handleHealthCheck,
     handleDisconnect,
     formatDate,
   };

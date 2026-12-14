@@ -96,7 +96,11 @@ export const Step2WhatsAppTemplate: React.FC<Step2Props> = ({
               <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 text-xs text-amber-800">
                 <p className="font-semibold">No WhatsApp connections found.</p>
                 <p className="mt-1 text-amber-700">
-                  Go to <strong>Settings → WhatsApp Connection</strong> to link a Meta WhatsApp Business account.
+                  Go to{" "}
+                  <a href="/settings?tab=whatsapp" className="font-semibold underline hover:text-amber-900">
+                    Settings → WhatsApp Connection
+                  </a>{" "}
+                  to link a Meta WhatsApp Business account.
                 </p>
               </div>
             ) : (

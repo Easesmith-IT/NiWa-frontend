@@ -384,7 +384,7 @@ export default function TodayPage() {
         <div className="flex flex-col gap-2 rounded-xl border border-[#E4E4E7] bg-white px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#24272A] dark:bg-[#121416]">
           <p className="text-xs text-muted-foreground">{copy.today.manualModeDesc}</p>
           {canManage ? (
-            <Link className="shrink-0 text-xs font-semibold text-[#176B4D] hover:underline dark:text-[#63B592]" href="/settings">
+            <Link className="shrink-0 text-xs font-semibold text-[#176B4D] hover:underline dark:text-[#63B592]" href="/settings?tab=whatsapp">
               {copy.actions.connectWhatsapp} →
             </Link>
           ) : null}

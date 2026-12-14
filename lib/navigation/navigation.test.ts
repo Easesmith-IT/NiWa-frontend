@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   filterNavigationByModules,
+  filterNavigationForExperience,
   getRouteBreadcrumb,
   navigationGroups,
   NavigationGroup,
@@ -138,5 +139,20 @@ describe("Frontend Navigation Module Filtering", () => {
     expect(attendanceSettingsCrumb.groupLabel).toBe("Attendance");
     expect(attendanceSettingsCrumb.item.label).toBe("Attendance Settings");
     expect(attendanceSettingsCrumb.isDetailSubpage).toBe(false);
+  });
+
+  it("keeps /usage visible for shared WhatsApp while hiding own-WABA routes", () => {
+    const filtered = filterNavigationForExperience(navigationGroups, {
+      enabledModuleKeys: ["crm", "communication", "finance"],
+      canManage: true,
+      hasConnectedWhatsApp: false,
+      hasSharedWhatsApp: true,
+      isWhatsAppStatusKnown: true,
+    });
+    const hrefs = filtered.flatMap((group) => group.items.map((item) => item.href));
+    expect(hrefs).toContain("/usage");
+    expect(hrefs).not.toContain("/campaigns");
+    expect(hrefs).not.toContain("/templates");
+    expect(hrefs).not.toContain("/scheduled");
   });
 });

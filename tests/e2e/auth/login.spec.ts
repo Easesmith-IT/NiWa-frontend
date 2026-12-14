@@ -10,4 +10,12 @@ test.describe('Login functionality', () => {
     // If there is no error message UI configured, we might expect URL to remain /login
     await expect(loginPage.page).toHaveURL(/\/login/);
   });
+
+  test('should not prefill demo credentials and should link to self-service register', async ({ page }) => {
+    await page.goto('/login');
+    await expect(page.locator('#work-email')).toHaveValue('');
+    await expect(page.locator('#password')).toHaveValue('');
+    await expect(page.getByRole('button', { name: /demo/i })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /create an account/i })).toHaveAttribute('href', '/register');
+  });
 });

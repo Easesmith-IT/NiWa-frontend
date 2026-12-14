@@ -1,7 +1,9 @@
 "use client";
 
-import React from "react";
-import { Building2 } from "lucide-react";
+import React, { useState } from "react";
+import { Building2, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCreateWorkspaceMutation } from "../../features/onboarding/onboarding.queries";
 import { useWorkspace } from "../../lib/workspace/workspace-context";
 import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experience";
 
@@ -10,8 +12,13 @@ interface WorkspaceSwitcherProps {
 }
 
 export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = false }) => {
+  const router = useRouter();
   const { activeWorkspaceId, activeMembership, setActiveWorkspace, user } = useWorkspace();
   const { workspaces, activeBusinessName, copy } = useWorkspaceExperience();
+  const createWorkspaceMutation = useCreateWorkspaceMutation();
+  const [creating, setCreating] = useState(false);
+  const [newBusinessName, setNewBusinessName] = useState("");
+  const [createError, setCreateError] = useState<string | null>(null);
 
   if (!activeWorkspaceId) {
     return null;
@@ -35,6 +42,34 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = 
         : activeMembership,
       user,
     );
+  };
+
+  const handleCreateWorkspace = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setCreateError(null);
+    try {
+      const created = await createWorkspaceMutation.mutateAsync(newBusinessName.trim() || undefined);
+      setCreating(false);
+      setNewBusinessName("");
+      setActiveWorkspace(created.activeWorkspaceId, {
+        workspaceId: created.activeMembership.workspaceId,
+        role: created.activeMembership.role,
+        status: created.activeMembership.status,
+        jobTitle: created.activeMembership.jobTitle,
+        presetId: created.activeMembership.presetId,
+        accessMode: created.activeMembership.accessMode,
+        permissions: created.activeMembership.permissions,
+        dataScope: {
+          customers: created.activeMembership.dataScope?.customers,
+          pickupDelivery: created.activeMembership.dataScope?.pickupDelivery,
+          orders: created.activeMembership.dataScope?.orders,
+        },
+        manageAttendance: created.activeMembership.manageAttendance,
+      }, user);
+      router.push("/onboarding");
+    } catch {
+      setCreateError("Could not create workspace. Try again.");
+    }
   };
 
   return (
@@ -72,6 +107,50 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = 
           {activeBusinessName}
         </p>
       )}
+
+      {!compact ? (
+        creating ? (
+          <form className="mt-2 space-y-1.5 border-t border-[#E4E4E7] pt-2 dark:border-[#24272A]" onSubmit={handleCreateWorkspace}>
+            <input
+              aria-label="New business name"
+              className="w-full rounded border border-[#D4D4D8] bg-white px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-[#176B4D] dark:border-[#303438] dark:bg-[#121416]"
+              maxLength={120}
+              onChange={(e) => setNewBusinessName(e.target.value)}
+              placeholder="New business name"
+              value={newBusinessName}
+            />
+            {createError ? <p className="text-[11px] text-red-600">{createError}</p> : null}
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                className="rounded px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  setCreating(false);
+                  setCreateError(null);
+                }}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="rounded bg-[#176B4D] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#135940] disabled:opacity-60"
+                disabled={createWorkspaceMutation.isPending}
+                type="submit"
+              >
+                {createWorkspaceMutation.isPending ? "Creating..." : "Create"}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <button
+            className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#176B4D] hover:underline dark:text-[#63B592]"
+            onClick={() => setCreating(true)}
+            type="button"
+          >
+            <Plus className="h-3 w-3" />
+            Add business workspace
+          </button>
+        )
+      ) : null}
     </div>
   );
 };

@@ -52,3 +52,30 @@ export async function getUserWorkspaces(): Promise<UserWorkspaceSummary[]> {
   }
   return [];
 }
+
+export interface CreateWorkspaceResponse {
+  workspace: UserWorkspaceSummary;
+  activeWorkspaceId: string;
+  activeMembership: {
+    workspaceId: string;
+    role: string;
+    status: string;
+    jobTitle?: string | null;
+    presetId?: string | null;
+    accessMode?: "FULL" | "RESTRICTED";
+    permissions?: Record<string, "NONE" | "READ" | "WRITE">;
+    dataScope?: {
+      customers?: "ALL" | "ASSIGNED_ONLY" | "NONE";
+      pickupDelivery?: "ALL" | "ASSIGNED_ONLY";
+      orders?: "ALL" | "ASSIGNED_ONLY" | "STAGE_ONLY" | "NONE";
+    };
+    manageAttendance?: boolean;
+  };
+}
+
+export async function createWorkspace(businessName?: string): Promise<CreateWorkspaceResponse> {
+  const res = await apiClient.post<CreateWorkspaceResponse>("/auth/workspaces", {
+    ...(businessName?.trim() ? { businessName: businessName.trim() } : {}),
+  });
+  return res.data;
+}

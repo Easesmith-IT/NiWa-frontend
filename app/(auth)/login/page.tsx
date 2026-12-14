@@ -92,16 +92,10 @@ export default function LoginPage() {
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: "admin@niwa.local",
-      password: "ChangeMe123!",
+      email: "",
+      password: "",
     },
   });
-
-  const handleFillDemo = () => {
-    setValue("email", "admin@niwa.local", { shouldValidate: true });
-    setValue("password", "ChangeMe123!", { shouldValidate: true });
-    setSubmitError(null);
-  };
 
   const completeSession = (data: LoginResponse) => {
     const token = data.accessToken ?? data.token ?? "";
@@ -382,16 +376,6 @@ export default function LoginPage() {
                   {isSubmitting ? "Signing in..." : "Sign in"}
                 </button>
               </form>
-
-              <div className="text-center">
-                <button
-                  className="text-[12px] leading-[16px] tracking-[0.2px] font-semibold text-[#1D4ED8] dark:text-[#B7C4FF] hover:underline"
-                  onClick={handleFillDemo}
-                  type="button"
-                >
-                  Fill default operator demo credentials
-                </button>
-              </div>
             </div>
           ) : !otpSent ? (
             <form
@@ -502,6 +486,16 @@ export default function LoginPage() {
           )}
 
           {/* Support & Contact */}
+          <p className="text-[13px] text-[#434655] dark:text-[#C4C5D7]">
+            New to NiWa?{" "}
+            <Link
+              className="font-semibold text-[#1D4ED8] dark:text-[#B7C4FF] hover:underline"
+              href="/register"
+            >
+              Create an account
+            </Link>
+          </p>
+
           <div className="w-full pt-4 border-t border-[#C4C5D7]/60 dark:border-[#434655]/60 flex flex-col items-center gap-1.5 text-center">
             <p className="text-[11px] leading-[14px] tracking-[0.3px] font-medium text-[#434655] dark:text-[#C4C5D7]">
               Need help signing in?

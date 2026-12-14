@@ -32,7 +32,7 @@ interface MetaEmbeddedSignupProps {
   onError?: (errorMsg: string) => void;
 }
 
-type SignupStep = "idle" | "launching" | "authenticating" | "validating" | "completed" | "failed";
+type SignupStep = "idle" | "launching" | "authenticating" | "validating" | "pin_required" | "completed" | "failed";
 
 export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
   onSuccess,
@@ -48,6 +48,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
   const [sdk, setSdk] = useState<"loading" | "ready" | "failed">("loading");
   const [keepApp, setKeepApp] = useState(false);
   const pin = useRef("");
+  const pendingSignupTokenRef = useRef<string | null>(null);
   const attempt = useRef<symbol | null>(null);
 
   const sessionRef = useRef<{
@@ -72,6 +73,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     setKeepApp(false);
     setErrorMessage(null);
     pin.current = "";
+    pendingSignupTokenRef.current = null;
     return () => {
       attempt.current = null;
       clearTtlTimer();
@@ -79,7 +81,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
   }, [activeWorkspaceId]);
 
   useEffect(() => {
-    if (step !== "authenticating" && step !== "launching") pin.current = "";
+    if (step !== "authenticating" && step !== "launching" && step !== "pin_required") pin.current = "";
   }, [step]);
 
   useEffect(() => {
@@ -239,6 +241,8 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     phoneNumberId?: string;
     businessId?: string;
     code?: string;
+    pendingSignupToken?: string;
+    pin?: string;
     isCoexistence?: boolean;
   }) => {
     if (activeWorkspaceId !== getActiveWorkspaceId()) {
@@ -247,18 +251,21 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
       return;
     }
     setStep("validating");
+    setErrorMessage(null);
     setStatusMessage("Connecting your WhatsApp number...");
 
     try {
       const responseData = await completeEmbeddedSignup({
-        code: data.code ?? "",
-        pin: pin.current,
-        wabaId: data.wabaId ?? "",
-        phoneNumberId: data.phoneNumberId ?? "",
-        businessId: data.businessId,
-        isCoexistence: data.isCoexistence,
+        ...(data.code ? { code: data.code } : {}),
+        ...(data.pendingSignupToken ? { pendingSignupToken: data.pendingSignupToken } : {}),
+        pin: data.pin ?? pin.current,
+        wabaId: data.wabaId ?? sessionRef.current.wabaId ?? "",
+        phoneNumberId: data.phoneNumberId ?? sessionRef.current.phoneNumberId ?? "",
+        businessId: data.businessId ?? sessionRef.current.businessId,
+        isCoexistence: data.isCoexistence ?? sessionRef.current.isCoexistence,
       });
 
+      pendingSignupTokenRef.current = null;
       setStep("completed");
       setStatusMessage("WhatsApp Account connected successfully!");
 
@@ -266,6 +273,27 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
         onSuccess(responseData.connection);
       }
     } catch (err) {
+      if (err instanceof AxiosError && err.response?.data?.code === "PIN_REQUIRED_FOR_CLOUD_API") {
+        const pendingToken =
+          err.response.data.details?.pendingSignupToken ??
+          err.response.data.pendingSignupToken;
+        const fallbackMsg = err.response.data.message || "Enter a six-digit WhatsApp PIN to finish setup.";
+        isCompletingRef.current = false;
+        setKeepApp(false);
+        if (typeof pendingToken === "string" && pendingToken) {
+          pendingSignupTokenRef.current = pendingToken;
+          setErrorMessage(fallbackMsg);
+          setStep("pin_required");
+        } else {
+          pendingSignupTokenRef.current = null;
+          setErrorMessage(fallbackMsg);
+          setStep("idle");
+        }
+        return;
+      }
+
+      isCompletingRef.current = false;
+      pendingSignupTokenRef.current = null;
       setStep("failed");
       const msg =
         err instanceof AxiosError
@@ -284,6 +312,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     isCompletingRef.current = false;
     sessionRef.current = {};
     codeRef.current = null;
+    pendingSignupTokenRef.current = null;
     clearTtlTimer();
 
     if (window.FB) {
@@ -388,6 +417,75 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
           {sdk === "ready" ? "Connect WhatsApp" : "Loading Facebook..."}
           <ArrowRight className="w-4 h-4 ml-1" />
         </Button>
+      </form>
+    );
+  }
+
+  if (step === "pin_required") {
+    return (
+      <form
+        className="max-w-sm space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-5 text-left dark:border-slate-800 dark:bg-slate-900"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          const nextPin = String(fields.get("pin") ?? "");
+          if (nextPin !== String(fields.get("confirmPin") ?? "")) {
+            setErrorMessage("The PINs don't match. Enter the same six digits twice.");
+            return;
+          }
+          pin.current = nextPin;
+          isCompletingRef.current = true;
+          void triggerBackendCompletion({
+            pendingSignupToken: pendingSignupTokenRef.current ?? undefined,
+            pin: nextPin,
+          });
+        }}
+      >
+        <div className="space-y-1">
+          <h4 className="text-sm font-semibold text-foreground">Enter your WhatsApp PIN</h4>
+          <p className="text-xs text-muted-foreground">
+            This number uses Cloud API mode. Choose a six-digit PIN (or enter your existing two-step PIN) to protect your WhatsApp number.
+          </p>
+        </div>
+        {errorMessage && <p role="alert" className="text-xs font-medium text-red-600">{errorMessage}</p>}
+        {["pin", "confirmPin"].map((name) => (
+          <label key={name} className="block text-sm font-medium">
+            {name === "pin" ? "WhatsApp PIN" : "Confirm PIN"}
+            <Input
+              name={name}
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              required
+              pattern="[0-9]{6}"
+              maxLength={6}
+              placeholder="6 digits"
+              className="mt-1"
+            />
+          </label>
+        ))}
+        <div className="flex gap-2 pt-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              pendingSignupTokenRef.current = null;
+              setErrorMessage(null);
+              setStep("idle");
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            size="sm"
+            className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Finish Setup
+          </Button>
+        </div>
       </form>
     );
   }

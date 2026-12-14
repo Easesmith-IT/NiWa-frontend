@@ -27,6 +27,7 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
     enabledModuleKeys,
     canManage,
     hasConnectedWhatsApp,
+    hasSharedWhatsApp,
     isWhatsAppStatusKnown,
     thirdDestination,
     copy,
@@ -38,6 +39,7 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
       enabledModuleKeys,
       canManage,
       hasConnectedWhatsApp,
+      hasSharedWhatsApp,
       isWhatsAppStatusKnown,
       membershipAccess: activeMembership,
     });

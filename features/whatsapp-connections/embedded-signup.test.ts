@@ -164,3 +164,63 @@ test.each([false, true])("signup completes once, keep phone app = %s", async kee
   expect(calls).toHaveLength(1);
   expect(calls[0]).toMatchObject({ code: "auth", phoneNumberId: "34", pin: keepApp ? "" : "012345", isCoexistence: keepApp });
 });
+
+test("PIN_REQUIRED_FOR_CLOUD_API opens inline PIN recovery and completes with pendingSignupToken", async () => {
+  const { page, calls } = await screen();
+  const initialPayloads: Array<Record<string, unknown>> = [];
+  let postCount = 0;
+
+  await page.route("**/whatsapp/connections/embedded-signup/complete", async (route) => {
+    postCount += 1;
+    if (postCount === 1) {
+      initialPayloads.push((route.request().postDataJSON() ?? {}) as Record<string, unknown>);
+      return route.fulfill({
+        status: 400,
+        json: {
+          message: "Meta connected this number in Cloud API mode. Enter a six-digit WhatsApp PIN to finish setup.",
+          code: "PIN_REQUIRED_FOR_CLOUD_API",
+          details: { pendingSignupToken: "pending-pin-tok" },
+        },
+      });
+    }
+    return route.fallback();
+  });
+
+  await page.getByRole("checkbox").check();
+  await page.getByText("Connect WhatsApp", { exact: true }).click();
+  await page.evaluate(() => {
+    (window as any).reply({ authResponse: { code: "auth" } });
+    dispatchEvent(new MessageEvent("message", {
+      origin: "https://www.facebook.com",
+      data: { type: "WA_EMBEDDED_SIGNUP", event: "FINISH", data: { waba_id: "12", phone_number_id: "34" } },
+    }));
+  });
+
+  await page.getByText("Enter your WhatsApp PIN").waitFor();
+  await page.locator("input[name=pin]").fill("012345");
+  await page.locator("input[name=confirmPin]").fill("012345");
+  await page.getByText("Finish Setup", { exact: true }).click();
+  await page.getByText("Open inbox").waitFor();
+
+  expect(initialPayloads).toHaveLength(1);
+  expect(initialPayloads[0]).toMatchObject({ code: "auth", phoneNumberId: "34", isCoexistence: false });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ pendingSignupToken: "pending-pin-tok", pin: "012345" });
+});
+
+test("multi-number allows adding another number, health checks, and non-CONNECTED allows disconnect", async () => {
+  const expired = await screen("owner", false, false, false);
+  await expired.page.getByText("Disconnect this number").waitFor();
+  await expired.page.getByText("Check Status").waitFor();
+
+  const connected = await screen("owner", false, true, false);
+  await connected.page.route("**/whatsapp/connections/*/health", (route) =>
+    route.fulfill({ json: { success: true, connectionStatus: "CONNECTED" } }),
+  );
+  await connected.page.getByText("Check Status").click();
+  await connected.page.getByText("WhatsApp connection check completed (CONNECTED).").waitFor();
+
+  await connected.page.getByText("Add Another Number").click();
+  await connected.page.getByText("Connect another WhatsApp number").waitFor();
+  await connected.page.getByText("Close Add Number").click();
+});

@@ -1,5 +1,7 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -11,17 +13,21 @@ import {
   ChevronDown,
   ChevronUp,
   Lock,
+  MessageCircle,
   RefreshCw,
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
 
+import { MetaEmbeddedSignup } from "../../../components/whatsapp/MetaEmbeddedSignup";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
+import { queryKeys } from "../../../lib/api/query-keys";
 import { getUiCopy, setStoredInterfaceLanguage } from "../../../lib/i18n/ui-copy";
 import { cn } from "../../../lib/utils";
 import { useWorkspace } from "../../../lib/workspace/workspace-context";
+import { useWhatsAppConnections } from "../../whatsapp-connections/whatsapp-connections.queries";
 import {
   classifyOnboardingSaveError,
   clearOnboardingDraft,
@@ -49,11 +55,14 @@ const LANGUAGES: Array<{ id: InterfaceLanguage; label: string; hint: string }> =
 
 export const OnboardingWizard: React.FC = () => {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { activeWorkspaceId } = useWorkspace();
   const onboardingQuery = useWorkspaceOnboardingQuery();
+  const whatsappQuery = useWhatsAppConnections();
   const applyMutation = useApplyOnboardingMutation();
 
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [whatsappJustConnected, setWhatsappJustConnected] = useState(false);
   const [interfaceLanguage, setInterfaceLanguage] = useState<InterfaceLanguage>("english");
   const [businessName, setBusinessName] = useState("");
   const [businessTypeId, setBusinessTypeId] = useState<BusinessTypeId | "">("");
@@ -228,6 +237,19 @@ export const OnboardingWizard: React.FC = () => {
     }
   };
 
+  const hasConnectedOwnWhatsApp =
+    whatsappJustConnected ||
+    Boolean(
+      whatsappQuery.data?.connections?.some(
+        (c) => !c.shared && c.connectionStatus?.toUpperCase() === "CONNECTED",
+      ),
+    );
+
+  const handleCompleteAndLeave = (path: "/" | "/inbox" = "/") => {
+    clearOnboardingDraft(activeWorkspaceId);
+    router.push(path);
+  };
+
   const handleFinishSetup = async () => {
     if (!catalog || !businessTypeId || isSubmittingRef.current || applyMutation.isPending) {
       return;
@@ -246,8 +268,7 @@ export const OnboardingWizard: React.FC = () => {
       });
 
       setStoredInterfaceLanguage(activeWorkspaceId, interfaceLanguage);
-      clearOnboardingDraft(activeWorkspaceId);
-      router.push("/");
+      setStep(4);
     } catch (err) {
       const classified = classifyOnboardingSaveError(err);
 
@@ -266,8 +287,7 @@ export const OnboardingWizard: React.FC = () => {
           savedOnboarding.interfaceLanguage === interfaceLanguage
         ) {
           setStoredInterfaceLanguage(activeWorkspaceId, interfaceLanguage);
-          clearOnboardingDraft(activeWorkspaceId);
-          router.push("/");
+          setStep(4);
           return;
         }
         setFeedback({ type: "error", message: classified.message });
@@ -339,7 +359,7 @@ export const OnboardingWizard: React.FC = () => {
     <div className="mx-auto w-full max-w-3xl space-y-5 pb-10">
       {/* Progress bar */}
       <nav aria-label="Onboarding steps" className="flex items-center justify-between gap-2 text-xs">
-        {[1, 2, 3].map((idx) => (
+        {[1, 2, 3, 4].map((idx) => (
           <div
             className={cn(
               "flex flex-1 items-center gap-2 rounded-lg border px-3 py-2 font-medium transition-colors",
@@ -355,7 +375,13 @@ export const OnboardingWizard: React.FC = () => {
               {step > idx ? <Check className="h-3 w-3" /> : idx}
             </span>
             <span className="truncate">
-              {idx === 1 ? "Language & Name" : idx === 2 ? "Business Type" : "Your Setup"}
+              {idx === 1
+                ? "Language & Name"
+                : idx === 2
+                ? "Business Type"
+                : idx === 3
+                ? "Your Setup"
+                : "WhatsApp"}
             </span>
           </div>
         ))}
@@ -677,6 +703,79 @@ export const OnboardingWizard: React.FC = () => {
               )}
             </Button>
           </div>
+        </Card>
+      ) : null}
+      {step === 4 ? (
+        <Card className="space-y-5 p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EDF8F3] text-[#176B4D] dark:bg-[#15271F] dark:text-[#63B592]">
+              <MessageCircle className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-semibold text-foreground">Connect your WhatsApp</h1>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Connect your business WhatsApp number to send and receive customer chats here, or skip for now and use NiWa&apos;s shared number for updates and bills.
+              </p>
+            </div>
+          </div>
+
+          {hasConnectedOwnWhatsApp ? (
+            <div className="space-y-4 rounded-xl border border-emerald-200 bg-[#EDF8F3] p-5 dark:border-[#24483A] dark:bg-[#13251E]">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="h-5 w-5 shrink-0 text-[#176B4D] dark:text-[#63B592]" />
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">WhatsApp connected</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Your business WhatsApp number is ready for incoming and outgoing customer chats.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2.5">
+                <Button onClick={() => handleCompleteAndLeave("/inbox")} type="button" variant="primary">
+                  Open inbox and start chatting
+                  <ArrowRight className="ml-1.5 h-4 w-4" />
+                </Button>
+                <Button onClick={() => handleCompleteAndLeave("/")} type="button" variant="outline">
+                  Go to Today
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] p-4 dark:border-[#24272A] dark:bg-[#17191B]">
+                <MetaEmbeddedSignup
+                  onSuccess={() => {
+                    setWhatsappJustConnected(true);
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.whatsappConnections });
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.templates });
+                    void whatsappQuery.refetch();
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <Button onClick={() => setStep(3)} type="button" variant="secondary">
+                  <ArrowLeft className="mr-1.5 h-4 w-4" />
+                  {copy.actions.back}
+                </Button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link
+                    className="text-xs font-medium text-muted-foreground hover:text-foreground underline"
+                    href="/settings?tab=whatsapp"
+                  >
+                    Configure later in Settings
+                  </Link>
+                  <Button
+                    onClick={() => handleCompleteAndLeave("/")}
+                    type="button"
+                    variant="outline"
+                  >
+                    Skip for now
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
         </Card>
       ) : null}
     </div>

@@ -22,6 +22,7 @@ import {
 
 import { Card } from "../../../components/ui/card";
 import { cn } from "../../../lib/utils";
+import { useWorkspace } from "../../../lib/workspace/workspace-context";
 import { useWorkspaceExperience } from "../../../lib/workspace/use-workspace-experience";
 import { AttendanceSettingsView } from "../../attendance";
 import { SettingsView as FinanceSettingsView } from "../../finance";
@@ -89,9 +90,14 @@ const DEVELOPER_SHORTCUTS = [
 export const SettingsHubShell: React.FC = () => {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user } = useWorkspace();
+  const isPlatformAdmin =
+    user?.platformRole === "SUPER_ADMIN" || user?.platformRole === "SUB_ADMIN";
   const { canManage, enabledModuleKeys, activeBusinessName, onboardingLoading } =
     useWorkspaceExperience();
-  const { profile, security, meta } = useSettingsOrchestration({ canManageMeta: canManage });
+  const { profile, security, meta } = useSettingsOrchestration({
+    canManageMeta: canManage && isPlatformAdmin,
+  });
 
   const visibleTabs = useMemo(
     () => getVisibleSettingsTabs({ canManage, enabledModuleKeys }),
@@ -170,7 +176,6 @@ export const SettingsHubShell: React.FC = () => {
           {canManage && activeTab === "whatsapp" ? (
             <div className="space-y-4">
               <WhatsAppSettingsModule />
-              <MetaCredentialsCard meta={meta} />
             </div>
           ) : null}
 
@@ -186,6 +191,7 @@ export const SettingsHubShell: React.FC = () => {
 
           {canManage && activeTab === "advanced" ? (
             <div className="space-y-4">
+              {isPlatformAdmin ? <MetaCredentialsCard meta={meta} /> : null}
               <CustomFieldsSettingsCard />
 
               <Card className="space-y-3 p-5">

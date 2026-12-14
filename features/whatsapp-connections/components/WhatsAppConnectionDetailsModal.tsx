@@ -1,5 +1,5 @@
 import React from "react";
-import { Settings, X, Trash2 } from "lucide-react";
+import { Settings, X, Trash2, Activity } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import type { WhatsAppConnectionRecord } from "../../../lib/api/types";
 
@@ -8,6 +8,8 @@ export interface WhatsAppConnectionDetailsModalProps {
   selectedConnection: WhatsAppConnectionRecord | null;
   onClose: () => void;
   onOpenDisconnectModal: () => void;
+  onCheckHealth?: () => void;
+  isCheckingHealth?: boolean;
   formatDate: (dateStr?: string | null) => string;
 }
 
@@ -16,6 +18,8 @@ export const WhatsAppConnectionDetailsModal: React.FC<WhatsAppConnectionDetailsM
   selectedConnection,
   onClose,
   onOpenDisconnectModal,
+  onCheckHealth,
+  isCheckingHealth,
   formatDate,
 }) => {
   if (!isOpen || !selectedConnection) return null;
@@ -82,14 +86,22 @@ export const WhatsAppConnectionDetailsModal: React.FC<WhatsAppConnectionDetailsM
         </div>
 
         {/* Footer Actions */}
-        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <Button variant="destructive" size="sm" onClick={onOpenDisconnectModal} className="text-xs gap-1.5">
             <Trash2 className="w-3.5 h-3.5" />
             Disconnect Account
           </Button>
-          <Button variant="outline" size="sm" onClick={onClose} className="text-xs">
-            Close
-          </Button>
+          <div className="flex items-center gap-2">
+            {onCheckHealth ? (
+              <Button variant="outline" size="sm" onClick={onCheckHealth} disabled={isCheckingHealth} className="text-xs gap-1.5">
+                <Activity className="w-3.5 h-3.5" />
+                {isCheckingHealth ? "Checking..." : "Check Status"}
+              </Button>
+            ) : null}
+            <Button variant="outline" size="sm" onClick={onClose} className="text-xs">
+              Close
+            </Button>
+          </div>
         </div>
       </div>
     </div>

@@ -216,7 +216,10 @@ export function useWorkspaceExperience() {
 
   const connections = whatsappQuery.data?.connections ?? [];
   const hasConnectedWhatsApp = connections.some(
-    (c) => c.connectionStatus?.toUpperCase() === "CONNECTED",
+    (c) => !c.shared && c.connectionStatus?.toUpperCase() === "CONNECTED",
+  );
+  const hasSharedWhatsApp = connections.some(
+    (c) => Boolean(c.shared) && c.connectionStatus?.toUpperCase() === "CONNECTED",
   );
   const isWhatsAppStatusKnown = !whatsappQuery.isLoading && !whatsappQuery.isError;
 
@@ -255,6 +258,7 @@ export function useWorkspaceExperience() {
     onboardingError: onboardingQuery.isError,
     refetchOnboarding: onboardingQuery.refetch,
     hasConnectedWhatsApp,
+    hasSharedWhatsApp,
     isWhatsAppStatusKnown,
     isClinicWorkspace,
     ...businessExperience,

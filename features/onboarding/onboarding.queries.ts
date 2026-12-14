@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspace } from "../../lib/workspace/workspace-context";
 import {
   applyWorkspaceOnboarding,
+  createWorkspace,
   getOnboardingCatalog,
   getUserWorkspaces,
   getWorkspaceOnboarding,
@@ -58,6 +59,17 @@ export function useApplyOnboardingMutation() {
         queryClient.invalidateQueries({ queryKey: onboardingKeys.modules(activeWorkspaceId) }),
         queryClient.invalidateQueries({ queryKey: onboardingKeys.workspaces }),
       ]);
+    },
+  });
+}
+
+export function useCreateWorkspaceMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (businessName?: string) => createWorkspace(businessName),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: onboardingKeys.workspaces });
     },
   });
 }
