@@ -21,14 +21,14 @@ export default function SettingsPage() {
       {/* Header Banner */}
       <SettingsHeader />
 
+      {/* WhatsApp Embedded Signup & Connections Module */}
+      <WhatsAppSettingsModule />
+
       {/* Business Setup, Modules & Interface Language Card */}
       <BusinessSettingsCard />
 
       {/* Workspace Team Member Management Card */}
       <WorkspaceMembersCard />
-
-      {/* WhatsApp Embedded Signup & Connections Module */}
-      <WhatsAppSettingsModule />
 
       {/* Operator Profile & Security Credentials Cards */}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -37,7 +37,10 @@ export default function SettingsPage() {
       </div>
 
       {/* Meta WABA Credentials Card */}
-      <MetaCredentialsCard meta={meta} />
+      <details>
+        <summary className="cursor-pointer text-sm text-muted-foreground">Advanced WhatsApp settings for manual connections</summary>
+        <MetaCredentialsCard meta={meta} />
+      </details>
 
       {/* Workspace Invoice & Payment Presentation Settings Card */}
       <InvoiceSettingsCard />

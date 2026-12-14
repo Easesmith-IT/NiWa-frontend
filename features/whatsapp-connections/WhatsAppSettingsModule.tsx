@@ -114,6 +114,11 @@ export const WhatsAppSettingsModule: React.FC = () => {
           <RefreshCw className="w-8 h-8 animate-spin mx-auto text-emerald-600 dark:text-emerald-400" />
           <p className="text-xs text-slate-500 dark:text-slate-400">Loading WhatsApp connection status...</p>
         </Card>
+      ) : connectionsQuery.isError ? (
+        <Card className="space-y-3 p-5">
+          <p>We couldn’t check your WhatsApp connection.</p>
+          <Button onClick={() => connectionsQuery.refetch()}>Try again</Button>
+        </Card>
       ) : activeConnection?.shared ? (
         <Card className="p-6 space-y-4">
           <h3 className="text-lg font-semibold">NiWa WhatsApp</h3>
@@ -134,25 +139,8 @@ export const WhatsAppSettingsModule: React.FC = () => {
               Connect WhatsApp to NiWa
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Connect your WhatsApp Business account using Meta Embedded Signup to manage conversations, templates, automations, and customer communication directly within NiWa.
+              Have your business phone ready. After you choose a PIN, sign in with Facebook, select your business and verify your phone number in the window that opens.
             </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg mx-auto text-left text-xs">
-            <div className="p-3 bg-slate-50 dark:bg-slate-900 rounded-lg flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-              <div>
-                <span className="font-semibold text-slate-900 dark:text-slate-200">Shared Workspace Inbox</span>
-                <p className="text-slate-500 dark:text-slate-400 text-[11px] mt-0.5">Send and receive customer messages seamlessly.</p>
-              </div>
-            </div>
-            <div className="p-3 bg-slate-50 dark:bg-slate-900 rounded-lg flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-              <div>
-                <span className="font-semibold text-slate-900 dark:text-slate-200">Template Sync & Broadcasts</span>
-                <p className="text-slate-500 dark:text-slate-400 text-[11px] mt-0.5">Automatically sync Meta approved templates.</p>
-              </div>
-            </div>
           </div>
 
           <div className="pt-2 flex justify-center">
@@ -184,6 +172,12 @@ export const WhatsAppSettingsModule: React.FC = () => {
                 <p className="text-sm font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
                   {activeConnection.displayPhoneNumber || activeConnection.phoneNumberId}
                 </p>
+                {activeConnection.connectionStatus === "CONNECTED" && (
+                  <div className="mt-3 space-y-1 text-sm">
+                    <a href="/inbox" className="font-semibold text-emerald-700 underline dark:text-emerald-400">Open inbox</a>
+                    <p>Send a WhatsApp message to this number from another phone, then reply here to test the connection.</p>
+                  </div>
+                )}
                 {activeConnection.verifiedName && (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Verified Name: {activeConnection.verifiedName}

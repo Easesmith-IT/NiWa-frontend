@@ -7,6 +7,9 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
+ARG NEXT_PUBLIC_META_APP_ID
+ARG NEXT_PUBLIC_META_CONFIG_ID
+ARG NEXT_PUBLIC_API_URL
 RUN npm run build
 
 # Production runtime stage

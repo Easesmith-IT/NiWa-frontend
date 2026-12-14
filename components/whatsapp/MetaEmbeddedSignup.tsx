@@ -3,11 +3,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import { CheckCircle2, AlertCircle, Loader2, ArrowRight, RefreshCw, ShieldCheck } from "lucide-react";
 import { AxiosError } from "axios";
+import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { completeEmbeddedSignup } from "../../features/whatsapp-connections";
-import { EmbeddedSignupResponse, WhatsAppConnectionRecord } from "../../lib/api/types";
+import { getActiveWorkspaceId } from "../../lib/workspace/workspace-state";
+import { useWorkspace } from "../../lib/workspace/workspace-context";
+import type { WhatsAppConnectionRecord } from "../../lib/api/types";
 
-const META_CONFIG_ID = "981824644880745";
+const META_APP_ID = process.env.NEXT_PUBLIC_META_APP_ID;
+const META_CONFIG_ID = process.env.NEXT_PUBLIC_META_CONFIG_ID || "981824644880745";
 
 declare global {
   interface Window {
@@ -28,7 +32,7 @@ interface MetaEmbeddedSignupProps {
   onError?: (errorMsg: string) => void;
 }
 
-type SignupStep = "idle" | "launching" | "authenticating" | "exchanging" | "validating" | "subscribing" | "syncing" | "completed" | "failed";
+type SignupStep = "idle" | "launching" | "authenticating" | "validating" | "completed" | "failed";
 
 export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
   onSuccess,
@@ -38,11 +42,11 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
   const [step, setStep] = useState<SignupStep>("idle");
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [capturedData, setCapturedData] = useState<{
-    wabaId?: string;
-    phoneNumberId?: string;
-    businessId?: string;
-  }>({});
+  const { activeMembership, activeWorkspaceId } = useWorkspace();
+  const canConnect = activeWorkspaceId && activeMembership?.workspaceId === activeWorkspaceId &&
+    (activeMembership.role === "owner" || activeMembership.role === "admin");
+  const pin = useRef("");
+  const attempt = useRef<symbol | null>(null);
 
   const sessionRef = useRef<{
     wabaId?: string;
@@ -62,21 +66,28 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
   };
 
   useEffect(() => {
+    setStep("idle");
+    pin.current = "";
     return () => {
+      attempt.current = null;
       clearTtlTimer();
     };
-  }, []);
+  }, [activeWorkspaceId]);
+
+  useEffect(() => {
+    if (step !== "authenticating" && step !== "launching") pin.current = "";
+  }, [step]);
 
   // Initialize Facebook SDK
   useEffect(() => {
-    if (window.FB) return;
+    if (!canConnect || !META_APP_ID || window.FB || document.getElementById("facebook-jssdk")) return;
 
     window.fbAsyncInit = function () {
       window.FB?.init({
-        appId: "", // Optional app ID for SDK init
+        appId: META_APP_ID,
         cookie: true,
         xfbml: true,
-        version: "v22.0",
+        version: "v27.0",
       });
     };
 
@@ -86,7 +97,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     script.async = true;
     script.defer = true;
     document.body.appendChild(script);
-  }, []);
+  }, [canConnect]);
 
   const checkAndTriggerCompletion = () => {
     if (isCompletingRef.current) return;
@@ -94,6 +105,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     const { wabaId, phoneNumberId, businessId, isCoexistence } = sessionRef.current;
 
     if (wabaId && phoneNumberId && code) {
+      attempt.current = null;
       isCompletingRef.current = true;
       clearTtlTimer();
       triggerBackendCompletion({
@@ -107,8 +119,9 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
       // 30-second watchdog once partial authorization data arrives (code or session info)
       ttlTimerRef.current = setTimeout(() => {
         if (!isCompletingRef.current) {
+          attempt.current = null;
           setStep("failed");
-          setErrorMessage("Meta authorization timed out after 30 seconds. Please try again.");
+          setErrorMessage("We did not receive your number. Please sign in again and select a number.");
           if (onError) onError("Meta authorization timed out.");
         }
       }, 30000);
@@ -118,13 +131,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
   // Listen for Meta Embedded Signup postMessage events
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
-      if (
-        !event.origin.includes("facebook.com") &&
-        !event.origin.includes("workplace.com") &&
-        !event.origin.includes("meta.com")
-      ) {
-        // Safe fallthrough for postMessage string parsing
-      }
+      if (!attempt.current || !["https://www.facebook.com", "https://web.facebook.com"].includes(event.origin)) return;
 
       let payload: {
         type?: string;
@@ -169,23 +176,19 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
             isCoexistence,
           };
 
-          setCapturedData({
-            wabaId: waba_id,
-            phoneNumberId: phone_number_id,
-            businessId: business_id,
-          });
-
           checkAndTriggerCompletion();
         } else if (payload.event === "CANCEL") {
           clearTtlTimer();
           isCompletingRef.current = false;
           setStep("idle");
           setStatusMessage("");
+          attempt.current = null;
           if (onCancel) onCancel();
         } else if (payload.event === "ERROR") {
           clearTtlTimer();
           isCompletingRef.current = false;
-          const errMsg = payload.data?.error_message || "Meta Embedded Signup encountered an error.";
+          const errMsg = payload.data?.error_message || "Could not connect WhatsApp. Please try again.";
+          attempt.current = null;
           setStep("failed");
           setErrorMessage(errMsg);
           if (onError) onError(errMsg);
@@ -195,7 +198,7 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [onCancel, onError]);
+  }, [onCancel, onError, activeWorkspaceId, onSuccess]);
 
   const triggerBackendCompletion = async (data: {
     wabaId?: string;
@@ -204,26 +207,23 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     code?: string;
     isCoexistence?: boolean;
   }) => {
-    setStep("exchanging");
-    setStatusMessage("Exchanging Meta authorization credentials securely...");
+    if (activeWorkspaceId !== getActiveWorkspaceId()) {
+      setStep("failed");
+      setErrorMessage("Your workspace changed. Refresh the page and try again.");
+      return;
+    }
+    setStep("validating");
+    setStatusMessage("Connecting your WhatsApp number...");
 
     try {
-      setStep("validating");
-      setStatusMessage("Validating WhatsApp Business Account & Phone Number...");
-
       const responseData = await completeEmbeddedSignup({
         code: data.code ?? "",
+        pin: pin.current,
         wabaId: data.wabaId ?? "",
         phoneNumberId: data.phoneNumberId ?? "",
         businessId: data.businessId,
         isCoexistence: data.isCoexistence,
       });
-
-      setStep("subscribing");
-      setStatusMessage("Configuring Webhook Subscriptions...");
-
-      setStep("syncing");
-      setStatusMessage("Synchronizing WhatsApp Templates...");
 
       setStep("completed");
       setStatusMessage("WhatsApp Account connected successfully!");
@@ -235,8 +235,8 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
       setStep("failed");
       const msg =
         err instanceof AxiosError
-          ? err.response?.data?.message ?? "Failed to verify WhatsApp connection with server. Please try again."
-          : "Failed to verify WhatsApp connection with server. Please try again.";
+          ? err.response?.data?.message ?? "Could not connect WhatsApp. Please try again."
+          : "Could not connect WhatsApp. Please try again.";
       setErrorMessage(msg);
       if (onError) onError(msg);
     }
@@ -253,16 +253,20 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
     clearTtlTimer();
 
     if (window.FB) {
+      const current = Symbol();
+      attempt.current = current;
       setStep("authenticating");
-      setStatusMessage("Authenticating with Meta...");
+      setStatusMessage("Sign in and select your number in the Facebook window.");
 
       window.FB.login(
         (response) => {
+          if (attempt.current !== current) return;
           const authCode = response?.authResponse?.code;
           if (authCode) {
             codeRef.current = authCode;
             checkAndTriggerCompletion();
-          } else if (response.status === "not_authorized" || response.status === "unknown") {
+          } else {
+            attempt.current = null;
             clearTtlTimer();
             isCompletingRef.current = false;
             setStep("idle");
@@ -273,30 +277,59 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
           response_type: "code",
           override_default_response_type: true,
           extras: {
-            featureType: "whatsapp_business_app_onboarding",
+            version: "v4",
             sessionInfoVersion: "3",
             setup: {},
           },
         },
       );
     } else {
-      // Fallback: If FB SDK popup fails to launch, guide user to retry SDK initialization
       clearTtlTimer();
       setStep("failed");
-      setErrorMessage("Meta JavaScript SDK not loaded yet. Please check your internet connection and retry.");
+      setErrorMessage("Facebook could not load. Check your connection and refresh this page.");
     }
   };
 
+  if (!canConnect) return <p>Ask a workspace owner or admin to connect WhatsApp.</p>;
+  if (!META_APP_ID) return <p>WhatsApp setup is unavailable. Please contact support.</p>;
+
   if (step === "idle") {
     return (
-      <Button
-        onClick={launchEmbeddedSignup}
-        className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-5 py-2.5 rounded-lg shadow-sm transition-all flex items-center gap-2"
-      >
-        <ShieldCheck className="w-4 h-4" />
-        Connect WhatsApp
-        <ArrowRight className="w-4 h-4 ml-1" />
-      </Button>
+      <form key={activeWorkspaceId} className="max-w-sm space-y-3 text-left" onSubmit={event => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        if (fields.get("pin") !== fields.get("confirmPin")) {
+          setErrorMessage("The PINs don’t match. Enter the same six digits twice.");
+          return;
+        }
+        pin.current = String(fields.get("pin"));
+        launchEmbeddedSignup();
+      }}>
+        <p className="text-sm leading-6">
+          <strong>New number?</strong> Choose a six-digit PIN to protect your WhatsApp number.
+          Save it somewhere safe. NiWa won’t save it.
+        </p>
+        <p className="text-sm text-muted-foreground">
+          Already set up two-step verification? Use your existing WhatsApp PIN.
+          The code sent by text or call is separate. Enter that only in the Facebook window.
+        </p>
+        {["pin", "confirmPin"].map(name => (
+          <label key={name} className="block text-sm font-medium">
+            {name === "pin" ? "WhatsApp PIN" : "Confirm PIN"}
+            <Input name={name} type="password" inputMode="numeric" autoComplete="off" required
+              pattern="[0-9]{6}" maxLength={6} placeholder="6 digits" className="mt-1" />
+          </label>
+        ))}
+        {errorMessage && <p role="alert" className="text-sm text-red-600">{errorMessage}</p>}
+        <Button
+          type="submit"
+          className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-5 py-2.5 rounded-lg shadow-sm transition-all flex items-center gap-2"
+        >
+          <ShieldCheck className="w-4 h-4" />
+          Connect WhatsApp
+          <ArrowRight className="w-4 h-4 ml-1" />
+        </Button>
+      </form>
     );
   }
 
@@ -316,16 +349,8 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
         </div>
         <div className="flex gap-2 justify-end pt-1">
           <Button
-            variant="outline"
             size="sm"
-            onClick={() => setStep("idle")}
-            className="text-xs"
-          >
-            Cancel
-          </Button>
-          <Button
-            size="sm"
-            onClick={launchEmbeddedSignup}
+            onClick={() => { setErrorMessage(null); setStep("idle"); }}
             className="bg-red-600 hover:bg-red-700 text-white text-xs gap-1.5"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -337,15 +362,12 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
   }
 
   const stepsList = [
-    { key: "authenticating", label: "Account authorized" },
-    { key: "exchanging", label: "Meta credentials exchanged" },
-    { key: "validating", label: "WhatsApp Business Account found" },
-    { key: "subscribing", label: "Webhooks configured" },
-    { key: "syncing", label: "Templates synchronized" },
+    { key: "authenticating", label: "Sign in with Facebook" },
+    { key: "validating", label: "Connect your WhatsApp number" },
   ];
 
   const getStepStatus = (itemKey: string) => {
-    const order = ["idle", "launching", "authenticating", "exchanging", "validating", "subscribing", "syncing", "completed"];
+    const order = ["idle", "launching", "authenticating", "validating", "completed"];
     const currentIndex = order.indexOf(step);
     const itemIndex = order.indexOf(itemKey);
 
@@ -356,6 +378,14 @@ export const MetaEmbeddedSignup: React.FC<MetaEmbeddedSignupProps> = ({
 
   return (
     <div className="p-6 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl space-y-5">
+      {step === "authenticating" && (
+        <Button variant="outline" size="sm" onClick={() => {
+          attempt.current = null;
+          clearTtlTimer();
+          setStep("idle");
+          onCancel?.();
+        }}>Cancel sign-in</Button>
+      )}
       <div className="flex items-center gap-3">
         {step === "completed" ? (
           <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
