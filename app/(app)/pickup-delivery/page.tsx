@@ -978,7 +978,11 @@ export default function PickupDeliveryPage() {
             const orderPrice = orderEstimate?.total ?? 0;
             const orderKg = linkedOrder
               ? (linkedOrder.serviceGroups || []).reduce(
-                  (sum, sg) => sum + (sg.billableQuantity ?? sg.receivedQuantity ?? sg.collectedQuantity ?? 0),
+                  (sum, sg) =>
+                    sum +
+                    (sg.code === "DC"
+                      ? 0
+                      : (sg.billableQuantity ?? sg.receivedQuantity ?? sg.collectedQuantity ?? 0)),
                   0,
                 )
               : 0;

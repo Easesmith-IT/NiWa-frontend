@@ -92,6 +92,7 @@ import {
 import {
   DcItemsEditor,
   createInitialDcItems,
+  getDcUnitLabel,
   toDcItemPayloads,
   type DcDraftItem,
 } from "../../../../features/laundry/DcItemsEditor";
@@ -1395,7 +1396,13 @@ export default function LaundryOrdersPage() {
                       (sum, g) =>
                         sum +
                         (g.garmentCount ??
-                          (g.code === "DC" ? g.dcItems?.reduce((ds, d) => ds + d.pieces, 0) : 0)),
+                          (g.code === "DC"
+                            ? g.dcItems?.reduce(
+                                (ds, d) =>
+                                  ds + (d.tagCount ?? (d.billingUnit && d.billingUnit !== "PC" ? 1 : d.pieces)),
+                                0,
+                              )
+                            : 0)),
                       0,
                     );
                     const flowLabel = getOrderFlowLabel(o);
@@ -2280,14 +2287,20 @@ export default function LaundryOrdersPage() {
                     <span className="font-semibold text-foreground">
                       {(() => {
                         const kg = order.serviceGroups.reduce(
-                          (s, g) => s + (g.receivedQuantity ?? g.collectedQuantity ?? 0),
+                          (s, g) => s + (g.code === "DC" ? 0 : (g.receivedQuantity ?? g.collectedQuantity ?? 0)),
                           0,
                         );
                         const clothes = order.serviceGroups.reduce(
                           (s, g) =>
                             s +
                             (g.garmentCount ??
-                              (g.code === "DC" ? g.dcItems?.reduce((ds, d) => ds + d.pieces, 0) : 0)),
+                              (g.code === "DC"
+                                ? g.dcItems?.reduce(
+                                    (ds, d) =>
+                                      ds + (d.tagCount ?? (d.billingUnit && d.billingUnit !== "PC" ? 1 : d.pieces)),
+                                    0,
+                                  )
+                                : 0)),
                           0,
                         );
                         return [kg > 0 ? `${kg} kg` : null, `${clothes} clothes`].filter(Boolean).join(" · ");
@@ -2310,7 +2323,7 @@ export default function LaundryOrdersPage() {
                           return g.dcItems.map((d, di) => (
                             <div key={`${g.groupId}-${di}`} className="flex items-center justify-between gap-2">
                               <span className="text-muted-foreground">
-                                {d.label} ({d.pieces} × ₹{d.agreedRate ?? "—"})
+                                {d.label} ({d.pieces} {getDcUnitLabel(d.billingUnit)} × ₹{d.agreedRate ?? "—"})
                               </span>
                               <span className="font-semibold text-foreground">
                                 {d.lineTotal != null ? `₹${d.lineTotal}` : "—"}
@@ -2454,6 +2467,7 @@ export default function LaundryOrdersPage() {
                                     </div>
                                     <div className="text-[11px] text-muted-foreground">
                                       Tag {g.garmentNumber}
+                                      {g.description ? ` · ${g.description}` : ""}
                                     </div>
                                   </div>
                                 </label>

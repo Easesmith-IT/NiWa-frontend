@@ -401,7 +401,7 @@ export default function LaundryReceivingPage() {
               {orders.map((o) => {
                 const ui = LIFECYCLE_UI[o.lifecycle];
                 const totalKg = o.serviceGroups.reduce(
-                  (sum, g) => sum + (g.receivedQuantity ?? g.collectedQuantity ?? 0),
+                  (sum, g) => sum + (g.code === "DC" ? 0 : (g.receivedQuantity ?? g.collectedQuantity ?? 0)),
                   0
                 );
                 const totalPieces = o.serviceGroups.reduce(
@@ -518,7 +518,7 @@ export default function LaundryReceivingPage() {
                       Total:{" "}
                       <span className="font-medium text-foreground">
                         {detail.order.serviceGroups.reduce(
-                          (sum, g) => sum + (g.receivedQuantity ?? g.collectedQuantity ?? 0),
+                          (sum, g) => sum + (g.code === "DC" ? 0 : (g.receivedQuantity ?? g.collectedQuantity ?? 0)),
                           0,
                         )}{" "}
                         Kg
@@ -530,7 +530,11 @@ export default function LaundryReceivingPage() {
                             sum +
                             (g.garmentCount ??
                               (g.code === "DC"
-                                ? g.dcItems?.reduce((s, d) => s + (d.pieces || 0), 0)
+                                ? g.dcItems?.reduce(
+                                    (s, d) =>
+                                      s + (d.tagCount ?? (d.billingUnit && d.billingUnit !== "PC" ? 1 : d.pieces || 0)),
+                                    0,
+                                  )
                                 : 0)),
                           0,
                         )}{" "}
@@ -544,7 +548,11 @@ export default function LaundryReceivingPage() {
                       const count =
                         g.garmentCount ??
                         (g.code === "DC"
-                          ? g.dcItems?.reduce((s, d) => s + (d.pieces || 0), 0)
+                          ? g.dcItems?.reduce(
+                              (s, d) =>
+                                s + (d.tagCount ?? (d.billingUnit && d.billingUnit !== "PC" ? 1 : d.pieces || 0)),
+                              0,
+                            )
                           : null);
                       return (
                         <div

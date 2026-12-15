@@ -1325,7 +1325,7 @@ export function CreateLaundryOrderModal({
                                   setDraftGroups((prev) =>
                                     prev.map((row, i) =>
                                       i === idx
-                                        ? { ...row, weight: String(Math.max(0, Number((weightNum - 0.5).toFixed(1)))) }
+                                        ? { ...row, weight: String(Math.max(0, Number((weightNum - 1).toFixed(1)))) }
                                         : row
                                     )
                                   )
@@ -1336,7 +1336,7 @@ export function CreateLaundryOrderModal({
                               </button>
                               <input
                                 type="number"
-                                step="0.5"
+                                step="1"
                                 min={0}
                                 value={g.weight}
                                 onChange={(e) =>
@@ -1353,7 +1353,7 @@ export function CreateLaundryOrderModal({
                                   setDraftGroups((prev) =>
                                     prev.map((row, i) =>
                                       i === idx
-                                        ? { ...row, weight: String(Number((weightNum + 0.5).toFixed(1))) }
+                                        ? { ...row, weight: String(Number((weightNum + 1).toFixed(1))) }
                                         : row
                                     )
                                   )
