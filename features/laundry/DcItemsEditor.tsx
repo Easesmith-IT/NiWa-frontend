@@ -319,7 +319,7 @@ export function DcItemsEditor({
                   type="button"
                   onClick={() => updateRow(rowIdx, { dcPieces: String(Math.max(1, piecesNum - 1)) })}
                   aria-label="Decrease pieces"
-                  className="flex h-7 w-7 items-center justify-center rounded-md border bg-background hover:bg-muted"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 hover:border-rose-300 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300 transition-colors"
                 >
                   <Minus className="h-3.5 w-3.5" />
                 </button>
@@ -328,7 +328,7 @@ export function DcItemsEditor({
                   type="button"
                   onClick={() => updateRow(rowIdx, { dcPieces: String(piecesNum + 1) })}
                   aria-label="Increase pieces"
-                  className="flex h-7 w-7 items-center justify-center rounded-md border bg-background hover:bg-muted"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300 transition-colors"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
