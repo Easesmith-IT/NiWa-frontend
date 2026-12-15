@@ -21,6 +21,9 @@ export interface LaundryServiceMapping {
   isActive: boolean;
 }
 
+export type DcBillingUnit = "PC" | "SQ_FT" | "SEAT";
+export type DcTagMode = "PER_UNIT" | "EXPLICIT_COUNT";
+
 export interface LaundrySettings {
   _id: string;
   revision: number;
@@ -30,6 +33,9 @@ export interface LaundrySettings {
     itemId?: string;
     productVariantId?: string | null;
     label: string;
+    category?: string | null;
+    billingUnit?: DcBillingUnit;
+    tagMode?: DcTagMode;
     ratePerPiece: number;
     isActive: boolean;
   }>;
@@ -105,7 +111,9 @@ export interface LaundryOrder {
       itemId?: string | null;
       productVariantId?: string | null;
       label: string;
+      billingUnit?: DcBillingUnit;
       pieces: number;
+      tagCount?: number | null;
       standardUnitPrice?: number | null;
       agreedRate?: number | null;
       lineTotal?: number | null;

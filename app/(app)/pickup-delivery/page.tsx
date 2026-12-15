@@ -90,7 +90,12 @@ function computeOrderEstimate(
     collectedQuantity?: number | null;
     receivedQuantity?: number | null;
     billableQuantity?: number | null;
-    dcItems?: Array<{ itemId?: string | null; productVariantId?: string | null; pieces: number }>;
+    dcItems?: Array<{
+      itemId?: string | null;
+      productVariantId?: string | null;
+      pieces: number;
+      tagCount?: number | null;
+    }>;
   }>,
   settings: any,
   isUrgent: boolean,
@@ -109,7 +114,7 @@ function computeOrderEstimate(
         );
         if (dcRate && item.pieces > 0) {
           base += item.pieces * dcRate.ratePerPiece;
-          units += item.pieces;
+          units += item.tagCount ?? (dcRate.tagMode === "EXPLICIT_COUNT" ? 1 : item.pieces);
         }
       }
     } else {
@@ -1456,12 +1461,15 @@ export default function PickupDeliveryPage() {
                                   .map((item) => {
                                     const selectedDc = findDcRate(settings, item.dcVariantId);
                                     if (!selectedDc) return null;
-                                    return {
-                                      ...(selectedDc.itemId
-                                        ? { itemId: selectedDc.itemId }
-                                        : { productVariantId: selectedDc.productVariantId }),
-                                      pieces: Math.max(0, Number(item.dcPieces || 0)),
-                                    };
+                                      return {
+                                        ...(selectedDc.itemId
+                                          ? { itemId: selectedDc.itemId }
+                                          : { productVariantId: selectedDc.productVariantId }),
+                                        pieces: Math.max(0, Number(item.dcPieces || 0)),
+                                        ...(selectedDc.tagMode === "EXPLICIT_COUNT"
+                                          ? { tagCount: Math.max(1, Math.round(Number(item.dcTagCount || 1))) }
+                                          : {}),
+                                      };
                                   })
                                   .filter((x): x is NonNullable<typeof x> => x !== null),
                               };

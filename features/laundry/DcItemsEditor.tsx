@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Minus, Plus, Search, Trash2, X } from "lucide-react";
-import type { LaundryOrder, LaundrySettings } from "./laundry-api";
+import type { DcBillingUnit, LaundryOrder, LaundrySettings } from "./laundry-api";
 
 export interface DcDraftItem {
   dcVariantId: string;
   dcPieces: string;
+  dcTagCount?: string;
   customRate: string;
   overrideReason: string;
 }
@@ -19,16 +20,58 @@ export function getDcRateKey(rate: DcRateEntry, fallbackIdx = 0): string {
   return rate.itemId || rate.productVariantId || `dc-${fallbackIdx}`;
 }
 
-export function filterDcRates(rates: DcRateEntry[], query: string) {
-  const normalized = query.trim().toLowerCase();
-  return rates
-    .map((rate, idx) => ({ rate, dcKey: getDcRateKey(rate, idx) }))
-    .filter(({ rate }) => !normalized || rate.label.toLowerCase().includes(normalized));
+export function getDcUnitLabel(unit?: DcBillingUnit | null): string {
+  if (unit === "SQ_FT") return "sq ft";
+  if (unit === "SEAT") return "seat";
+  return "pc";
 }
 
-export function pickDcItem(items: DcDraftItem[], dcKey: string): DcDraftItem[] {
+export function getDcItemTagCount(item: DcDraftItem, rate?: DcRateEntry): number {
+  if (rate?.tagMode === "EXPLICIT_COUNT") {
+    const n = Number(item.dcTagCount || 1);
+    return Number.isFinite(n) && n >= 1 ? Math.round(n) : 1;
+  }
+  const n = Number(item.dcPieces || 1);
+  return Number.isFinite(n) && n >= 1 ? Math.round(n) : 1;
+}
+
+export function filterDcRates(
+  rates: DcRateEntry[],
+  query: string,
+  options?: { category?: string; includeInactive?: boolean }
+) {
+  const normalized = query.trim().toLowerCase();
+  const category = options?.category;
+  const includeInactive = options?.includeInactive ?? false;
+  return rates
+    .map((rate, idx) => ({ rate, dcKey: getDcRateKey(rate, idx) }))
+    .filter(({ rate }) => {
+      if (!includeInactive && rate.isActive === false) return false;
+      const cat = rate.category?.trim() || "";
+      if (category === "__UNCATEGORIZED__") {
+        if (cat) return false;
+      } else if (category && category !== "__ALL__") {
+        if (cat !== category) return false;
+      }
+      if (!normalized) return true;
+      return rate.label.toLowerCase().includes(normalized) || cat.toLowerCase().includes(normalized);
+    });
+}
+
+export function pickDcItem(
+  items: DcDraftItem[],
+  dcKey: string,
+  settings?: LaundrySettings
+): DcDraftItem[] {
+  const matchedRate = findDcRate(settings, dcKey);
   const existingIdx = items.findIndex((it) => it.dcVariantId === dcKey);
   if (existingIdx >= 0) {
+    if (matchedRate?.tagMode === "EXPLICIT_COUNT") {
+      const curTags = Math.max(1, Number(items[existingIdx].dcTagCount || 1));
+      return items.map((row, i) =>
+        i === existingIdx ? { ...row, dcTagCount: String(curTags + 1) } : row
+      );
+    }
     const currentPieces = Math.max(1, Number(items[existingIdx].dcPieces || 1));
     return items.map((row, i) =>
       i === existingIdx ? { ...row, dcPieces: String(currentPieces + 1) } : row
@@ -38,6 +81,7 @@ export function pickDcItem(items: DcDraftItem[], dcKey: string): DcDraftItem[] {
   const nextRow: DcDraftItem = {
     dcVariantId: dcKey,
     dcPieces: "1",
+    dcTagCount: matchedRate?.tagMode === "EXPLICIT_COUNT" ? "1" : "",
     customRate: "",
     overrideReason: "",
   };
@@ -49,10 +93,7 @@ export function pickDcItem(items: DcDraftItem[], dcKey: string): DcDraftItem[] {
 
 export function findDcRate(settings: LaundrySettings | undefined, key: string): DcRateEntry | undefined {
   if (!key || !settings?.dcItemRates?.length) return undefined;
-  return (
-    settings.dcItemRates.find((r, i) => getDcRateKey(r, i) === key) ||
-    settings.dcItemRates[0]
-  );
+  return settings.dcItemRates.find((r, i) => getDcRateKey(r, i) === key);
 }
 
 export function createDefaultDcItem(
@@ -60,12 +101,16 @@ export function createDefaultDcItem(
   excludeKeys?: Set<string>
 ): DcDraftItem {
   const rates = settings?.dcItemRates || [];
-  const candidateIdx = rates.findIndex((r, i) => !excludeKeys?.has(getDcRateKey(r, i)));
-  const idx = candidateIdx >= 0 ? candidateIdx : 0;
+  const activeCandidateIdx = rates.findIndex(
+    (r, i) => r.isActive !== false && !excludeKeys?.has(getDcRateKey(r, i))
+  );
+  const fallbackActiveIdx = rates.findIndex((r) => r.isActive !== false);
+  const idx = activeCandidateIdx >= 0 ? activeCandidateIdx : fallbackActiveIdx >= 0 ? fallbackActiveIdx : 0;
   const chosen = rates[idx];
   return {
-    dcVariantId: chosen ? getDcRateKey(chosen, idx) : "",
+    dcVariantId: chosen && chosen.isActive !== false ? getDcRateKey(chosen, idx) : "",
     dcPieces: "1",
+    dcTagCount: chosen?.tagMode === "EXPLICIT_COUNT" ? "1" : "",
     customRate: "",
     overrideReason: "",
   };
@@ -84,9 +129,11 @@ export function createInitialDcItems(
         item.agreedRate != null &&
         matchedRate &&
         item.agreedRate !== matchedRate.ratePerPiece;
+      const explicitTags = matchedRate?.tagMode === "EXPLICIT_COUNT" || item.tagCount != null;
       return {
         dcVariantId: key || (settings?.dcItemRates?.[0] ? getDcRateKey(settings.dcItemRates[0], 0) : ""),
-        dcPieces: String(item.pieces || 1),
+        dcPieces: String(item.pieces ?? 1),
+        dcTagCount: explicitTags ? String(item.tagCount ?? 1) : "",
         customRate: hasOverride ? String(item.agreedRate) : "",
         overrideReason: item.priceOverrideReason || "",
       };
@@ -107,18 +154,30 @@ export function toDcItemPayloads(
     const selectedDc = findDcRate(settings, item.dcVariantId);
     if (!selectedDc) continue;
 
-    const pieces = Number(item.dcPieces || 1);
+    const unit = selectedDc.billingUnit || "PC";
+    const pieces = Number(item.dcPieces || (unit === "PC" ? 1 : 0));
+    if (!Number.isFinite(pieces) || pieces <= 0) {
+      throw new Error(`Enter a valid quantity for ${selectedDc.label}`);
+    }
+    if (unit === "PC" && !Number.isInteger(pieces)) {
+      throw new Error(`${selectedDc.label} must be a whole piece count`);
+    }
+
     const hasCustomRate = includePriceOverride && item.customRate.trim() !== "";
     const parsedCustomRate = hasCustomRate ? Number(item.customRate) : null;
     if (hasCustomRate && (!Number.isFinite(parsedCustomRate) || (parsedCustomRate as number) < 0)) {
       throw new Error("Enter a valid non-negative price");
     }
 
+    const explicitTags = selectedDc.tagMode === "EXPLICIT_COUNT";
+    const tagCount = explicitTags ? Math.max(1, Math.round(Number(item.dcTagCount || 1))) : null;
+
     payloads.push({
       ...(selectedDc.itemId
         ? { itemId: selectedDc.itemId }
         : { productVariantId: selectedDc.productVariantId }),
       pieces,
+      ...(explicitTags ? { tagCount } : {}),
       ...(hasCustomRate ? { agreedRate: parsedCustomRate } : {}),
       ...(hasCustomRate && item.overrideReason.trim()
         ? { priceOverrideReason: item.overrideReason.trim() }
@@ -143,6 +202,7 @@ export function DcItemsEditor({
   compact?: boolean;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<string>("__ALL__");
   const [searchOpen, setSearchOpen] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement>(null);
 
@@ -157,6 +217,7 @@ export function DcItemsEditor({
   }, []);
 
   const rates = settings?.dcItemRates || [];
+  const activeRates = rates.filter((r) => r.isActive !== false);
   if (rates.length === 0) {
     return (
       <div className="text-xs text-amber-700">
@@ -168,10 +229,24 @@ export function DcItemsEditor({
     );
   }
 
-  const usedKeys = new Set(items.map((it) => it.dcVariantId).filter(Boolean));
-  const canAddMore = rates.some((r, i) => !usedKeys.has(getDcRateKey(r, i)));
+  const categories: string[] = [];
+  let hasUncategorized = false;
+  for (const r of activeRates) {
+    const cat = r.category?.trim();
+    if (cat) {
+      if (!categories.includes(cat)) categories.push(cat);
+    } else {
+      hasUncategorized = true;
+    }
+  }
+  const showCategoryPills = categories.length >= 2 || (categories.length === 1 && hasUncategorized);
 
-  const filteredRates = filterDcRates(rates, searchQuery);
+  const usedKeys = new Set(items.map((it) => it.dcVariantId).filter(Boolean));
+  const canAddMore = activeRates.some((r, i) => !usedKeys.has(getDcRateKey(r, rates.indexOf(r) >= 0 ? rates.indexOf(r) : i)));
+
+  const filteredRates = filterDcRates(rates, searchQuery, {
+    category: showCategoryPills ? selectedCategory : "__ALL__",
+  });
 
   const showSearchResults = searchOpen || searchQuery.trim().length > 0 || items.length === 0;
 
@@ -180,7 +255,7 @@ export function DcItemsEditor({
   };
 
   const handlePickFromSearch = (dcKey: string) => {
-    onChange(pickDcItem(items, dcKey));
+    onChange(pickDcItem(items, dcKey, settings));
     setSearchQuery("");
     setSearchOpen(false);
   };
@@ -188,6 +263,58 @@ export function DcItemsEditor({
   return (
     <div className="space-y-2.5">
       <div ref={searchBoxRef} className="space-y-1.5">
+        {showCategoryPills && (
+          <div className="flex flex-wrap gap-1.5 pb-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory("__ALL__");
+                setSearchOpen(true);
+              }}
+              className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                selectedCategory === "__ALL__"
+                  ? "border-violet-600 bg-violet-600 text-white"
+                  : "border-border bg-background text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              All
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setSelectedCategory(cat);
+                  setSearchOpen(true);
+                }}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  selectedCategory === cat
+                    ? "border-violet-600 bg-violet-600 text-white"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+            {hasUncategorized && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory("__UNCATEGORIZED__");
+                  setSearchOpen(true);
+                }}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  selectedCategory === "__UNCATEGORIZED__"
+                    ? "border-violet-600 bg-violet-600 text-white"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Other
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <input
@@ -204,7 +331,7 @@ export function DcItemsEditor({
                 setSearchOpen(false);
               }
             }}
-            placeholder="Search dry clean items (e.g. Shirt, Saree, Blazer)..."
+            placeholder="Search dry clean items (e.g. Shirt, Saree, Carpet)..."
             aria-label="Search dry clean items"
             className={`w-full rounded-xl border bg-background pl-9 pr-8 ${
               compact ? "py-1.5 text-xs" : "py-2.5 text-sm"
@@ -226,15 +353,25 @@ export function DcItemsEditor({
         </div>
 
         {showSearchResults && (
-          <div className="max-h-52 overflow-y-auto rounded-xl border bg-background divide-y shadow-sm">
+          <div className="max-h-56 overflow-y-auto rounded-xl border bg-background divide-y shadow-sm">
             {filteredRates.length === 0 ? (
-              <div className="px-3 py-2.5 text-xs text-muted-foreground">
-                No matching dry clean item found.
+              <div className="px-3 py-2.5 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
+                <span>No matching dry clean item found.</span>
+                {selectedCategory !== "__ALL__" && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory("__ALL__")}
+                    className="font-semibold text-violet-700 hover:underline dark:text-violet-300"
+                  >
+                    Search across all groups
+                  </button>
+                )}
               </div>
             ) : (
               filteredRates.map(({ rate, dcKey }) => {
                 const existing = items.find((it) => it.dcVariantId === dcKey);
-                const existingPieces = existing ? Math.max(1, Number(existing.dcPieces || 1)) : null;
+                const existingQty = existing ? existing.dcPieces : null;
+                const unitLbl = getDcUnitLabel(rate.billingUnit);
                 return (
                   <button
                     key={dcKey}
@@ -244,14 +381,21 @@ export function DcItemsEditor({
                       compact ? "py-1.5 text-xs" : "py-2.5 text-sm"
                     }`}
                   >
-                    <span className="font-medium text-foreground truncate">{rate.label}</span>
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="font-medium text-foreground truncate">{rate.label}</span>
+                      {selectedCategory === "__ALL__" && rate.category?.trim() && (
+                        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          {rate.category.trim()}
+                        </span>
+                      )}
+                    </span>
                     <span className="flex items-center gap-2 shrink-0">
                       <span className="text-xs font-semibold text-muted-foreground">
-                        ₹{rate.ratePerPiece}/pc
+                        ₹{rate.ratePerPiece}/{unitLbl}
                       </span>
-                      {existingPieces != null ? (
+                      {existingQty != null ? (
                         <span className="rounded-md bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-200 px-2 py-0.5 text-[11px] font-semibold">
-                          Added ({existingPieces}) +1
+                          Added ({existingQty} {unitLbl})
                         </span>
                       ) : (
                         <span className="rounded-md border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground">
@@ -268,14 +412,29 @@ export function DcItemsEditor({
       </div>
 
       {items.map((item, rowIdx) => {
-        const piecesNum = Math.max(1, Number(item.dcPieces || 1));
         const matchedRate = findDcRate(settings, item.dcVariantId);
+        const unit = matchedRate?.billingUnit || "PC";
+        const isMeasuredUnit = unit !== "PC";
+        const unitLbl = getDcUnitLabel(unit);
+        const explicitTags = matchedRate?.tagMode === "EXPLICIT_COUNT";
+        const piecesNum = Math.max(1, Number(item.dcPieces || 1));
+        const tagCountNum = Math.max(1, Math.round(Number(item.dcTagCount || 1)));
         const defaultRate = matchedRate?.ratePerPiece ?? null;
         const isModified =
           allowPriceOverride &&
           item.customRate.trim() !== "" &&
           defaultRate !== null &&
           Number(item.customRate) !== defaultRate;
+
+        const groupedOptions = new Map<string, Array<{ rate: DcRateEntry; dcKey: string; dcIdx: number }>>();
+        rates.forEach((r, dcIdx) => {
+          const dcKey = getDcRateKey(r, dcIdx);
+          if (r.isActive === false && item.dcVariantId !== dcKey) return;
+          const grp = r.category?.trim() || "Other";
+          const list = groupedOptions.get(grp) || [];
+          list.push({ rate: r, dcKey, dcIdx });
+          groupedOptions.set(grp, list);
+        });
 
         return (
           <div
@@ -291,48 +450,102 @@ export function DcItemsEditor({
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={item.dcVariantId}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextRate = findDcRate(settings, e.target.value);
                   updateRow(rowIdx, {
                     dcVariantId: e.target.value,
+                    dcTagCount: nextRate?.tagMode === "EXPLICIT_COUNT" ? "1" : "",
                     customRate: "",
                     overrideReason: "",
-                  })
-                }
+                  });
+                }}
                 className={`flex-1 min-w-[160px] rounded-lg border bg-background font-semibold ${
                   compact ? "px-2.5 py-1.5 text-xs" : "px-3 py-2 text-sm"
                 }`}
               >
                 <option value="">Choose Dry Clean item...</option>
-                {rates.map((r, dcIdx) => {
-                  const dcKey = getDcRateKey(r, dcIdx);
-                  const usedElsewhere = usedKeys.has(dcKey) && item.dcVariantId !== dcKey;
-                  return (
-                    <option key={dcKey} value={dcKey} disabled={usedElsewhere}>
-                      {r.label} — ₹{r.ratePerPiece}
-                    </option>
-                  );
-                })}
+                {showCategoryPills
+                  ? Array.from(groupedOptions.entries()).map(([grp, entries]) => (
+                      <optgroup key={grp} label={grp}>
+                        {entries.map(({ rate: r, dcKey }) => {
+                          const usedElsewhere = usedKeys.has(dcKey) && item.dcVariantId !== dcKey;
+                          return (
+                            <option key={dcKey} value={dcKey} disabled={usedElsewhere}>
+                              {r.label} — ₹{r.ratePerPiece}/{getDcUnitLabel(r.billingUnit)}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    ))
+                  : Array.from(groupedOptions.values())
+                      .flat()
+                      .map(({ rate: r, dcKey }) => {
+                        const usedElsewhere = usedKeys.has(dcKey) && item.dcVariantId !== dcKey;
+                        return (
+                          <option key={dcKey} value={dcKey} disabled={usedElsewhere}>
+                            {r.label} — ₹{r.ratePerPiece}/{getDcUnitLabel(r.billingUnit)}
+                          </option>
+                        );
+                      })}
               </select>
 
-              <div className="flex items-center gap-1.5 rounded-lg border border-violet-200/80 bg-violet-50/50 dark:border-violet-800/40 dark:bg-violet-950/20 px-1.5 py-1">
-                <button
-                  type="button"
-                  onClick={() => updateRow(rowIdx, { dcPieces: String(Math.max(1, piecesNum - 1)) })}
-                  aria-label="Decrease pieces"
-                  className="flex h-7 w-7 items-center justify-center rounded-md border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 hover:border-rose-300 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300 transition-colors"
-                >
-                  <Minus className="h-3.5 w-3.5" />
-                </button>
-                <span className="w-6 text-center text-xs font-bold">{piecesNum}</span>
-                <button
-                  type="button"
-                  onClick={() => updateRow(rowIdx, { dcPieces: String(piecesNum + 1) })}
-                  aria-label="Increase pieces"
-                  className="flex h-7 w-7 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300 transition-colors"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              {isMeasuredUnit ? (
+                <div className="flex items-center gap-1 rounded-lg border border-violet-200/80 bg-violet-50/50 dark:border-violet-800/40 dark:bg-violet-950/20 px-2 py-1">
+                  <input
+                    type="number"
+                    min={0.01}
+                    step="0.1"
+                    value={item.dcPieces}
+                    onChange={(e) => updateRow(rowIdx, { dcPieces: e.target.value })}
+                    aria-label={`Quantity (${unitLbl})`}
+                    className="w-16 text-right text-xs font-bold bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+                  <span className="text-[11px] font-semibold text-muted-foreground">{unitLbl}</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 rounded-lg border border-violet-200/80 bg-violet-50/50 dark:border-violet-800/40 dark:bg-violet-950/20 px-1.5 py-1">
+                  <button
+                    type="button"
+                    onClick={() => updateRow(rowIdx, { dcPieces: String(Math.max(1, piecesNum - 1)) })}
+                    aria-label="Decrease pieces"
+                    className="flex h-7 w-7 items-center justify-center rounded-md border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 hover:border-rose-300 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300 transition-colors"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="w-6 text-center text-xs font-bold">{piecesNum}</span>
+                  <button
+                    type="button"
+                    onClick={() => updateRow(rowIdx, { dcPieces: String(piecesNum + 1) })}
+                    aria-label="Increase pieces"
+                    className="flex h-7 w-7 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300 transition-colors"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {explicitTags && (
+                <div className="flex items-center gap-1 rounded-lg border bg-muted/20 px-1.5 py-1">
+                  <span className="text-[10px] font-semibold text-muted-foreground pl-0.5">Tags</span>
+                  <button
+                    type="button"
+                    onClick={() => updateRow(rowIdx, { dcTagCount: String(Math.max(1, tagCountNum - 1)) })}
+                    aria-label="Decrease tags"
+                    className="flex h-6 w-6 items-center justify-center rounded border bg-background text-xs hover:bg-muted"
+                  >
+                    <Minus className="h-3 w-3" />
+                  </button>
+                  <span className="w-5 text-center text-xs font-bold">{tagCountNum}</span>
+                  <button
+                    type="button"
+                    onClick={() => updateRow(rowIdx, { dcTagCount: String(tagCountNum + 1) })}
+                    aria-label="Increase tags"
+                    className="flex h-6 w-6 items-center justify-center rounded border bg-background text-xs hover:bg-muted"
+                  >
+                    <Plus className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
 
               {allowPriceOverride && (
                 <div
@@ -350,10 +563,10 @@ export function DcItemsEditor({
                     value={item.customRate}
                     onChange={(e) => updateRow(rowIdx, { customRate: e.target.value })}
                     placeholder={defaultRate !== null ? String(defaultRate) : "0"}
-                    aria-label="Price per piece"
+                    aria-label={`Price per ${unitLbl}`}
                     className="w-14 text-right text-xs font-semibold bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                   />
-                  <span className="text-[10px] text-muted-foreground">/pc</span>
+                  <span className="text-[10px] text-muted-foreground">/{unitLbl}</span>
                 </div>
               )}
 

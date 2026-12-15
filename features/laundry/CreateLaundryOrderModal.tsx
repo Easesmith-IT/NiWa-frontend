@@ -14,6 +14,8 @@ import { defaultReadyByInput, formatHumanDate, getServiceLabel } from "./laundry
 import {
   DcItemsEditor,
   findDcRate,
+  getDcItemTagCount,
+  getDcUnitLabel,
   toDcItemPayloads,
   type DcDraftItem,
 } from "./DcItemsEditor";
@@ -336,7 +338,16 @@ export function CreateLaundryOrderModal({
       (g) =>
         g.code === "DC" &&
         (g.dcItems.length === 0 ||
-          g.dcItems.some((item) => !item.dcVariantId || !(Number(item.dcPieces) >= 1)))
+          g.dcItems.some((item) => {
+            if (!item.dcVariantId) return true;
+            const rate = findDcRate(settings, item.dcVariantId);
+            const qty = Number(item.dcPieces);
+            if (!Number.isFinite(qty) || qty <= 0) return true;
+            if ((rate?.billingUnit || "PC") === "PC" && (!Number.isInteger(qty) || qty < 1)) {
+              return true;
+            }
+            return false;
+          }))
     );
     if (hasInvalidDc) {
       missingRequirements.push("Pick at least one Dry Clean item and piece count");
@@ -457,17 +468,19 @@ export function CreateLaundryOrderModal({
       if (g.code === "DC") {
         for (const item of g.dcItems) {
           const dcItem = findDcRate(settings, item.dcVariantId);
-          const pieces = Math.max(1, Number(item.dcPieces || 1));
           if (dcItem) {
+            const unit = dcItem.billingUnit || "PC";
+            const qty = unit === "PC" ? Math.max(1, Number(item.dcPieces || 1)) : Math.max(0, Number(item.dcPieces || 0));
             const hasCustom =
               item.customRate.trim() !== "" &&
               Number.isFinite(Number(item.customRate)) &&
               Number(item.customRate) >= 0;
             const rate = hasCustom ? Number(item.customRate) : dcItem.ratePerPiece;
-            const amt = pieces * rate;
+            const amt = qty * rate;
             baseSubtotal += amt;
-            totalUnits += pieces;
-            lines.push({ label: `${dcItem.label} (${pieces} × ₹${rate})`, amount: amt });
+            totalUnits += getDcItemTagCount(item, dcItem);
+            const unitLbl = getDcUnitLabel(unit);
+            lines.push({ label: `${dcItem.label} (${qty} ${unitLbl} × ₹${rate})`, amount: amt });
           }
         }
       } else {

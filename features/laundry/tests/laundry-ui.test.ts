@@ -3,7 +3,7 @@ import {
   navigationGroups,
   filterNavigationForExperience,
 } from "../../../components/layout/navigation";
-import { filterDcRates, findDcRate, pickDcItem } from "../DcItemsEditor";
+import { filterDcRates, findDcRate, pickDcItem, toDcItemPayloads } from "../DcItemsEditor";
 
 describe("Laundry Navigation & Permission Mapping", () => {
   it("maps /laundry/processing to laundry.processing and /pickup-delivery to pickup_delivery.visits", () => {
@@ -86,9 +86,33 @@ describe("Dry Clean search and item picking", () => {
     expect(items[0].dcVariantId).toBe("dc_blazer");
   });
 
-  it("returns undefined from findDcRate when key is empty", () => {
+  it("returns undefined from findDcRate when key is empty or missing", () => {
     const settings = { dcItemRates: rates } as any;
     expect(findDcRate(settings, "")).toBeUndefined();
+    expect(findDcRate(settings, "dc_deleted")).toBeUndefined();
     expect(findDcRate(settings, "dc_blazer")?.label).toBe("Blazer");
+  });
+
+  it("filters by category group, hides inactive items, and supports Sq Ft + explicit tagCount", () => {
+    const groupedRates = [
+      { itemId: "dc_shirt", label: "Men's Shirt", category: "Men", billingUnit: "PC", tagMode: "PER_UNIT", ratePerPiece: 70, isActive: true },
+      { itemId: "dc_carpet", label: "Carpet (Per Sq Ft)", category: "Household", billingUnit: "SQ_FT", tagMode: "EXPLICIT_COUNT", ratePerPiece: 30, isActive: true },
+      { itemId: "dc_old", label: "Retired Item", category: "Household", billingUnit: "PC", tagMode: "PER_UNIT", ratePerPiece: 50, isActive: false },
+    ] as any;
+    const settings = { dcItemRates: groupedRates } as any;
+
+    expect(filterDcRates(groupedRates, "", { category: "Household" }).map((x) => x.dcKey)).toEqual([
+      "dc_carpet",
+    ]);
+    expect(filterDcRates(groupedRates, "retired")).toEqual([]);
+
+    const picked = pickDcItem([], "dc_carpet", settings);
+    expect(picked[0]).toMatchObject({ dcVariantId: "dc_carpet", dcPieces: "1", dcTagCount: "1" });
+
+    const payloads = toDcItemPayloads(
+      [{ dcVariantId: "dc_carpet", dcPieces: "12.5", dcTagCount: "2", customRate: "", overrideReason: "" }],
+      settings
+    );
+    expect(payloads).toEqual([{ itemId: "dc_carpet", pieces: 12.5, tagCount: 2 }]);
   });
 });

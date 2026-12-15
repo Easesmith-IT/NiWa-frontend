@@ -26,6 +26,7 @@ import {
   Plus,
   Printer,
   Search,
+  ShoppingBag,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -164,23 +165,30 @@ export default function LaundryOrdersPage() {
 
   const hasSales = isModulesConfirmed && isModuleEnabled("sales");
   const hasAiCalling = isModulesConfirmed && isModuleEnabled("ai_calling");
-  const salesLevel =
-    !activeMembership || activeMembership.role === "owner" || activeMembership.accessMode !== "RESTRICTED"
-      ? activeMembership?.role === "viewer"
-        ? "READ"
-        : "WRITE"
-      : activeMembership.permissions?.["sales.invoices"] ??
-        activeMembership.permissions?.["sales.*"] ??
-        activeMembership.permissions?.["sales.billing"] ??
-        "NONE";
+  const isUnrestricted =
+    !activeMembership || activeMembership.role === "owner" || activeMembership.accessMode !== "RESTRICTED";
+  const unrestrictedLevel = activeMembership?.role === "viewer" ? "READ" : "WRITE";
+  const salesLevel = isUnrestricted
+    ? unrestrictedLevel
+    : activeMembership.permissions?.["sales.invoices"] ??
+      activeMembership.permissions?.["sales.*"] ??
+      activeMembership.permissions?.["sales.billing"] ??
+      "NONE";
+  const salesOrdersLevel = isUnrestricted
+    ? unrestrictedLevel
+    : activeMembership.permissions?.["sales.orders"] ??
+      activeMembership.permissions?.["sales.*"] ??
+      activeMembership.permissions?.["sales.billing"] ??
+      "NONE";
   const canReadInvoices = hasSales && (salesLevel === "READ" || salesLevel === "WRITE");
   const canWriteInvoices = hasSales && salesLevel === "WRITE";
-  const canConfirmLaundryOrder =
-    !activeMembership || activeMembership.role === "owner" || activeMembership.accessMode !== "RESTRICTED"
-      ? activeMembership?.role !== "viewer"
-      : (activeMembership.permissions?.["laundry.orders"] ??
-          activeMembership.permissions?.["laundry.*"] ??
-          "NONE") === "WRITE";
+  const canReadSalesOrders =
+    hasSales && (salesOrdersLevel === "READ" || salesOrdersLevel === "WRITE");
+  const canConfirmLaundryOrder = isUnrestricted
+    ? activeMembership?.role !== "viewer"
+    : (activeMembership.permissions?.["laundry.orders"] ??
+        activeMembership.permissions?.["laundry.*"] ??
+        "NONE") === "WRITE";
 
   const [stageTab, setStageTab] = useState<StageTab>("ACTIVE");
   const [dayFilter, setDayFilter] = useState<DayFilter>("ALL");
@@ -1030,6 +1038,15 @@ export default function LaundryOrdersPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          {canReadSalesOrders && (
+            <Link
+              href="/sales/orders"
+              className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted transition-colors"
+            >
+              <ShoppingBag className="h-4 w-4" />
+              View All Orders
+            </Link>
+          )}
           {hasAiCalling && (
             <button
               type="button"

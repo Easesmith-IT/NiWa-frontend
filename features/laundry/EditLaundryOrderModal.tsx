@@ -132,7 +132,13 @@ export function EditLaundryOrderModal({
           const cfg = settings.dcItemRates?.find(
             (d) => (d.itemId || d.productVariantId) === item.dcVariantId,
           );
-          if (cfg) total += Math.max(1, Number(item.dcPieces || 1)) * cfg.ratePerPiece;
+          if (cfg) {
+            const qty =
+              (cfg.billingUnit || "PC") === "PC"
+                ? Math.max(1, Number(item.dcPieces || 1))
+                : Math.max(0, Number(item.dcPieces || 0));
+            total += qty * cfg.ratePerPiece;
+          }
         }
       } else {
         const cfg = settings.serviceMappings?.find((m) => m.code === r.code);
