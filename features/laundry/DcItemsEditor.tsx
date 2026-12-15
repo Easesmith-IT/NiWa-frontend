@@ -250,7 +250,7 @@ export function DcItemsEditor({
                         ₹{rate.ratePerPiece}/pc
                       </span>
                       {existingPieces != null ? (
-                        <span className="rounded-md bg-primary/10 text-primary px-2 py-0.5 text-[11px] font-semibold">
+                        <span className="rounded-md bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-200 px-2 py-0.5 text-[11px] font-semibold">
                           Added ({existingPieces}) +1
                         </span>
                       ) : (
@@ -280,7 +280,13 @@ export function DcItemsEditor({
         return (
           <div
             key={rowIdx}
-            className={`rounded-xl border bg-background ${compact ? "p-2 space-y-1.5" : "p-2.5 space-y-2"}`}
+            className={`rounded-xl border-2 transition-colors ${
+              isModified
+                ? "border-amber-400 bg-amber-50/40 dark:bg-amber-950/20"
+                : item.dcVariantId
+                ? "border-violet-200/80 bg-background dark:border-violet-800/50"
+                : "border-border bg-background"
+            } ${compact ? "p-2 space-y-1.5" : "p-2.5 space-y-2"}`}
           >
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -308,7 +314,7 @@ export function DcItemsEditor({
                 })}
               </select>
 
-              <div className="flex items-center gap-1.5 rounded-lg border bg-muted/20 px-1.5 py-1">
+              <div className="flex items-center gap-1.5 rounded-lg border border-violet-200/80 bg-violet-50/50 dark:border-violet-800/40 dark:bg-violet-950/20 px-1.5 py-1">
                 <button
                   type="button"
                   onClick={() => updateRow(rowIdx, { dcPieces: String(Math.max(1, piecesNum - 1)) })}
@@ -329,7 +335,13 @@ export function DcItemsEditor({
               </div>
 
               {allowPriceOverride && (
-                <div className="flex items-center gap-1 rounded-lg border bg-muted/20 px-2 py-1">
+                <div
+                  className={`flex items-center gap-1 rounded-lg border px-2 py-1 transition-colors ${
+                    isModified
+                      ? "border-amber-400 bg-amber-50/70 dark:bg-amber-950/40"
+                      : "bg-muted/20"
+                  }`}
+                >
                   <span className="text-[11px] font-medium text-muted-foreground">₹</span>
                   <input
                     type="number"

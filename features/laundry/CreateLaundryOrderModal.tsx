@@ -79,6 +79,17 @@ function appendClothToNote(currentNote: string, itemLabel: string): string {
   return next.join(", ");
 }
 
+function getClothNoteCount(existing: string, itemLabel: string): number {
+  const esc = itemLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const regex = new RegExp(`^(\\d+)\\s+${esc}s?$`, "i");
+  for (const part of existing.split(",").map((s) => s.trim()).filter(Boolean)) {
+    const m = part.match(regex);
+    if (m) return Number(m[1]);
+    if (part.toLowerCase() === itemLabel.toLowerCase()) return 1;
+  }
+  return 0;
+}
+
 interface DraftGroupRow {
   code: LaundryServiceCode;
   weight: string;
@@ -504,10 +515,17 @@ export function CreateLaundryOrderModal({
   })();
 
   const isWalkIn = arrivalMethod === "COUNTER_DROP_OFF" && returnMethod === "COUNTER_COLLECTION";
+  const step1Done = Boolean(selectedCustomer);
+  const step2Done = Boolean(promisedReturnAt) && (isWalkIn || Boolean(pickupAddress.trim()));
+  const step3Done = draftGroups.every((g) =>
+    g.code === "DC"
+      ? g.dcItems.some((it) => it.dcVariantId && Number(it.dcPieces) > 0)
+      : Number(g.weight) > 0 && Number(g.garmentCount) > 0
+  );
 
   if (createdOrder) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-6 dark:bg-black/80">
         <div className="w-full max-w-md rounded-2xl bg-card border shadow-xl overflow-hidden">
           <div className="flex items-center justify-between px-6 py-4 border-b">
             <h2 className="text-lg font-bold tracking-tight">Order Created</h2>
@@ -562,9 +580,9 @@ export function CreateLaundryOrderModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
-      <div className="w-[95vw] sm:w-[80vw] max-w-[1600px] min-h-[80vh] max-h-[90vh] flex flex-col rounded-2xl bg-card border shadow-xl overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 sm:px-8 sm:py-5 border-b shrink-0">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-2 sm:p-4 dark:bg-black/80">
+      <div className="w-[96vw] sm:w-[90vw] max-w-[1680px] h-[94dvh] sm:h-[90dvh] flex flex-col rounded-2xl bg-card border border-border/80 shadow-modal ring-1 ring-black/10 dark:ring-white/10 overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 sm:px-8 sm:py-5 border-b shrink-0 bg-card">
           <div>
             <h2 className="text-xl font-bold tracking-tight">New Laundry Order</h2>
             <p className="text-xs text-muted-foreground mt-0.5">Tap each step below, then tap Save Order.</p>
@@ -579,7 +597,7 @@ export function CreateLaundryOrderModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto niwa-scrollbar p-5 sm:p-7 space-y-6">
           {formError && (
             <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm font-medium text-rose-700">
               {formError}
@@ -589,13 +607,29 @@ export function CreateLaundryOrderModal({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 text-sm items-start">
             <div className="lg:col-span-5 space-y-5">
           {/* STEP 1: Customer */}
-          <div className="space-y-2.5">
+          <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                1. Customer
-              </span>
               <div className="flex items-center gap-2">
-                <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs">
+                <span
+                  className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold transition-colors ${
+                    step1Done
+                      ? "bg-emerald-600 text-white"
+                      : "bg-primary text-primary-foreground ring-4 ring-primary/15"
+                  }`}
+                >
+                  {step1Done ? <Check className="h-3.5 w-3.5" /> : "1"}
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider text-foreground whitespace-nowrap">
+                  Customer
+                </span>
+                {step1Done && (
+                  <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold dark:bg-emerald-950/60 dark:text-emerald-200">
+                    Done
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded-lg border bg-background p-0.5 text-xs">
                   {(["PERSON", "COMPANY"] as const).map((t) => (
                     <button
                       key={t}
@@ -606,9 +640,9 @@ export function CreateLaundryOrderModal({
                         setCustomerSearch("");
                         setShowQuickAdd(false);
                       }}
-                      className={`rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors ${
+                      className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap transition-colors ${
                         customerType === t
-                          ? "bg-background text-foreground shadow-sm"
+                          ? "bg-primary text-primary-foreground shadow-sm"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
@@ -709,7 +743,7 @@ export function CreateLaundryOrderModal({
                   />
                 </div>
                 {showDropdown && (
-                  <div className="mt-2 max-h-48 overflow-y-auto rounded-2xl border bg-card shadow-md divide-y">
+                  <div className="mt-2 max-h-60 overflow-y-auto rounded-2xl border bg-card shadow-md divide-y">
                     {loadingCustomers ? (
                       <div className="p-3.5 text-sm text-muted-foreground">Searching...</div>
                     ) : customersData.length === 0 ? (
@@ -765,21 +799,34 @@ export function CreateLaundryOrderModal({
           </div>
 
           {/* STEP 2: At Shop or Home Pickup */}
-          <div className="space-y-3 border-t pt-4">
+          <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                2. Shop or Pickup
-              </span>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold transition-colors ${
+                    step2Done
+                      ? "bg-emerald-600 text-white"
+                      : step1Done
+                      ? "bg-primary text-primary-foreground ring-4 ring-primary/15"
+                      : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {step2Done ? <Check className="h-3.5 w-3.5" /> : "2"}
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider text-foreground whitespace-nowrap">
+                  Shop or Pickup
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setOrderPriority((p) => (p === "URGENT" ? "NORMAL" : "URGENT"))}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg border-2 px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-all ${
                   orderPriority === "URGENT"
-                    ? "bg-amber-50 border-amber-300 text-amber-800"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                    ? "bg-amber-100 border-amber-500 text-amber-900 shadow-sm dark:bg-amber-950/50 dark:text-amber-200"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground hover:border-amber-300"
                 }`}
               >
-                <Zap className="h-3.5 w-3.5" />
+                <Zap className={`h-3.5 w-3.5 ${orderPriority === "URGENT" ? "fill-amber-500 text-amber-600" : ""}`} />
                 {orderPriority === "URGENT" ? "Urgent On" : "Urgent"}
               </button>
             </div>
@@ -788,32 +835,60 @@ export function CreateLaundryOrderModal({
               <button
                 type="button"
                 onClick={() => selectOrderMode("WALKIN")}
-                className={`rounded-xl border p-3 text-left transition-colors ${
+                className={`rounded-xl border-2 p-3.5 text-left transition-all ${
                   isWalkIn
-                    ? "border-primary bg-primary/5"
-                    : "border-border hover:bg-muted/40"
+                    ? "border-emerald-600 bg-emerald-50 text-emerald-950 shadow-sm dark:bg-emerald-950/40 dark:text-emerald-100"
+                    : "border-border bg-background hover:border-slate-300"
                 }`}
               >
-                <div className="flex items-center gap-2 font-semibold text-sm">
-                  <Store className="h-4 w-4 text-primary shrink-0" /> At Shop
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-semibold text-sm">
+                    <span
+                      className={`flex h-7 w-7 items-center justify-center rounded-lg ${
+                        isWalkIn ? "bg-emerald-600 text-white" : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      <Store className="h-4 w-4" />
+                    </span>
+                    At Shop
+                  </div>
+                  {isWalkIn && (
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white">
+                      <Check className="h-3 w-3" />
+                    </span>
+                  )}
                 </div>
-                <div className="text-xs text-muted-foreground mt-0.5">
+                <div className={`text-xs mt-1.5 ${isWalkIn ? "text-emerald-800/80 dark:text-emerald-200/80" : "text-muted-foreground"}`}>
                   Customer dropped off
                 </div>
               </button>
               <button
                 type="button"
                 onClick={() => selectOrderMode("PICKUP")}
-                className={`rounded-xl border p-3 text-left transition-colors ${
+                className={`rounded-xl border-2 p-3.5 text-left transition-all ${
                   !isWalkIn
-                    ? "border-primary bg-primary/5"
-                    : "border-border hover:bg-muted/40"
+                    ? "border-sky-600 bg-sky-50 text-sky-950 shadow-sm dark:bg-sky-950/40 dark:text-sky-100"
+                    : "border-border bg-background hover:border-slate-300"
                 }`}
               >
-                <div className="flex items-center gap-2 font-semibold text-sm">
-                  <Truck className="h-4 w-4 text-primary shrink-0" /> Home Pickup
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-semibold text-sm">
+                    <span
+                      className={`flex h-7 w-7 items-center justify-center rounded-lg ${
+                        !isWalkIn ? "bg-sky-600 text-white" : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      <Truck className="h-4 w-4" />
+                    </span>
+                    Home Pickup
+                  </div>
+                  {!isWalkIn && (
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-600 text-white">
+                      <Check className="h-3 w-3" />
+                    </span>
+                  )}
                 </div>
-                <div className="text-xs text-muted-foreground mt-0.5">
+                <div className={`text-xs mt-1.5 ${!isWalkIn ? "text-sky-800/80 dark:text-sky-200/80" : "text-muted-foreground"}`}>
                   Rider picks up
                 </div>
               </button>
@@ -952,7 +1027,7 @@ export function CreateLaundryOrderModal({
                 <span className="text-xs font-semibold text-muted-foreground">
                   When will clothes be ready?
                 </span>
-                <span className="text-xs font-semibold text-primary">
+                <span className="rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-xs font-semibold dark:bg-emerald-950/60 dark:text-emerald-200">
                   {promisedReturnAt ? formatHumanDate(new Date(promisedReturnAt).toISOString()) : "Not set"}
                 </span>
               </div>
@@ -972,10 +1047,10 @@ export function CreateLaundryOrderModal({
                       setPromisedReturnAt(presetReadyByInput(opt.days, 18));
                       setShowCustomDate(false);
                     }}
-                    className={`rounded-lg border px-2 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
+                    className={`rounded-xl border-2 px-2 py-2.5 text-xs font-semibold whitespace-nowrap transition-all ${
                       readyPreset === opt.key
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "bg-background hover:bg-muted/50"
+                        ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                        : "border-border bg-background hover:border-primary/40"
                     }`}
                   >
                     {opt.label}
@@ -987,10 +1062,10 @@ export function CreateLaundryOrderModal({
                     setReadyPreset("CUSTOM");
                     setShowCustomDate((v) => !v);
                   }}
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`inline-flex items-center justify-center gap-1 rounded-xl border-2 px-2 py-2.5 text-xs font-semibold whitespace-nowrap transition-all ${
                     readyPreset === "CUSTOM"
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "bg-background hover:bg-muted/50"
+                      ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                      : "border-border bg-background hover:border-primary/40"
                   }`}
                 >
                   <Calendar className="h-3.5 w-3.5" /> Date
@@ -1008,12 +1083,18 @@ export function CreateLaundryOrderModal({
                 />
               )}
               {arrivalMethod === "COUNTER_DROP_OFF" && (
-                <label className="inline-flex items-center gap-2 text-xs text-muted-foreground pt-1 cursor-pointer">
+                <label
+                  className={`flex items-center gap-2.5 rounded-xl border-2 px-3 py-2.5 text-xs cursor-pointer transition-all ${
+                    receiveImmediately
+                      ? "border-emerald-500/60 bg-emerald-50/80 text-emerald-900 font-semibold dark:bg-emerald-950/40 dark:text-emerald-100"
+                      : "border-border bg-background text-muted-foreground"
+                  }`}
+                >
                   <input
                     type="checkbox"
                     checked={receiveImmediately}
                     onChange={(e) => setReceiveImmediately(e.target.checked)}
-                    className="h-4 w-4 rounded"
+                    className="h-4 w-4 rounded accent-emerald-600"
                   />
                   <Tag className="h-3.5 w-3.5" />
                   <span>Print cloth tags right now</span>
@@ -1027,9 +1108,27 @@ export function CreateLaundryOrderModal({
             <div className="lg:col-span-7 space-y-5">
           <div className="space-y-3 border-t pt-5 lg:border-t-0 lg:pt-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                3. Clothes &amp; Service
-              </span>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold transition-colors ${
+                    step3Done
+                      ? "bg-emerald-600 text-white"
+                      : step1Done
+                      ? "bg-primary text-primary-foreground ring-4 ring-primary/15"
+                      : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {step3Done ? <Check className="h-3.5 w-3.5" /> : "3"}
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider text-foreground whitespace-nowrap">
+                  Clothes &amp; Service
+                </span>
+                {step3Done && (
+                  <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold dark:bg-emerald-950/60 dark:text-emerald-200">
+                    Done
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 disabled={!nextUnusedCode}
@@ -1049,7 +1148,7 @@ export function CreateLaundryOrderModal({
                     },
                   ])
                 }
-                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap hover:bg-muted/50 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-xl border-2 border-primary/30 bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary whitespace-nowrap hover:border-primary disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" /> Add Service
               </button>
@@ -1060,7 +1159,7 @@ export function CreateLaundryOrderModal({
               const clothCountNum = Number(g.garmentCount || 0);
 
               return (
-                <div key={idx} className="rounded-xl border p-3.5 space-y-3.5 bg-muted/20">
+                <div key={idx} className="rounded-2xl border bg-muted/20 p-4 sm:p-5 space-y-4">
                   {/* Service Picker */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 flex-1">
@@ -1074,6 +1173,7 @@ export function CreateLaundryOrderModal({
                             : "By kg";
                         const selected = g.code === code;
                         const usedElsewhere = usedCodes.has(code) && !selected;
+                        const isDc = code === "DC";
                         return (
                           <button
                             key={code}
@@ -1094,18 +1194,41 @@ export function CreateLaundryOrderModal({
                                 )
                               )
                             }
-                            className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                            className={`relative rounded-xl border-2 px-3 py-2.5 text-left transition-all ${
                               selected
-                                ? "border-primary bg-primary/5"
+                                ? isDc
+                                  ? "border-violet-600 bg-violet-50 text-violet-950 shadow-sm ring-2 ring-violet-500/15 dark:bg-violet-950/40 dark:text-violet-100"
+                                  : "border-primary bg-primary-soft text-foreground shadow-sm ring-2 ring-primary/15"
                                 : usedElsewhere
-                                ? "bg-muted/30 opacity-45 cursor-not-allowed"
-                                : "bg-background hover:bg-muted/50"
+                                ? "border-border bg-muted/30 opacity-45 cursor-not-allowed"
+                                : "border-border bg-background hover:border-primary/40"
                             }`}
                           >
-                            <div className="text-xs font-semibold text-foreground leading-tight">
-                              {getServiceLabel(code, settings)}
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-xs font-bold leading-tight">
+                                {getServiceLabel(code, settings)}
+                              </span>
+                              {selected && (
+                                <span
+                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-white ${
+                                    isDc ? "bg-violet-600" : "bg-primary"
+                                  }`}
+                                >
+                                  <Check className="h-2.5 w-2.5" />
+                                </span>
+                              )}
                             </div>
-                            <div className="text-[11px] text-muted-foreground mt-0.5">{priceHint}</div>
+                            <div
+                              className={`text-[11px] mt-0.5 font-medium ${
+                                selected
+                                  ? isDc
+                                    ? "text-violet-700 dark:text-violet-300"
+                                    : "text-primary"
+                                  : "text-muted-foreground"
+                              }`}
+                            >
+                              {priceHint}
+                            </div>
                           </button>
                         );
                       })}
@@ -1118,13 +1241,13 @@ export function CreateLaundryOrderModal({
                             prev.map((row, i) => (i === idx ? { ...row, isUrgent: !row.isUrgent } : row))
                           )
                         }
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium shrink-0 transition-colors ${
+                        className={`inline-flex items-center gap-1 rounded-xl border-2 px-2.5 py-2 text-xs font-semibold shrink-0 transition-all ${
                           g.isUrgent
-                            ? "border-amber-500 bg-amber-50 text-amber-800"
-                            : "bg-background text-muted-foreground hover:bg-muted"
+                            ? "border-amber-500 bg-amber-100 text-amber-900 shadow-sm dark:bg-amber-950/50 dark:text-amber-200"
+                            : "border-border bg-background text-muted-foreground hover:border-amber-300"
                         }`}
                       >
-                        <Zap className="h-3.5 w-3.5" />
+                        <Zap className={`h-3.5 w-3.5 ${g.isUrgent ? "fill-amber-500 text-amber-600" : ""}`} />
                         Urgent
                       </button>
                     )}
@@ -1152,121 +1275,138 @@ export function CreateLaundryOrderModal({
                       }
                     />
                   ) : (
-                    <div className="space-y-3">
-                      {/* Weight quick chips + stepper */}
-                      <div className="space-y-1.5">
-                        <span className="text-xs font-semibold text-muted-foreground">Weight (Kg)</span>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {QUICK_WEIGHTS.map((w) => (
-                            <button
-                              key={w}
-                              type="button"
-                              onClick={() =>
-                                setDraftGroups((prev) =>
-                                  prev.map((row, i) => (i === idx ? { ...row, weight: w } : row))
-                                )
-                              }
-                              className={`rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
-                                g.weight === w
-                                  ? "border-primary bg-primary/10 text-primary"
-                                  : "bg-background hover:bg-muted"
+                    <div className="space-y-3.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                        {/* Weight quick chips + stepper */}
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-semibold text-foreground">Weight (Kg)</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {QUICK_WEIGHTS.map((w) => (
+                              <button
+                                key={w}
+                                type="button"
+                                onClick={() =>
+                                  setDraftGroups((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, weight: w } : row))
+                                  )
+                                }
+                                className={`rounded-xl border-2 px-3 py-2 text-xs font-bold transition-all ${
+                                  g.weight === w
+                                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                    : "border-border bg-background hover:border-primary/40"
+                                }`}
+                              >
+                                {w} kg
+                              </button>
+                            ))}
+                            <div
+                              className={`flex items-center gap-1 ml-auto rounded-xl border-2 p-1 transition-colors ${
+                                weightNum > 0
+                                  ? "border-emerald-500/60 bg-emerald-50/40 dark:bg-emerald-950/20"
+                                  : "border-border bg-background"
                               }`}
                             >
-                              {w} kg
-                            </button>
-                          ))}
-                          <div className="flex items-center gap-1 ml-auto rounded-xl border bg-background p-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraftGroups((prev) =>
-                                  prev.map((row, i) =>
-                                    i === idx
-                                      ? { ...row, weight: String(Math.max(0, Number((weightNum - 0.5).toFixed(1)))) }
-                                      : row
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftGroups((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx
+                                        ? { ...row, weight: String(Math.max(0, Number((weightNum - 0.5).toFixed(1)))) }
+                                        : row
+                                    )
                                   )
-                                )
-                              }
-                              className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted"
-                            >
-                              <Minus className="h-3.5 w-3.5" />
-                            </button>
-                            <input
-                              type="number"
-                              step="0.5"
-                              min={0}
-                              value={g.weight}
-                              onChange={(e) =>
-                                setDraftGroups((prev) =>
-                                  prev.map((row, i) => (i === idx ? { ...row, weight: e.target.value } : row))
-                                )
-                              }
-                              placeholder="0"
-                              className={`w-12 text-center text-sm font-semibold bg-transparent focus:outline-none ${NO_SPINNER_CLASS}`}
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraftGroups((prev) =>
-                                  prev.map((row, i) =>
-                                    i === idx
-                                      ? { ...row, weight: String(Number((weightNum + 0.5).toFixed(1))) }
-                                      : row
+                                }
+                                className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted"
+                              >
+                                <Minus className="h-3.5 w-3.5" />
+                              </button>
+                              <input
+                                type="number"
+                                step="0.5"
+                                min={0}
+                                value={g.weight}
+                                onChange={(e) =>
+                                  setDraftGroups((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, weight: e.target.value } : row))
                                   )
-                                )
-                              }
-                              className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted"
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                            </button>
+                                }
+                                placeholder="0"
+                                className={`w-11 text-center text-sm font-bold bg-transparent focus:outline-none ${NO_SPINNER_CLASS}`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftGroups((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx
+                                        ? { ...row, weight: String(Number((weightNum + 0.5).toFixed(1))) }
+                                        : row
+                                    )
+                                  )
+                                }
+                                className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      {/* Number of clothes stepper */}
-                      <div className="flex items-center justify-between rounded-xl border bg-background px-3 py-2">
-                        <span className="text-xs font-semibold text-muted-foreground">How many clothes?</span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraftGroups((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx
-                                    ? { ...row, garmentCount: clothCountNum > 1 ? String(clothCountNum - 1) : "" }
-                                    : row
-                                )
-                              )
-                            }
-                            className="flex h-9 w-9 items-center justify-center rounded-lg border bg-muted/40 hover:bg-muted"
+                        {/* Number of clothes stepper */}
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-semibold text-foreground">How many clothes?</span>
+                          <div
+                            className={`flex items-center justify-between rounded-xl border-2 px-3 py-1.5 transition-colors ${
+                              clothCountNum > 0
+                                ? "border-emerald-500/60 bg-emerald-50/40 dark:bg-emerald-950/20"
+                                : "border-border bg-background"
+                            }`}
                           >
-                            <Minus className="h-4 w-4" />
-                          </button>
-                          <input
-                            type="number"
-                            min={0}
-                            value={g.garmentCount}
-                            onChange={(e) =>
-                              setDraftGroups((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, garmentCount: e.target.value } : row))
-                              )
-                            }
-                            placeholder="0"
-                            className={`w-12 text-center text-sm font-semibold bg-transparent focus:outline-none ${NO_SPINNER_CLASS}`}
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraftGroups((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx ? { ...row, garmentCount: String(clothCountNum + 1) } : row
-                                )
-                              )
-                            }
-                            className="flex h-9 w-9 items-center justify-center rounded-lg border bg-muted/40 hover:bg-muted"
-                          >
-                            <Plus className="h-4 w-4" />
-                          </button>
+                            <span className="text-xs font-medium text-muted-foreground">Count</span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftGroups((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx
+                                        ? { ...row, garmentCount: clothCountNum > 1 ? String(clothCountNum - 1) : "" }
+                                        : row
+                                    )
+                                  )
+                                }
+                                className="flex h-8 w-8 items-center justify-center rounded-lg border bg-background hover:bg-muted"
+                              >
+                                <Minus className="h-3.5 w-3.5" />
+                              </button>
+                              <input
+                                type="number"
+                                min={0}
+                                value={g.garmentCount}
+                                onChange={(e) =>
+                                  setDraftGroups((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, garmentCount: e.target.value } : row))
+                                  )
+                                }
+                                placeholder="0"
+                                className={`w-11 text-center text-sm font-bold bg-transparent focus:outline-none ${NO_SPINNER_CLASS}`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftGroups((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx ? { ...row, garmentCount: String(clothCountNum + 1) } : row
+                                    )
+                                  )
+                                }
+                                className="flex h-8 w-8 items-center justify-center rounded-lg border bg-background hover:bg-muted"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       </div>
 
@@ -1276,28 +1416,40 @@ export function CreateLaundryOrderModal({
                           Quick add clothes (optional)
                         </span>
                         <div className="flex flex-wrap gap-1.5">
-                          {QUICK_CLOTHES.map((label) => (
-                            <button
-                              key={label}
-                              type="button"
-                              onClick={() =>
-                                setDraftGroups((prev) =>
-                                  prev.map((row, i) =>
-                                    i === idx
-                                      ? {
-                                          ...row,
-                                          garmentNote: appendClothToNote(row.garmentNote, label),
-                                          garmentCount: String(Number(row.garmentCount || 0) + 1),
-                                        }
-                                      : row
+                          {QUICK_CLOTHES.map((label) => {
+                            const clothCount = getClothNoteCount(g.garmentNote, label);
+                            return (
+                              <button
+                                key={label}
+                                type="button"
+                                onClick={() =>
+                                  setDraftGroups((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx
+                                        ? {
+                                            ...row,
+                                            garmentNote: appendClothToNote(row.garmentNote, label),
+                                            garmentCount: String(Number(row.garmentCount || 0) + 1),
+                                          }
+                                        : row
+                                    )
                                   )
-                                )
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium hover:bg-muted/50"
-                            >
-                              + {label}
-                            </button>
-                          ))}
+                                }
+                                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs transition-all ${
+                                  clothCount > 0
+                                    ? "border-sky-500 bg-sky-50 text-sky-900 font-semibold shadow-sm dark:bg-sky-950/40 dark:text-sky-100"
+                                    : "border-border bg-background font-medium hover:border-sky-300 hover:bg-sky-50/40"
+                                }`}
+                              >
+                                <span>+ {label}</span>
+                                {clothCount > 0 && (
+                                  <span className="rounded-full bg-sky-600 text-white px-1.5 py-0.2 text-[10px] font-bold">
+                                    {clothCount}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
                         </div>
                         {g.garmentNote && (
                           <div className="flex items-center gap-2">
@@ -1339,11 +1491,24 @@ export function CreateLaundryOrderModal({
                       Number(g.customRate) !== defaultRate;
 
                     return (
-                      <div className="rounded-xl border bg-background px-3 py-2 space-y-2">
+                      <div
+                        className={`rounded-xl border-2 px-3 py-2 space-y-2 transition-colors ${
+                          isModified
+                            ? "border-amber-400 bg-amber-50/60 dark:bg-amber-950/30"
+                            : "border-border bg-background"
+                        }`}
+                      >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-muted-foreground">
-                            Price per {unitLabel} (₹)
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-muted-foreground">
+                              Price per {unitLabel} (₹)
+                            </span>
+                            {isModified && (
+                              <span className="rounded-full bg-amber-200/80 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
+                                Custom Price
+                              </span>
+                            )}
+                          </div>
                           <div className="flex items-center gap-2">
                             {isModified && defaultRate !== null && (
                               <button
@@ -1403,8 +1568,14 @@ export function CreateLaundryOrderModal({
           {/* Optional Photos & Notes */}
           <div className="border-t pt-3 space-y-2.5">
             <div className="flex flex-wrap gap-2">
-              <label className="inline-flex items-center gap-2 cursor-pointer rounded-xl border px-3.5 py-2.5 text-xs font-semibold hover:bg-muted">
-                <Camera className="h-4 w-4 text-primary" />
+              <label
+                className={`inline-flex items-center gap-2 cursor-pointer rounded-xl border-2 px-3.5 py-2.5 text-xs font-semibold transition-all ${
+                  photos.length > 0
+                    ? "border-sky-500 bg-sky-50 text-sky-900 dark:bg-sky-950/40 dark:text-sky-100"
+                    : "border-border bg-background hover:border-sky-300"
+                }`}
+              >
+                <Camera className={`h-4 w-4 ${photos.length > 0 ? "text-sky-600" : "text-primary"}`} />
                 {uploadingPhoto ? "Uploading..." : photos.length > 0 ? `Photos (${photos.length})` : "Add Photo"}
                 <input
                   type="file"
@@ -1416,10 +1587,10 @@ export function CreateLaundryOrderModal({
               <button
                 type="button"
                 onClick={() => setShowDiscountBox((v) => !v)}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold hover:bg-muted ${
+                className={`inline-flex items-center gap-2 rounded-xl border-2 px-3.5 py-2.5 text-xs font-semibold transition-all ${
                   showDiscountBox || (orderDiscount && orderDiscount.value > 0)
-                    ? "border-primary bg-primary/5 text-primary"
-                    : ""
+                    ? "border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100"
+                    : "border-border bg-background hover:border-emerald-300"
                 }`}
               >
                 <Tag className="h-4 w-4" />
@@ -1430,8 +1601,10 @@ export function CreateLaundryOrderModal({
               <button
                 type="button"
                 onClick={() => setShowOptionalExtras((v) => !v)}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold hover:bg-muted ${
-                  showOptionalExtras || notes ? "border-primary bg-primary/5 text-primary" : ""
+                className={`inline-flex items-center gap-2 rounded-xl border-2 px-3.5 py-2.5 text-xs font-semibold transition-all ${
+                  showOptionalExtras || notes
+                    ? "border-amber-500 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+                    : "border-border bg-background hover:border-amber-300"
                 }`}
               >
                 <FileText className="h-4 w-4" />
@@ -1554,20 +1727,34 @@ export function CreateLaundryOrderModal({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 sm:px-8 border-t bg-card shrink-0">
-          <div className="text-xs text-muted-foreground">
-            {missingRequirements.length > 0 ? missingRequirements[0] : "Ready to save"}
+          <div>
+            {missingRequirements.length > 0 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200">
+                {missingRequirements[0]}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200">
+                <Check className="h-3.5 w-3.5" />
+                Ready to save
+              </span>
+            )}
           </div>
           <div className="flex gap-2.5">
-            <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2.5 text-sm font-medium hover:bg-muted/50">
+            <button type="button" onClick={onClose} className="rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-muted/50">
               Cancel
             </button>
             <button
               type="button"
               onClick={() => createMutation.mutate()}
               disabled={missingRequirements.length > 0 || createMutation.isPending || uploadingPhoto}
-              className="flex-1 sm:flex-none rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-hover px-6 py-2.5 text-sm font-semibold text-primary-foreground shadow-md disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none disabled:cursor-not-allowed"
             >
-              {createMutation.isPending ? "Saving..." : "Save Order"}
+              <Check className="h-4 w-4" />
+              {createMutation.isPending
+                ? "Saving..."
+                : priceEstimate.total > 0
+                ? `Save Order · ₹${priceEstimate.total.toFixed(0)}`
+                : "Save Order"}
             </button>
           </div>
         </div>
