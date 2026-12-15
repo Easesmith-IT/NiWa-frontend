@@ -1153,28 +1153,46 @@ export default function SalesOrderDetailPage() {
                   <div className="text-[11px] text-slate-400">First order from this customer</div>
                 ) : (
                   <div className="space-y-1.5">
-                    {customerRecentOrders.slice(0, 3).map((prev) => (
-                      <Link
-                        key={prev.orderId}
-                        href={`/sales/orders/${encodeURIComponent(prev.orderId)}`}
-                        className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs transition-colors"
-                      >
-                        <div>
-                          <div className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                            {prev.orderId}
+                    {customerRecentOrders.slice(0, 3).map((prev) => {
+                      const prevVc = prev.verticalContext;
+                      const prevHref = prev.orderId
+                        ? `/sales/orders/${encodeURIComponent(prev.orderId)}`
+                        : prevVc?.laundryOrderId
+                          ? `/laundry/orders?orderId=${encodeURIComponent(prevVc.laundryOrderId)}`
+                          : "#";
+                      const prevLabel = prevVc?.laundryOrderNumber
+                        ? prev.orderId
+                          ? `${prevVc.laundryOrderNumber} · ${prev.orderId}`
+                          : prevVc.laundryOrderNumber
+                        : prev.orderId || prev.orderNumber || "Order";
+                      const prevStatusLabel = prevVc
+                        ? LIFECYCLE_UI[prevVc.lifecycle].label
+                        : prev.status;
+                      return (
+                        <Link
+                          key={prev._id}
+                          href={prevHref}
+                          className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs transition-colors"
+                        >
+                          <div>
+                            <div className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                              {prevLabel}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {formatShortDate(prev.createdAt)}
+                            </div>
                           </div>
-                          <div className="text-[10px] text-slate-400">
-                            {formatShortDate(prev.createdAt)}
+                          <div className="text-right">
+                            <div className="font-mono font-semibold text-slate-900 dark:text-white">
+                              {prev.orderId
+                                ? formatCurrency(prev.grandTotal, prev.currency)
+                                : "Pending bill"}
+                            </div>
+                            <div className="text-[10px] text-slate-500">{prevStatusLabel}</div>
                           </div>
-                        </div>
-                        <div className="text-right">
-                          <div className="font-mono font-semibold text-slate-900 dark:text-white">
-                            {formatCurrency(prev.grandTotal, prev.currency)}
-                          </div>
-                          <div className="text-[10px] text-slate-500">{prev.status}</div>
-                        </div>
-                      </Link>
-                    ))}
+                        </Link>
+                      );
+                    })}
                   </div>
                 )}
               </div>

@@ -214,6 +214,7 @@ export default function LaundryOrdersPage() {
     }
     const qOrderId = searchParams.get("orderId");
     if (qOrderId) {
+      hasAutoSelectedRef.current = true;
       setSelectedOrderId(qOrderId);
     }
   }, [searchParams]);
