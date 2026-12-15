@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Calendar, Check, FileText, MapPin, Phone, Plus, Store, Tag, Trash2, Truck, X, Zap } from "lucide-react";
+import { Calendar, Check, FileText, MapPin, Plus, Store, Trash2, Truck, X, Zap } from "lucide-react";
 import {
   updateLaundryDraft,
   type LaundryOrder,
@@ -21,14 +21,6 @@ import { BillDiscountControl } from "../../components/sales/BillDiscountControl"
 import type { BillDiscountInput } from "../../lib/api/sales-api";
 
 const SERVICE_CODES: LaundryServiceCode[] = ["WI", "WF", "SI", "PL", "DC"];
-
-const SERVICE_COLOR: Record<LaundryServiceCode, string> = {
-  WI: "border-sky-300 bg-sky-50 text-sky-900",
-  WF: "border-emerald-300 bg-emerald-50 text-emerald-900",
-  SI: "border-amber-300 bg-amber-50 text-amber-900",
-  PL: "border-violet-300 bg-violet-50 text-violet-900",
-  DC: "border-rose-300 bg-rose-50 text-rose-900",
-};
 
 function toDateTimeLocal(iso?: string | null): string {
   if (!iso) return "";
@@ -117,6 +109,14 @@ export function EditLaundryOrderModal({
   );
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   const availableCodes = useMemo(() => {
     const active = settings?.serviceMappings?.filter((m) => m.isActive).map((m) => m.code);
@@ -211,9 +211,9 @@ export function EditLaundryOrderModal({
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div className="w-full max-w-2xl rounded-2xl border bg-card shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-6 py-4 bg-gradient-to-r from-amber-500 to-orange-500 text-white shrink-0">
+        <div className="flex items-center justify-between gap-3 px-6 py-4 bg-[#176B4D] text-white shrink-0">
           <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-amber-100">
+            <div className="text-xs font-bold uppercase tracking-wider text-emerald-100">
               Edit Order #{order.orderNumber}
             </div>
             <h2 className="text-xl font-bold">{order.customer.displayName}</h2>
@@ -221,31 +221,31 @@ export function EditLaundryOrderModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 hover:bg-white/20 transition-colors"
+            className="rounded-lg p-2 hover:bg-white/20 transition-colors"
             aria-label="Close edit order"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5 overflow-y-auto">
+        <div className="p-6 space-y-5 overflow-y-auto bg-[#F7F8FA] dark:bg-background">
           {errorMsg && (
-            <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800 font-medium">
+            <div className="rounded-xl border border-rose-300 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-sm text-rose-800 dark:text-rose-200 font-medium">
               {errorMsg}
             </div>
           )}
 
           {/* Priority & Order Source */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="rounded-xl border p-3.5 bg-muted/20 space-y-2">
+            <div className="rounded-xl border bg-card p-3.5 space-y-2">
               <div className="text-xs font-bold text-muted-foreground uppercase">Speed</div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setPriority("NORMAL")}
-                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
+                  className={`min-h-[40px] rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
                     priority === "NORMAL"
-                      ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                      ? "bg-[#176B4D] text-white border-[#176B4D] shadow-sm"
                       : "bg-background hover:bg-muted"
                   }`}
                 >
@@ -254,7 +254,7 @@ export function EditLaundryOrderModal({
                 <button
                   type="button"
                   onClick={() => setPriority("URGENT")}
-                  className={`inline-flex items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
+                  className={`min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
                     priority === "URGENT"
                       ? "bg-rose-600 text-white border-rose-600 shadow-sm"
                       : "bg-background text-rose-700 border-rose-200 hover:bg-rose-50"
@@ -265,7 +265,7 @@ export function EditLaundryOrderModal({
               </div>
             </div>
 
-            <div className="rounded-xl border p-3.5 bg-muted/20 space-y-2">
+            <div className="rounded-xl border bg-card p-3.5 space-y-2">
               <div className="text-xs font-bold text-muted-foreground uppercase">Order Came From</div>
               <div className="grid grid-cols-3 gap-1.5">
                 {[
@@ -277,13 +277,9 @@ export function EditLaundryOrderModal({
                     key={opt.id}
                     type="button"
                     onClick={() => setSource(opt.id)}
-                    className={`rounded-xl border px-2 py-2 text-xs font-semibold transition-all ${
+                    className={`min-h-[40px] rounded-xl border px-2 py-2 text-xs font-semibold transition-all ${
                       source === opt.id
-                        ? opt.id === "PHONE"
-                          ? "bg-violet-600 text-white border-violet-600"
-                          : opt.id === "WHATSAPP"
-                            ? "bg-emerald-600 text-white border-emerald-600"
-                            : "bg-sky-600 text-white border-sky-600"
+                        ? "bg-[#176B4D] text-white border-[#176B4D]"
                         : "bg-background hover:bg-muted"
                     }`}
                   >
@@ -295,9 +291,9 @@ export function EditLaundryOrderModal({
           </div>
 
           {/* Ready By */}
-          <div className="rounded-xl border p-4 bg-sky-50/50 dark:bg-muted/20 space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-sky-900 dark:text-foreground uppercase">
-              <Calendar className="h-3.5 w-3.5 text-sky-600" />
+          <div className="rounded-xl border bg-card p-4 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase">
+              <Calendar className="h-3.5 w-3.5 text-[#176B4D]" />
               Ready By Date &amp; Time
             </div>
             <div className="flex flex-wrap gap-2">
@@ -310,7 +306,7 @@ export function EditLaundryOrderModal({
                   key={p.label}
                   type="button"
                   onClick={() => setPromisedReturnAt(p.val)}
-                  className="rounded-lg border border-sky-200 bg-white dark:bg-background px-3 py-1.5 text-xs font-semibold text-sky-800 dark:text-foreground hover:bg-sky-100"
+                  className="min-h-[36px] rounded-lg border bg-[#EDF8F3] dark:bg-muted px-3 py-1.5 text-xs font-semibold text-[#176B4D] dark:text-foreground hover:bg-[#D8F0E5]"
                 >
                   {p.label}
                 </button>
@@ -320,14 +316,14 @@ export function EditLaundryOrderModal({
               type="datetime-local"
               value={promisedReturnAt}
               onChange={(e) => setPromisedReturnAt(e.target.value)}
-              className="w-full rounded-xl border bg-background px-3 py-2 text-sm"
+              className="w-full min-h-[42px] rounded-xl border bg-background px-3 py-2 text-sm"
             />
           </div>
 
           {/* Pickup & Delivery */}
-          <div className="rounded-xl border p-4 space-y-3 bg-muted/10">
+          <div className="rounded-xl border bg-card p-4 space-y-3">
             <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase">
-              <Truck className="h-3.5 w-3.5 text-emerald-600" />
+              <Truck className="h-3.5 w-3.5 text-[#176B4D]" />
               Pickup &amp; Delivery
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -338,24 +334,24 @@ export function EditLaundryOrderModal({
                     <button
                       type="button"
                       onClick={() => setArrivalMethod("COUNTER_DROP_OFF")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-xl border py-2 font-semibold ${
+                      className={`min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2 font-semibold ${
                         arrivalMethod === "COUNTER_DROP_OFF"
-                          ? "bg-emerald-600 text-white border-emerald-600"
+                          ? "bg-[#176B4D] text-white border-[#176B4D]"
                           : "bg-background hover:bg-muted"
                       }`}
                     >
-                      <Store className="h-3.5 w-3.5" /> Drop at Shop
+                      <Store className="h-3.5 w-3.5 shrink-0" /> Brings to shop
                     </button>
                     <button
                       type="button"
                       onClick={() => setArrivalMethod("HOME_PICKUP")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-xl border py-2 font-semibold ${
+                      className={`min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2 font-semibold ${
                         arrivalMethod === "HOME_PICKUP"
-                          ? "bg-sky-600 text-white border-sky-600"
+                          ? "bg-[#176B4D] text-white border-[#176B4D]"
                           : "bg-background hover:bg-muted"
                       }`}
                     >
-                      <Truck className="h-3.5 w-3.5" /> Home Pickup
+                      <Truck className="h-3.5 w-3.5 shrink-0" /> We pick up
                     </button>
                   </div>
                 </div>
@@ -367,24 +363,24 @@ export function EditLaundryOrderModal({
                   <button
                     type="button"
                     onClick={() => setReturnMethod("COUNTER_COLLECTION")}
-                    className={`inline-flex items-center justify-center gap-1 rounded-xl border py-2 font-semibold ${
+                    className={`min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2 font-semibold ${
                       returnMethod === "COUNTER_COLLECTION"
-                        ? "bg-emerald-600 text-white border-emerald-600"
+                        ? "bg-[#176B4D] text-white border-[#176B4D]"
                         : "bg-background hover:bg-muted"
                     }`}
                   >
-                    <Store className="h-3.5 w-3.5" /> Shop Pickup
+                    <Store className="h-3.5 w-3.5 shrink-0" /> Customer collects
                   </button>
                   <button
                     type="button"
                     onClick={() => setReturnMethod("HOME_DELIVERY")}
-                    className={`inline-flex items-center justify-center gap-1 rounded-xl border py-2 font-semibold ${
+                    className={`min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2 font-semibold ${
                       returnMethod === "HOME_DELIVERY"
-                        ? "bg-sky-600 text-white border-sky-600"
+                        ? "bg-[#176B4D] text-white border-[#176B4D]"
                         : "bg-background hover:bg-muted"
                     }`}
                   >
-                    <Truck className="h-3.5 w-3.5" /> Home Delivery
+                    <Truck className="h-3.5 w-3.5 shrink-0" /> We deliver
                   </button>
                 </div>
               </div>
@@ -420,9 +416,9 @@ export function EditLaundryOrderModal({
 
           {/* Services & Clothes */}
           {canEditServices ? (
-            <div className="rounded-xl border p-4 space-y-3 bg-indigo-50/40 dark:bg-muted/20">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-bold text-indigo-950 dark:text-foreground uppercase">
+            <div className="rounded-xl border bg-card p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-muted-foreground uppercase">
                   Services, Weight &amp; Clothes
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -445,7 +441,7 @@ export function EditLaundryOrderModal({
                             },
                           ])
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border bg-white dark:bg-background px-2.5 py-1 text-xs font-semibold hover:bg-indigo-100"
+                        className="inline-flex items-center gap-1 rounded-lg border bg-[#EDF8F3] dark:bg-muted px-2.5 py-1.5 text-xs font-semibold text-[#176B4D] dark:text-foreground hover:bg-[#D8F0E5]"
                       >
                         <Plus className="h-3 w-3" /> {getServiceLabel(code, settings)}
                       </button>
@@ -458,15 +454,17 @@ export function EditLaundryOrderModal({
                 {rows.map((row, idx) => (
                   <div
                     key={`${row.code}-${idx}`}
-                    className={`rounded-xl border p-3.5 space-y-2.5 ${SERVICE_COLOR[row.code]}`}
+                    className="rounded-xl border bg-[#F7F8FA] dark:bg-muted/20 p-3.5 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold">{getServiceLabel(row.code, settings)}</span>
+                      <span className="rounded-md bg-[#EDF8F3] dark:bg-muted border border-[#C4E8DA] dark:border-border px-2.5 py-1 text-xs font-bold text-[#176B4D] dark:text-foreground">
+                        {getServiceLabel(row.code, settings)}
+                      </span>
                       {rows.length > 1 && (
                         <button
                           type="button"
                           onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
-                          className="rounded-lg p-1 hover:bg-black/10 text-rose-700"
+                          className="rounded-lg p-1.5 hover:bg-rose-50 text-rose-700"
                           title="Remove service"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -542,8 +540,8 @@ export function EditLaundryOrderModal({
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900">
-              Clothes are already checked in with tags. You can still update speed, ready-by time, delivery address, or notes below — or use <strong>Tags &amp; Clothes</strong> on the order panel to add/remove clothes tags.
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200">
+              Clothes are already checked in with tags. You can still update speed, ready-by time, delivery address, or notes below — or use <strong>Manage Tags</strong> on the order panel to add/remove clothes tags.
             </div>
           )}
 
@@ -578,15 +576,15 @@ export function EditLaundryOrderModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border px-4 py-2.5 text-sm font-semibold hover:bg-muted"
+            className="min-h-[42px] rounded-xl border px-4 py-2 text-sm font-semibold hover:bg-muted"
           >
-            Cancel
+            Keep Current
           </button>
           <button
             type="button"
             onClick={() => saveMutation.mutate()}
             disabled={saveMutation.isPending}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm disabled:opacity-50"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-[#176B4D] hover:bg-[#12563E] px-6 py-2 text-sm font-bold text-white shadow-sm disabled:opacity-50"
           >
             <Check className="h-4 w-4" />
             {saveMutation.isPending ? "Saving..." : "Save Changes"}

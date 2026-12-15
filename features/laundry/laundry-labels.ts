@@ -130,8 +130,8 @@ export function getOrderFlowLabel(order: Pick<LaundryOrder, "arrivalMethod" | "r
   if (order.arrivalMethod === "HOME_PICKUP" && order.returnMethod === "HOME_DELIVERY") {
     return "Pickup & Delivery";
   }
-  if (order.arrivalMethod === "HOME_PICKUP") return "Pickup -> Counter";
-  return "Counter -> Delivery";
+  if (order.arrivalMethod === "HOME_PICKUP") return "Pickup to Shop";
+  return "Shop to Delivery";
 }
 
 export function defaultReadyByInput(hoursAhead = 24): string {

@@ -138,25 +138,32 @@ export function LaundryTagPrintModal({
 
   useEffect(() => {
     if (!job?.tags?.length) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
     const timer = window.setTimeout(() => {
       triggerLaundryTagIframePrint(frameRef.current, previewRef.current, job.tags);
     }, 80);
-    return () => window.clearTimeout(timer);
-  }, [job]);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.clearTimeout(timer);
+    };
+  }, [job, onClose]);
 
   if (!job) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div className="w-full max-w-2xl rounded-2xl border bg-card shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="flex items-center justify-between gap-3 px-5 py-4 bg-gradient-to-r from-indigo-600 to-violet-600 text-white">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 bg-[#176B4D] text-white">
           <div className="flex items-center gap-2.5">
             <Tag className="h-5 w-5" />
             <div>
               <h3 className="text-base font-bold">
                 Clothes Tags Ready ({job.tags.length})
               </h3>
-              <p className="text-xs text-indigo-100">
+              <p className="text-xs text-emerald-100">
                 Order #{job.orderNumber} — attach one tag to each cloth
               </p>
             </div>
@@ -164,14 +171,17 @@ export function LaundryTagPrintModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 hover:bg-white/20 transition-colors"
+            className="rounded-lg p-2 hover:bg-white/20 transition-colors"
             aria-label="Close tag preview"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto bg-slate-50 dark:bg-muted/20">
+        <div className="p-5 overflow-y-auto bg-[#F7F8FA] dark:bg-muted/20 space-y-3">
+          <p className="text-xs text-muted-foreground">
+            If the print dialog did not open automatically, tap <strong>Print Tags</strong> below.
+          </p>
           <iframe
             ref={frameRef}
             title="Laundry tag printer"
@@ -184,7 +194,7 @@ export function LaundryTagPrintModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border px-4 py-2 text-sm font-semibold hover:bg-muted"
+            className="min-h-[40px] rounded-xl border px-4 py-2 text-sm font-semibold hover:bg-muted"
           >
             Done
           </button>
@@ -193,7 +203,7 @@ export function LaundryTagPrintModal({
             onClick={() =>
               triggerLaundryTagIframePrint(frameRef.current, previewRef.current, job.tags)
             }
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-5 py-2 text-sm font-semibold text-white shadow-sm"
+            className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-[#176B4D] hover:bg-[#12563E] px-5 py-2 text-sm font-semibold text-white shadow-sm"
           >
             <Printer className="h-4 w-4" />
             Print {job.tags.length} {job.tags.length === 1 ? "Tag" : "Tags"}

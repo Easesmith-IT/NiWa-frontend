@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   ArrowRight,
   Ban,
   Banknote,
-  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -98,25 +98,25 @@ import { useWorkspace } from "../../../../lib/workspace/workspace-context";
 import { useWorkspaceModules } from "../../../../lib/workspace/use-workspace-modules";
 
 type StageTab = "ACTIVE" | "NEW" | "WASHING" | "READY" | "DONE" | "CALLED";
-type DayFilter = "ALL" | "LATE" | "TODAY" | "TOMORROW" | "DATE";
+type DayFilter = "ALL" | "LATE" | "TODAY" | "YESTERDAY" | "TOMORROW" | "DATE";
 
 const DEFAULT_PAGE_SIZE = 20;
 
 const DAY_GROUP_HEADER_CLASS: Record<"late" | "today" | "tomorrow" | "later", string> = {
-  late: "bg-gradient-to-r from-rose-100 to-rose-50 dark:from-rose-950/50 dark:to-rose-950/20 text-rose-800 dark:text-rose-200 border-y border-rose-200",
-  today: "bg-gradient-to-r from-emerald-100 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/20 text-emerald-800 dark:text-emerald-200 border-y border-emerald-200",
-  tomorrow: "bg-gradient-to-r from-sky-100 to-cyan-50 dark:from-sky-950/40 dark:to-cyan-950/20 text-sky-800 dark:text-sky-200 border-y border-sky-200",
-  later: "bg-muted/60 text-muted-foreground border-y",
+  late: "bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border-y border-rose-200 dark:border-rose-900/60",
+  today: "bg-[#EDF8F3] dark:bg-emerald-950/30 text-[#176B4D] dark:text-emerald-200 border-y border-[#C4E8DA] dark:border-emerald-900/50",
+  tomorrow: "bg-zinc-100/90 dark:bg-muted/60 text-zinc-700 dark:text-zinc-200 border-y",
+  later: "bg-zinc-50 dark:bg-muted/40 text-muted-foreground border-y",
 };
 
 const ROW_ACCENT_BY_LIFECYCLE: Record<string, string> = {
   REQUESTED: "border-l-amber-500",
-  COLLECTED: "border-l-sky-500",
-  RECEIVED: "border-l-indigo-500",
-  PROCESSING: "border-l-violet-500",
-  READY: "border-l-emerald-500",
-  PARTIALLY_HANDED_OVER: "border-l-teal-500",
-  COMPLETED: "border-l-emerald-600",
+  COLLECTED: "border-l-amber-500",
+  RECEIVED: "border-l-zinc-400",
+  PROCESSING: "border-l-zinc-400",
+  READY: "border-l-emerald-600",
+  PARTIALLY_HANDED_OVER: "border-l-emerald-600",
+  COMPLETED: "border-l-emerald-700",
   CANCELLED: "border-l-rose-400",
 };
 
@@ -126,27 +126,35 @@ const SOURCE_BADGE: Record<
 > = {
   PHONE: {
     label: "Called",
-    className: "bg-violet-100 text-violet-800 border-violet-300 dark:bg-violet-950/60 dark:text-violet-200",
+    className: "bg-zinc-100 text-zinc-800 border-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700",
     icon: PhoneCall,
   },
   WHATSAPP: {
     label: "WhatsApp",
-    className: "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-200",
+    className: "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-800",
     icon: MessageSquare,
   },
   COUNTER: {
     label: "Walk-in",
-    className: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-200",
+    className: "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700",
     icon: Store,
   },
 };
 
-const STAGE_STEPS = [
-  { label: "Received", activeBg: "bg-amber-500", ring: "ring-amber-200", text: "text-amber-700" },
-  { label: "Washing", activeBg: "bg-indigo-600", ring: "ring-indigo-200", text: "text-indigo-700" },
-  { label: "Ready", activeBg: "bg-emerald-600", ring: "ring-emerald-200", text: "text-emerald-700" },
-  { label: "Completed", activeBg: "bg-teal-600", ring: "ring-teal-200", text: "text-teal-700" },
-];
+const STAGE_STEPS = ["Received", "Washing", "Ready", "Completed"];
+
+function presetReadyBy(daysAhead: number, hour = 18): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  d.setHours(hour, 0, 0, 0);
+  if (daysAhead === 0 && d.getTime() < Date.now() + 2 * 3600000) {
+    const soon = new Date(Date.now() + 2 * 3600000);
+    soon.setMinutes(0, 0, 0);
+    d.setTime(soon.getTime());
+  }
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
+}
 
 export default function LaundryOrdersPage() {
   const { activeWorkspaceId: workspaceId, activeMembership } = useWorkspace();
@@ -187,12 +195,18 @@ export default function LaundryOrdersPage() {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [showCustomerDetails, setShowCustomerDetails] = useState(false);
-  const [showCheckInBox, setShowCheckInBox] = useState(false);
-  const [showIndividualTags, setShowIndividualTags] = useState(false);
+  const [showManageTags, setShowManageTags] = useState(false);
   const [showRecentCallsDrawer, setShowRecentCallsDrawer] = useState(false);
+  const [confirmCancelStep, setConfirmCancelStep] = useState(false);
+  const [highlightCheckIn, setHighlightCheckIn] = useState(false);
   const [previewInvoice, setPreviewInvoice] = useState<InvoiceItem | null>(null);
   const [tagPrintJob, setTagPrintJob] = useState<LaundryTagPrintJob | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const detailPanelRef = useRef<HTMLElement>(null);
+  const checkInCardRef = useRef<HTMLDivElement>(null);
+  const hasAutoSelectedRef = useRef(false);
 
   useEffect(() => {
     if (searchParams.get("action") === "create") {
@@ -224,7 +238,47 @@ export default function LaundryOrdersPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  // Keyboard shortcuts: "/" focuses search, "Escape" clears detail panel when no modal is open
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if (e.key === "/" && !isTyping && !showCreate && !showEditModal && !previewInvoice && !tagPrintJob) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (
+        e.key === "Escape" &&
+        !showCreate &&
+        !showEditModal &&
+        !previewInvoice &&
+        !tagPrintJob
+      ) {
+        if (showRecentCallsDrawer) {
+          setShowRecentCallsDrawer(false);
+        } else if (selectedOrderId) {
+          setSelectedOrderId(null);
+        }
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [showCreate, showEditModal, previewInvoice, tagPrintJob, showRecentCallsDrawer, selectedOrderId]);
+
+  // Auto-dismiss non-error feedback toast after 5s
+  useEffect(() => {
+    if (!feedback || feedback.isError) return;
+    const timer = window.setTimeout(() => setFeedback(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
   const isSearching = Boolean(debouncedSearch.trim());
+  const isCreatedDayTab = stageTab === "DONE" || stageTab === "CALLED";
 
   const queryParams = useMemo(() => {
     const params: Record<string, unknown> = {
@@ -241,6 +295,19 @@ export default function LaundryOrdersPage() {
     if (stageTab === "CALLED") {
       params.source = "PHONE";
       params.sort = "newest";
+      if (dayFilter === "TODAY") {
+        const { from, to } = getLocalDayRange(0);
+        params.createdFrom = from;
+        params.createdTo = to;
+      } else if (dayFilter === "YESTERDAY") {
+        const { from, to } = getLocalDayRange(-1);
+        params.createdFrom = from;
+        params.createdTo = to;
+      } else if (dayFilter === "DATE" && pickedDate) {
+        const { from, to } = getLocalDayRange(pickedDate);
+        params.createdFrom = from;
+        params.createdTo = to;
+      }
       return params;
     }
 
@@ -252,6 +319,19 @@ export default function LaundryOrdersPage() {
 
     if (stageTab === "DONE") {
       params.sort = "newest";
+      if (dayFilter === "TODAY") {
+        const { from, to } = getLocalDayRange(0);
+        params.createdFrom = from;
+        params.createdTo = to;
+      } else if (dayFilter === "YESTERDAY") {
+        const { from, to } = getLocalDayRange(-1);
+        params.createdFrom = from;
+        params.createdTo = to;
+      } else if (dayFilter === "DATE" && pickedDate) {
+        const { from, to } = getLocalDayRange(pickedDate);
+        params.createdFrom = from;
+        params.createdTo = to;
+      }
       return params;
     }
 
@@ -260,6 +340,10 @@ export default function LaundryOrdersPage() {
       params.overdue = "true";
     } else if (dayFilter === "TODAY") {
       const { from, to } = getLocalDayRange(0);
+      params.dueFrom = from;
+      params.dueTo = to;
+    } else if (dayFilter === "YESTERDAY") {
+      const { from, to } = getLocalDayRange(-1);
       params.dueFrom = from;
       params.dueTo = to;
     } else if (dayFilter === "TOMORROW") {
@@ -342,17 +426,26 @@ export default function LaundryOrdersPage() {
     }
   }, [ordersData, page, totalPages]);
 
+  // Auto-select first visible order ONLY once on initial desktop load so clearing stays cleared
   useEffect(() => {
-    if (!selectedOrderId && filteredOrders.length > 0) {
+    if (hasAutoSelectedRef.current) return;
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      hasAutoSelectedRef.current = true;
+      return;
+    }
+    if (filteredOrders.length > 0) {
+      hasAutoSelectedRef.current = true;
       setSelectedOrderId(filteredOrders[0]._id);
     }
-  }, [filteredOrders, selectedOrderId]);
+  }, [filteredOrders]);
 
   useEffect(() => {
-    setShowCheckInBox(false);
-    setShowIndividualTags(false);
+    setShowManageTags(false);
     setSelectedTagIds([]);
     setShowWaBox(false);
+    setConfirmCancelStep(false);
+    setCancelReason("");
+    setHighlightCheckIn(false);
     setCollectGroupInputs({});
     if (detail?.order?.promisedReturnAt) {
       const d = new Date(detail.order.promisedReturnAt);
@@ -366,6 +459,28 @@ export default function LaundryOrdersPage() {
       setCollectPromise(defaultReadyByInput(24));
     }
   }, [detail?.order?._id]);
+
+  const handleTabChange = (nextTab: StageTab) => {
+    setStageTab(nextTab);
+    setSelectedOrderId(null);
+    if ((nextTab === "DONE" || nextTab === "CALLED") && (dayFilter === "LATE" || dayFilter === "TOMORROW")) {
+      setDayFilter("ALL");
+    }
+  };
+
+  const handleSelectOrder = (orderId: string) => {
+    if (selectedOrderId === orderId) {
+      setSelectedOrderId(null);
+      return;
+    }
+    setSelectedOrderId(orderId);
+    setFeedback(null);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      window.setTimeout(() => {
+        detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    }
+  };
 
   const buildCheckInServiceGroups = (targetOrder: LaundryOrder) =>
     targetOrder.serviceGroups.map((g) => {
@@ -465,7 +580,7 @@ export default function LaundryOrdersPage() {
       return { received, job: null };
     },
     onSuccess: ({ job }) => {
-      setShowCheckInBox(false);
+      setHighlightCheckIn(false);
       setFeedback({
         text: job
           ? "Checked in and tags are ready to print!"
@@ -526,9 +641,7 @@ export default function LaundryOrdersPage() {
   const startWashingMutation = useMutation({
     mutationFn: async () => {
       if (!detail) throw new Error("No order selected");
-      const targets = detail.garments.filter(
-        (g) => g.processingStatus === "RECEIVED",
-      );
+      const targets = detail.garments.filter((g) => g.processingStatus === "RECEIVED");
       if (targets.length === 0) throw new Error("No waiting clothes to start washing");
       const hasDcOnly = targets.every((g) => g.serviceCode === "DC");
       return executeGarmentOperations({
@@ -576,11 +689,10 @@ export default function LaundryOrdersPage() {
       }),
   });
 
-  const printInvoiceMutation = useMutation({
+  const printBillMutation = useMutation({
     mutationFn: async (targetOrder: LaundryOrder) => {
       let currentOrder = targetOrder;
 
-      // If order hasn't been checked in yet, check in automatically if weights/items exist
       if (
         currentOrder.lifecycle === "COLLECTED" ||
         (currentOrder.lifecycle === "REQUESTED" && currentOrder.arrivalMethod === "COUNTER_DROP_OFF")
@@ -635,7 +747,7 @@ export default function LaundryOrdersPage() {
         });
         soId = res?.order?.salesOrderId || res?.salesOrder?._id || null;
       }
-      if (!soId) throw new Error("Failed to prepare invoice");
+      if (!soId) throw new Error("Failed to prepare bill");
 
       const existing = await getInvoices({ salesOrderId: soId, limit: 5 });
       let inv =
@@ -662,15 +774,16 @@ export default function LaundryOrdersPage() {
     },
     onError: (err: any) => {
       if (err?.message === "NEEDS_WEIGHT") {
-        setShowCheckInBox(true);
+        setHighlightCheckIn(true);
+        checkInCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
         setFeedback({
-          text: "Enter the weight or Dry Clean items below first so we can prepare the bill.",
+          text: "Enter the weight or Dry Clean items first so we can prepare the bill.",
           isError: true,
         });
         return;
       }
       setFeedback({
-        text: err?.response?.data?.message || err?.message || "Could not prepare invoice",
+        text: err?.response?.data?.message || err?.message || "Could not prepare bill",
         isError: true,
       });
     },
@@ -809,6 +922,7 @@ export default function LaundryOrdersPage() {
       }),
     onSuccess: () => {
       setCancelReason("");
+      setConfirmCancelStep(false);
       setFeedback({ text: "Order cancelled." });
       invalidate();
     },
@@ -819,7 +933,7 @@ export default function LaundryOrdersPage() {
       }),
   });
 
-  const handleOpenInvoicePrint = (targetOrder: LaundryOrder) => {
+  const handleOpenBillPrint = (targetOrder: LaundryOrder) => {
     if (
       activeInvoice &&
       targetOrder.salesOrderId &&
@@ -829,7 +943,20 @@ export default function LaundryOrdersPage() {
       setPreviewInvoice(activeInvoice);
       return;
     }
-    printInvoiceMutation.mutate(targetOrder);
+    printBillMutation.mutate(targetOrder);
+  };
+
+  const handleQuickPrintTags = () => {
+    if (!order) return;
+    if (activeGarments.length > 0) {
+      printTagsMutation.mutate(undefined);
+      return;
+    }
+    setHighlightCheckIn(true);
+    checkInCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFeedback({
+      text: "Confirm the weight and clothes count first, then tap Check In & Print Tags.",
+    });
   };
 
   const counts = dashboard?.counts;
@@ -843,7 +970,7 @@ export default function LaundryOrdersPage() {
       order.promisedReturnAt &&
       new Date(order.promisedReturnAt).getTime() < Date.now(),
   );
-  const canPrintInvoiceAction = Boolean(
+  const canPrintBillAction = Boolean(
     order &&
       order.lifecycle !== "CANCELLED" &&
       (order.lifecycle !== "REQUESTED" || order.arrivalMethod === "COUNTER_DROP_OFF") &&
@@ -851,14 +978,12 @@ export default function LaundryOrdersPage() {
         ? canReadInvoices
         : canWriteInvoices && (Boolean(order.salesOrderId) || canConfirmLaundryOrder)),
   );
-  const canPrintTagsDirectly = Boolean(order && activeGarments.length > 0);
   const canCheckInHere = Boolean(
     order &&
       (order.lifecycle === "COLLECTED" ||
         (order.lifecycle === "REQUESTED" && order.arrivalMethod === "COUNTER_DROP_OFF")),
   );
 
-  // Match AI calls for selected customer's phone if AI calling module is enabled
   const customerAiCalls = useMemo(() => {
     if (!hasAiCalling || !order?.customer?.phone || !aiCallsData?.calls?.length) return [];
     const digits = order.customer.phone.replace(/\D/g, "").slice(-10);
@@ -883,18 +1008,20 @@ export default function LaundryOrdersPage() {
     setShowWaBox((v) => !v);
   };
 
+  const showDetailPane = Boolean(selectedOrderId && order && lifecycleMeta);
+
   return (
     <div className="p-4 sm:p-6 space-y-5 max-w-7xl mx-auto">
       <LaundryStageNav />
 
-      {/* Colorful Header */}
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
             All Orders
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Print tags, print bills, edit orders, and call customers — all in one place.
+            Print tags, print bills, edit orders, and call customers from one place.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -902,10 +1029,10 @@ export default function LaundryOrdersPage() {
             <button
               type="button"
               onClick={() => setShowRecentCallsDrawer((v) => !v)}
-              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-all ${
+              className={`min-h-[42px] inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${
                 showRecentCallsDrawer
-                  ? "bg-violet-600 text-white border-violet-600 shadow-sm"
-                  : "bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100"
+                  ? "bg-[#176B4D] text-white border-[#176B4D] shadow-sm"
+                  : "bg-card text-foreground hover:bg-muted"
               }`}
             >
               <PhoneCall className="h-4 w-4" />
@@ -914,7 +1041,7 @@ export default function LaundryOrdersPage() {
           )}
           <button
             onClick={() => setShowCreate(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#006948] to-emerald-600 hover:from-[#00855d] hover:to-emerald-500 px-5 py-3 text-sm font-bold text-white shadow-md transition-all"
+            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#176B4D] hover:bg-[#12563E] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors"
           >
             <Plus className="h-4 w-4" />
             New Order
@@ -922,22 +1049,23 @@ export default function LaundryOrdersPage() {
         </div>
       </div>
 
-      {/* Optional AI Recent Calls Drawer (only if AI Calling module is enabled) */}
+      {/* Optional AI Recent Calls Drawer */}
       {hasAiCalling && showRecentCallsDrawer && (
-        <div className="rounded-2xl border-2 border-violet-200 bg-violet-50/60 dark:bg-violet-950/20 p-4 space-y-3">
+        <div className="rounded-2xl border bg-card p-4 space-y-3 shadow-xs">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-bold text-sm text-violet-900 dark:text-violet-200">
-              <PhoneCall className="h-4 w-4 text-violet-600" />
-              Customers Who Called Recently
+            <div className="flex items-center gap-2 font-bold text-sm text-foreground">
+              <PhoneCall className="h-4 w-4 text-[#176B4D]" />
+              Recent Phone Calls
             </div>
-            <div className="flex items-center gap-2">
-              <Link href="/ai-calling" className="text-xs font-semibold text-violet-700 underline">
-                Open Call Center
+            <div className="flex items-center gap-3">
+              <Link href="/ai-calling" className="text-xs font-semibold text-[#176B4D] underline">
+                See all calls
               </Link>
               <button
                 type="button"
                 onClick={() => setShowRecentCallsDrawer(false)}
-                className="rounded-lg p-1 hover:bg-violet-200/50"
+                className="rounded-lg p-1.5 hover:bg-muted"
+                aria-label="Close recent calls"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -952,11 +1080,11 @@ export default function LaundryOrdersPage() {
                 return (
                   <div
                     key={c._id}
-                    className="rounded-xl border border-violet-200 bg-card p-3 text-xs space-y-1.5"
+                    className="rounded-xl border bg-[#F7F8FA] dark:bg-muted/20 p-3 text-xs space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-foreground">{callerNumber}</span>
-                      <span className="rounded-full bg-violet-100 text-violet-800 px-2 py-0.5 text-[10px] font-semibold capitalize">
+                      <span className="rounded-full bg-card border px-2 py-0.5 text-[10px] font-semibold capitalize">
                         {c.direction} · {c.status.replace("_", " ")}
                       </span>
                     </div>
@@ -967,10 +1095,10 @@ export default function LaundryOrdersPage() {
                       <span className="text-[11px] text-muted-foreground">
                         {formatHumanDate(c.startedAt || c.createdAt)}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2.5">
                         <a
                           href={`tel:${callerNumber}`}
-                          className="font-semibold text-emerald-700 hover:underline"
+                          className="font-semibold text-[#176B4D] hover:underline"
                         >
                           Call
                         </a>
@@ -980,7 +1108,7 @@ export default function LaundryOrdersPage() {
                             setSearch(callerNumber.slice(-10));
                             setShowRecentCallsDrawer(false);
                           }}
-                          className="font-semibold text-violet-700 hover:underline"
+                          className="font-semibold text-foreground hover:underline"
                         >
                           Find Orders
                         </button>
@@ -994,49 +1122,54 @@ export default function LaundryOrdersPage() {
         </div>
       )}
 
-      {feedback && (
-        <div
-          className={`rounded-xl border px-4 py-3 text-sm font-medium flex items-center justify-between shadow-xs ${
-            feedback.isError
-              ? "bg-rose-50 border-rose-300 text-rose-800"
-              : "bg-emerald-50 border-emerald-300 text-emerald-900"
+      {/* Two-Pane Split (Left expands smoothly when no order is selected) */}
+      <div className="flex flex-col lg:flex-row gap-6 items-start min-w-0">
+        <section
+          className={`w-full min-w-0 flex flex-col gap-4 transition-all ${
+            showDetailPane ? "lg:w-[58%]" : "lg:w-full"
           }`}
         >
-          <span>{feedback.text}</span>
-          <button onClick={() => setFeedback(null)} className="text-xs font-bold underline ml-4">
-            Close
-          </button>
-        </div>
-      )}
-
-      {/* Two-Pane Split */}
-      <div className="flex flex-col lg:flex-row gap-6 items-start min-w-0">
-        {/* Left Column: Search + Colorful Filter Pills + Order Cards */}
-        <section className="w-full lg:w-[58%] min-w-0 flex flex-col gap-4">
+          {/* Search & Filters Card */}
           <div className="bg-card border rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 shadow-xs">
-            {/* Search */}
-            <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <input
-                id="laundry-order-search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search customer name, phone number, or order #..."
-                className="w-full h-11 pl-10 pr-10 rounded-xl border bg-background text-sm focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 focus:outline-none"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  aria-label="Clear search"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[220px]">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <input
+                  ref={searchInputRef}
+                  id="laundry-order-search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name, phone, or order # (press /)"
+                  className="w-full h-11 pl-10 pr-10 rounded-xl border bg-background text-sm focus:border-[#176B4D] focus:ring-2 focus:ring-[#176B4D]/20 focus:outline-none"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-muted-foreground hover:bg-muted"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={urgentOnly}
+                onClick={() => setUrgentOnly((v) => !v)}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors inline-flex items-center gap-1.5 border ${
+                  urgentOnly
+                    ? "bg-rose-600 text-white border-rose-600 shadow-xs"
+                    : "bg-rose-50 dark:bg-rose-950/30 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-800 hover:bg-rose-100"
+                }`}
+              >
+                <Zap className="h-4 w-4" />
+                <span>Urgent Only{counts?.urgentOpen ? ` (${counts.urgentOpen})` : ""}</span>
+              </button>
             </div>
 
-            {/* Colorful Stage Tabs */}
+            {/* Mutually-Exclusive Stage Tabs */}
             <div aria-label="Order status filters" className="flex flex-wrap items-center gap-2" role="tablist">
               {[
                 {
@@ -1045,44 +1178,32 @@ export default function LaundryOrdersPage() {
                   count: counts
                     ? counts.requested + counts.collected + counts.received + counts.processing + counts.ready
                     : undefined,
-                  activeClass: "bg-emerald-600 text-white shadow-sm",
-                  idleClass: "bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100",
                 },
                 {
                   id: "NEW" as const,
                   label: "New / Pickup",
                   count: counts ? counts.requested + counts.collected : undefined,
-                  activeClass: "bg-amber-500 text-white shadow-sm",
-                  idleClass: "bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100",
                 },
                 {
                   id: "WASHING" as const,
                   label: "Washing",
                   count: counts ? counts.received + counts.processing : undefined,
-                  activeClass: "bg-indigo-600 text-white shadow-sm",
-                  idleClass: "bg-indigo-50 text-indigo-900 border border-indigo-200 hover:bg-indigo-100",
                 },
                 {
                   id: "READY" as const,
                   label: "Ready",
                   count: counts?.ready,
-                  activeClass: "bg-teal-600 text-white shadow-sm",
-                  idleClass: "bg-teal-50 text-teal-900 border border-teal-200 hover:bg-teal-100",
                 },
                 {
                   id: "DONE" as const,
                   label: "Done",
                   count: counts?.completed,
-                  activeClass: "bg-slate-800 text-white shadow-sm",
-                  idleClass: "bg-slate-100 text-slate-800 border border-slate-200 hover:bg-slate-200",
                 },
                 {
                   id: "CALLED" as const,
                   label: "Called",
                   count: phoneOrdersCountData?.total,
                   icon: PhoneCall,
-                  activeClass: "bg-violet-600 text-white shadow-sm",
-                  idleClass: "bg-violet-50 text-violet-900 border border-violet-200 hover:bg-violet-100",
                 },
               ].map((t) => {
                 const Icon = t.icon;
@@ -1091,9 +1212,13 @@ export default function LaundryOrdersPage() {
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setStageTab(t.id)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs sm:text-sm font-bold transition-all ${
-                      active ? t.activeClass : t.idleClass
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => handleTabChange(t.id)}
+                    className={`min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-colors ${
+                      active
+                        ? "bg-[#176B4D] text-white border-[#176B4D] shadow-xs"
+                        : "bg-[#F7F8FA] dark:bg-muted text-foreground border-border hover:bg-muted"
                     }`}
                   >
                     {Icon && <Icon className="h-3.5 w-3.5" />}
@@ -1104,39 +1229,35 @@ export default function LaundryOrdersPage() {
                   </button>
                 );
               })}
-
-              <button
-                type="button"
-                onClick={() => setUrgentOnly((v) => !v)}
-                className={`px-3.5 py-2 rounded-full text-xs sm:text-sm font-bold transition-all inline-flex items-center gap-1.5 ${
-                  urgentOnly
-                    ? "bg-rose-600 text-white shadow-sm"
-                    : "bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100"
-                }`}
-              >
-                <Zap className="h-3.5 w-3.5" />
-                <span>Urgent{counts?.urgentOpen ? ` (${counts.urgentOpen})` : ""}</span>
-              </button>
             </div>
 
-            {/* Day Filter Bar */}
+            {/* Day Filter Bar (Available on ALL tabs including Done & Called, with Yesterday!) */}
             {isSearching ? (
-              <p className="text-xs text-emerald-700 font-semibold">
+              <p className="text-xs text-[#176B4D] font-semibold">
                 Showing search results across all dates ({totalOrders} found)
               </p>
-            ) : stageTab === "CALLED" ? (
-              <p className="text-xs text-violet-700 font-semibold">
-                Showing customers who ordered by phone call ({totalOrders})
-              </p>
-            ) : stageTab !== "DONE" ? (
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t">
-                <span className="text-xs font-semibold text-muted-foreground mr-1">Ready day:</span>
-                {[
-                  { id: "ALL" as const, label: "All days" },
-                  { id: "LATE" as const, label: `Late${counts?.overdue ? ` (${counts.overdue})` : ""}` },
-                  { id: "TODAY" as const, label: "Today" },
-                  { id: "TOMORROW" as const, label: "Tomorrow" },
-                ].map((d) => {
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t">
+                <span className="text-xs font-semibold text-muted-foreground mr-1">
+                  {isCreatedDayTab ? "Order day:" : "Ready day:"}
+                </span>
+                {(isCreatedDayTab
+                  ? [
+                      { id: "ALL" as const, label: "All days" },
+                      { id: "TODAY" as const, label: "Today" },
+                      { id: "YESTERDAY" as const, label: "Yesterday" },
+                    ]
+                  : [
+                      { id: "ALL" as const, label: "All days" },
+                      {
+                        id: "LATE" as const,
+                        label: `Late${counts?.overdue ? ` (${counts.overdue})` : ""}`,
+                      },
+                      { id: "YESTERDAY" as const, label: "Yesterday" },
+                      { id: "TODAY" as const, label: "Today" },
+                      { id: "TOMORROW" as const, label: "Tomorrow" },
+                    ]
+                ).map((d) => {
                   const isLate = d.id === "LATE";
                   const active = dayFilter === d.id;
                   return (
@@ -1144,13 +1265,13 @@ export default function LaundryOrdersPage() {
                       key={d.id}
                       type="button"
                       onClick={() => setDayFilter(d.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border ${
+                      className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors border ${
                         active
                           ? isLate
                             ? "bg-rose-600 text-white border-rose-600"
-                            : "bg-emerald-600 text-white border-emerald-600"
+                            : "bg-[#176B4D] text-white border-[#176B4D]"
                           : isLate && (counts?.overdue ?? 0) > 0
-                            ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                            ? "bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 border-rose-200 dark:border-rose-800 hover:bg-rose-100"
                             : "bg-background text-foreground hover:bg-muted"
                       }`}
                     >
@@ -1167,18 +1288,25 @@ export default function LaundryOrdersPage() {
                     setPickedDate(val);
                     setDayFilter(val ? "DATE" : "ALL");
                   }}
-                  className={`h-8 px-2.5 rounded-lg border text-xs font-semibold ${
+                  className={`h-[38px] px-3 rounded-xl border text-xs font-semibold ${
                     dayFilter === "DATE"
-                      ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                      ? "border-[#176B4D] bg-[#EDF8F3] text-[#176B4D] dark:bg-emerald-950/30 dark:text-emerald-200"
                       : "bg-background text-foreground"
                   }`}
                 />
               </div>
-            ) : null}
+            )}
           </div>
 
           {/* Order List */}
           <div className="bg-card border rounded-2xl overflow-hidden shadow-xs">
+            {!showDetailPane && filteredOrders.length > 0 && (
+              <div className="px-4 py-2.5 bg-[#EDF8F3]/70 dark:bg-emerald-950/20 border-b text-xs font-medium text-[#176B4D] dark:text-emerald-200 flex items-center justify-between">
+                <span>Tap any order below to print tags, print bill, edit order, or call the customer.</span>
+                <span className="font-bold">{totalOrders} total</span>
+              </div>
+            )}
+
             {isLoading ? (
               <div className="p-10 flex items-center justify-center text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading orders...
@@ -1196,14 +1324,14 @@ export default function LaundryOrdersPage() {
                   <button
                     type="button"
                     onClick={() => setDayFilter("ALL")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold hover:bg-muted"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold hover:bg-muted"
                   >
                     Show all days
                   </button>
                 ) : (
                   <button
                     onClick={() => setShowCreate(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white"
+                    className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-[#176B4D] hover:bg-[#12563E] px-4 py-2 text-sm font-bold text-white"
                   >
                     <Plus className="h-4 w-4" /> New Order
                   </button>
@@ -1211,15 +1339,14 @@ export default function LaundryOrdersPage() {
               </div>
             ) : (
               <>
-                <div className="max-h-[calc(100vh-20rem)] overflow-y-auto divide-y">
+                <div className="lg:max-h-[calc(100vh-20rem)] lg:overflow-y-auto divide-y">
                   {filteredOrders.map((o, idx) => {
                     const ui = LIFECYCLE_UI[o.lifecycle];
                     const isSelected = selectedOrderId === o._id;
-                    const groupDate =
-                      stageTab === "DONE" || stageTab === "CALLED" ? o.createdAt : o.promisedReturnAt;
+                    const groupDate = isCreatedDayTab ? o.createdAt : o.promisedReturnAt;
                     const prevGroupDate =
                       idx > 0
-                        ? stageTab === "DONE" || stageTab === "CALLED"
+                        ? isCreatedDayTab
                           ? filteredOrders[idx - 1].createdAt
                           : filteredOrders[idx - 1].promisedReturnAt
                         : null;
@@ -1252,27 +1379,33 @@ export default function LaundryOrdersPage() {
                     const flowLabel = getOrderFlowLabel(o);
                     const sourceInfo = SOURCE_BADGE[o.source || "COUNTER"];
                     const SourceIcon = sourceInfo.icon;
-                    const accentBorder =
-                      o.priority === "URGENT" || isLateRow
+                    const accentBorder = isSelected
+                      ? "border-l-[#176B4D]"
+                      : o.priority === "URGENT" || isLateRow
                         ? "border-l-rose-500"
-                        : ROW_ACCENT_BY_LIFECYCLE[o.lifecycle] || "border-l-emerald-500";
+                        : ROW_ACCENT_BY_LIFECYCLE[o.lifecycle] || "border-l-zinc-300";
 
                     return (
                       <div key={o._id}>
                         {showHeader && group && (
-                          <div className={`py-1.5 px-4 text-xs font-extrabold uppercase tracking-wide ${DAY_GROUP_HEADER_CLASS[group.tone]}`}>
+                          <div className={`py-1.5 px-4 text-xs font-bold uppercase tracking-wide ${DAY_GROUP_HEADER_CLASS[group.tone]}`}>
                             {group.label}
                           </div>
                         )}
                         <div
-                          onClick={() => {
-                            setSelectedOrderId(o._id);
-                            setFeedback(null);
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => handleSelectOrder(o._id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              handleSelectOrder(o._id);
+                            }
                           }}
-                          className={`cursor-pointer px-4 py-3 border-l-4 transition-colors flex items-start justify-between gap-3 ${accentBorder} ${
+                          className={`cursor-pointer px-4 py-3.5 border-l-4 transition-colors flex items-start justify-between gap-3 ${accentBorder} ${
                             isSelected
-                              ? "bg-emerald-50/90 dark:bg-emerald-950/30"
-                              : "hover:bg-slate-50 dark:hover:bg-muted/40"
+                              ? "bg-[#EDF8F3] dark:bg-emerald-950/30"
+                              : "hover:bg-[#F7F8FA] dark:hover:bg-muted/40"
                           }`}
                         >
                           <div className="min-w-0 space-y-1">
@@ -1281,22 +1414,22 @@ export default function LaundryOrdersPage() {
                                 {o.customer.displayName}
                               </span>
                               {o.priority === "URGENT" && (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 px-2 py-0.5 text-[10px] font-bold">
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 px-2 py-0.5 text-[11px] font-bold">
                                   <Zap className="h-3 w-3" /> Urgent
                                 </span>
                               )}
                               {o.source && o.source !== "COUNTER" && (
                                 <span
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${sourceInfo.className}`}
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${sourceInfo.className}`}
                                 >
-                                  <SourceIcon className="h-2.5 w-2.5" />
+                                  <SourceIcon className="h-3 w-3" />
                                   {sourceInfo.label}
                                 </span>
                               )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-x-2 text-xs">
-                              <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                              <span className="font-bold text-[#176B4D] dark:text-emerald-400">
                                 #{o.orderNumber}
                               </span>
                               {o.customer.phone && (
@@ -1306,9 +1439,9 @@ export default function LaundryOrdersPage() {
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                               {serviceNames && (
-                                <span className="rounded-md bg-slate-100 dark:bg-muted px-2 py-0.5 font-semibold text-foreground">
+                                <span className="rounded-md bg-zinc-100 dark:bg-muted px-2 py-0.5 font-semibold text-foreground">
                                   {serviceNames}
                                 </span>
                               )}
@@ -1328,7 +1461,7 @@ export default function LaundryOrdersPage() {
                             </div>
                             <div className="text-xs font-bold">
                               {o.billTotal != null ? (
-                                <span className={o.billPaid ? "text-emerald-700" : "text-amber-700"}>
+                                <span className={o.billPaid ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}>
                                   ₹{o.billTotal}{" "}
                                   <span
                                     className={`ml-0.5 rounded px-1.5 py-0.5 text-[10px] border ${
@@ -1345,7 +1478,7 @@ export default function LaundryOrdersPage() {
                               )}
                             </div>
                             <div
-                              className={`text-[11px] font-semibold ${
+                              className={`text-xs font-semibold ${
                                 isLateRow ? "text-rose-600" : "text-muted-foreground"
                               }`}
                             >
@@ -1360,7 +1493,7 @@ export default function LaundryOrdersPage() {
 
                 {/* Pagination */}
                 {totalOrders > 0 && (
-                  <div className="px-4 py-3 border-t bg-muted/20 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+                  <div className={`px-4 py-3 border-t bg-muted/20 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground ${isPlaceholderData ? "opacity-70" : ""}`}>
                     <div className="flex items-center gap-3">
                       <span>
                         Showing <strong className="text-foreground">{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, totalOrders)}</strong> of{" "}
@@ -1370,7 +1503,7 @@ export default function LaundryOrdersPage() {
                         value={pageSize}
                         onChange={(e) => setPageSize(Number(e.target.value))}
                         aria-label="Orders per page"
-                        className="rounded-lg border bg-background px-2 py-1 text-xs font-medium text-foreground"
+                        className="h-9 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground"
                       >
                         {[10, 20, 50].map((n) => (
                           <option key={n} value={n}>
@@ -1380,12 +1513,12 @@ export default function LaundryOrdersPage() {
                       </select>
                     </div>
                     {totalPages > 1 && (
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           disabled={page <= 1}
                           onClick={() => setPage((p) => Math.max(1, p - 1))}
-                          className="rounded-lg border bg-background px-2.5 py-1.5 font-semibold text-foreground hover:bg-muted disabled:opacity-40"
+                          className="min-h-[38px] rounded-lg border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted disabled:opacity-40"
                         >
                           Prev
                         </button>
@@ -1396,7 +1529,7 @@ export default function LaundryOrdersPage() {
                           type="button"
                           disabled={page >= totalPages}
                           onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                          className="rounded-lg border bg-background px-2.5 py-1.5 font-semibold text-foreground hover:bg-muted disabled:opacity-40"
+                          className="min-h-[38px] rounded-lg border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted disabled:opacity-40"
                         >
                           Next
                         </button>
@@ -1409,19 +1542,18 @@ export default function LaundryOrdersPage() {
           </div>
         </section>
 
-        {/* Right Column: All-in-One Colorful Order Workspace */}
-        <aside className="w-full lg:w-[42%] min-w-0 bg-card border rounded-2xl overflow-hidden shadow-sm lg:sticky lg:top-6">
-          {!order || !lifecycleMeta ? (
-            <div className="text-sm text-muted-foreground py-16 px-6 text-center">
-              Tap any order on the left to print tags, print bill, edit order, or call the customer.
-            </div>
-          ) : (
+        {/* Right Column: Shown when an order is selected (with clear X / Back button) */}
+        {showDetailPane && order && lifecycleMeta && (
+          <aside
+            ref={detailPanelRef}
+            className="w-full lg:w-[42%] min-w-0 bg-card border rounded-2xl overflow-hidden shadow-sm lg:sticky lg:top-6"
+          >
             <div className="flex flex-col">
-              {/* Colorful Top Customer & Call Banner */}
-              <div className="p-5 bg-gradient-to-br from-emerald-50 via-sky-50/70 to-indigo-50/70 dark:from-emerald-950/30 dark:via-slate-900 dark:to-indigo-950/20 border-b space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-lg bg-white/90 dark:bg-card border px-2.5 py-1 text-xs font-extrabold text-emerald-700">
+              {/* Top Customer & Call Header (Warm Mint Surface) */}
+              <div className="p-5 bg-[#EDF8F3] dark:bg-emerald-950/25 border-b border-[#C4E8DA] dark:border-border space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-lg bg-white dark:bg-card border border-[#C4E8DA] dark:border-border px-2.5 py-1 text-xs font-bold text-[#176B4D] dark:text-emerald-300">
                       #{order.orderNumber}
                     </span>
                     <span className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${lifecycleMeta.badgeClass}`}>
@@ -1431,7 +1563,7 @@ export default function LaundryOrdersPage() {
                       const src = SOURCE_BADGE[order.source || "COUNTER"];
                       const SrcIcon = src.icon;
                       return (
-                        <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${src.className}`}>
+                        <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${src.className}`}>
                           <SrcIcon className="h-3 w-3" />
                           {src.label}
                         </span>
@@ -1439,27 +1571,42 @@ export default function LaundryOrdersPage() {
                     })()}
                   </div>
 
-                  {!isFinished && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isFinished && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          priorityMutation.mutate(order.priority === "URGENT" ? "NORMAL" : "URGENT")
+                        }
+                        disabled={priorityMutation.isPending}
+                        className={`min-h-[36px] inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold border transition-colors ${
+                          order.priority === "URGENT"
+                            ? "bg-rose-600 text-white border-rose-600"
+                            : "bg-white dark:bg-card text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800 hover:bg-rose-50"
+                        }`}
+                      >
+                        <Zap className="h-3 w-3" />
+                        {order.priority === "URGENT" ? "Urgent" : "Make Urgent"}
+                      </button>
+                    )}
+
                     <button
                       type="button"
-                      onClick={() =>
-                        priorityMutation.mutate(order.priority === "URGENT" ? "NORMAL" : "URGENT")
-                      }
-                      disabled={priorityMutation.isPending}
-                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold border transition-all ${
-                        order.priority === "URGENT"
-                          ? "bg-rose-600 text-white border-rose-600 shadow-xs"
-                          : "bg-white/90 text-rose-700 border-rose-200 hover:bg-rose-50"
-                      }`}
+                      onClick={() => setSelectedOrderId(null)}
+                      aria-label="Clear selected order"
+                      title="Close order details (Esc)"
+                      className="min-h-[36px] inline-flex items-center gap-1 rounded-full border bg-white dark:bg-card px-3 py-1 text-xs font-semibold text-foreground hover:bg-muted"
                     >
-                      <Zap className="h-3 w-3" />
-                      {order.priority === "URGENT" ? "Urgent" : "Make Urgent"}
+                      <ArrowLeft className="h-3.5 w-3.5 lg:hidden" />
+                      <span className="lg:hidden">Back</span>
+                      <X className="h-3.5 w-3.5 hidden lg:inline" />
+                      <span className="hidden lg:inline">Close</span>
                     </button>
-                  )}
+                  </div>
                 </div>
 
                 <div>
-                  <h2 className="text-2xl font-extrabold text-foreground truncate">
+                  <h2 className="text-2xl font-bold text-foreground truncate">
                     {order.customer.displayName}
                   </h2>
                   {order.customer.phone && (
@@ -1469,12 +1616,12 @@ export default function LaundryOrdersPage() {
                   )}
                 </div>
 
-                {/* Call + WhatsApp + Customer Details Buttons */}
+                {/* Call + WhatsApp + Customer Info */}
                 <div className="flex flex-wrap items-center gap-2">
                   {order.customer.phone && (
                     <a
                       href={`tel:${order.customer.phone}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#176B4D] hover:bg-[#12563E] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors"
                     >
                       <Phone className="h-3.5 w-3.5" />
                       Call Customer
@@ -1484,7 +1631,7 @@ export default function LaundryOrdersPage() {
                     <button
                       type="button"
                       onClick={openWaComposer}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors"
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
                       WhatsApp
@@ -1493,10 +1640,10 @@ export default function LaundryOrdersPage() {
                   <button
                     type="button"
                     onClick={() => setShowCustomerDetails((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors ${
+                    className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
                       showCustomerDetails
-                        ? "bg-sky-600 text-white border-sky-600"
-                        : "bg-white/90 dark:bg-card text-sky-800 dark:text-foreground border-sky-200 hover:bg-sky-50"
+                        ? "bg-foreground text-background border-foreground"
+                        : "bg-white dark:bg-card text-foreground border-border hover:bg-muted"
                     }`}
                   >
                     <User className="h-3.5 w-3.5" />
@@ -1511,7 +1658,7 @@ export default function LaundryOrdersPage() {
 
                 {/* Inline WhatsApp Quick Composer */}
                 {showWaBox && order.customer.phone && (
-                  <div className="rounded-xl border border-teal-200 bg-white dark:bg-card p-3 space-y-2 text-xs">
+                  <div className="rounded-xl border bg-card p-3 space-y-2 text-xs">
                     <div className="flex flex-wrap gap-1.5">
                       {[
                         {
@@ -1527,7 +1674,7 @@ export default function LaundryOrdersPage() {
                           key={tpl.label}
                           type="button"
                           onClick={() => setWaDraftMsg(tpl.msg)}
-                          className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 font-semibold text-teal-800 hover:bg-teal-100"
+                          className="rounded-lg border bg-[#EDF8F3] dark:bg-muted px-2.5 py-1.5 font-semibold text-[#176B4D] dark:text-foreground hover:bg-[#D8F0E5]"
                         >
                           {tpl.label}
                         </button>
@@ -1543,15 +1690,15 @@ export default function LaundryOrdersPage() {
                       <button
                         type="button"
                         onClick={() => setShowWaBox(false)}
-                        className="rounded-lg border px-3 py-1.5 font-semibold hover:bg-muted"
+                        className="min-h-[36px] rounded-lg border px-3 py-1.5 font-semibold hover:bg-muted"
                       >
-                        Cancel
+                        Close
                       </button>
                       <button
                         type="button"
                         onClick={() => waMutation.mutate()}
                         disabled={!waDraftMsg.trim() || waMutation.isPending}
-                        className="rounded-lg bg-teal-600 hover:bg-teal-700 px-3.5 py-1.5 font-bold text-white disabled:opacity-50"
+                        className="min-h-[36px] rounded-lg bg-[#176B4D] hover:bg-[#12563E] px-3.5 py-1.5 font-bold text-white disabled:opacity-50"
                       >
                         {waMutation.isPending ? "Sending..." : "Send WhatsApp"}
                       </button>
@@ -1559,23 +1706,23 @@ export default function LaundryOrdersPage() {
                   </div>
                 )}
 
-                {/* Expandable Customer Info (Address, Past Orders, Call Logs) */}
+                {/* Expandable Customer Info */}
                 {showCustomerDetails && (
-                  <div className="rounded-xl border border-sky-200 bg-white dark:bg-card p-3.5 space-y-2.5 text-xs">
+                  <div className="rounded-xl border bg-card p-3.5 space-y-2.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-foreground">Customer Details</span>
                       <Link
                         href={`/crm/customer-360?recordType=${
                           order.customer.customerType === "COMPANY" ? "Company" : "Person"
                         }&recordId=${encodeURIComponent(order.customer.customerId)}`}
-                        className="inline-flex items-center gap-1 text-sky-700 font-bold hover:underline"
+                        className="inline-flex items-center gap-1 text-[#176B4D] font-bold hover:underline"
                       >
                         Full Profile <ExternalLink className="h-3 w-3" />
                       </Link>
                     </div>
                     {(order.pickupAddress || order.returnAddress) && (
                       <div className="text-muted-foreground flex items-start gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 text-sky-600 shrink-0 mt-0.5" />
+                        <MapPin className="h-3.5 w-3.5 text-[#176B4D] shrink-0 mt-0.5" />
                         <div>
                           {order.pickupAddress && (
                             <div>
@@ -1614,7 +1761,7 @@ export default function LaundryOrdersPage() {
                                   href={buildGoogleMapsUrl(addr.location!.latitude!, addr.location!.longitude!)}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="text-sky-700 font-semibold hover:underline shrink-0"
+                                  className="text-[#176B4D] font-semibold hover:underline shrink-0"
                                 >
                                   Map
                                 </a>
@@ -1625,7 +1772,7 @@ export default function LaundryOrdersPage() {
                       </div>
                     )}
                     {(customerOrdersData?.items?.length ?? 0) > 1 && (
-                      <div className="space-y-1 pt-1.5 border-t">
+                      <div className="space-y-1.5 pt-1.5 border-t">
                         <div className="font-bold text-muted-foreground">Other Orders from {order.customer.displayName}</div>
                         <div className="flex flex-wrap gap-1.5">
                           {customerOrdersData!.items
@@ -1636,7 +1783,7 @@ export default function LaundryOrdersPage() {
                                 key={co._id}
                                 type="button"
                                 onClick={() => setSelectedOrderId(co._id)}
-                                className="rounded-lg border bg-sky-50 hover:bg-sky-100 px-2.5 py-1 text-[11px] font-semibold text-sky-900"
+                                className="rounded-lg border bg-[#F7F8FA] dark:bg-muted hover:bg-muted px-2.5 py-1.5 text-[11px] font-semibold text-foreground"
                               >
                                 #{co.orderNumber} · {LIFECYCLE_UI[co.lifecycle]?.label}
                               </button>
@@ -1646,10 +1793,10 @@ export default function LaundryOrdersPage() {
                     )}
                     {customerAiCalls.length > 0 && (
                       <div className="space-y-1 pt-1.5 border-t">
-                        <div className="font-bold text-violet-800">Recent Phone Calls</div>
+                        <div className="font-bold text-foreground">Recent Phone Calls</div>
                         {customerAiCalls.slice(0, 2).map((call) => (
-                          <div key={call._id} className="rounded-lg bg-violet-50 border border-violet-200 p-2 text-[11px]">
-                            <div className="font-semibold text-violet-900 capitalize">
+                          <div key={call._id} className="rounded-lg bg-[#F7F8FA] dark:bg-muted border p-2 text-[11px]">
+                            <div className="font-semibold text-foreground capitalize">
                               {call.direction} · {call.status.replace("_", " ")} · {formatHumanDate(call.startedAt || call.createdAt)}
                             </div>
                             {call.summary && <div className="text-muted-foreground mt-0.5">{call.summary}</div>}
@@ -1660,216 +1807,182 @@ export default function LaundryOrdersPage() {
                   </div>
                 )}
 
-                {/* Color-Coded Ready By Banner */}
+                {/* Ready By Banner (Single place — Edit Order handles changes) */}
                 <div
-                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold ${
+                  className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold ${
                     isOrderLate
-                      ? "bg-rose-100/90 border-rose-300 text-rose-900"
+                      ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200"
                       : isFinished
-                        ? "bg-emerald-100/80 border-emerald-300 text-emerald-900"
-                        : "bg-white/90 dark:bg-card border-emerald-200 text-foreground"
+                        ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
+                        : "bg-white dark:bg-card border-[#C4E8DA] dark:border-border text-foreground"
                   }`}
                 >
-                  <div className="flex items-center gap-2">
-                    <Clock className={`h-4 w-4 shrink-0 ${isOrderLate ? "text-rose-600" : "text-emerald-600"}`} />
-                    <span>
-                      {isOrderLate ? "Late — Was due: " : "Ready by: "}
-                      {formatHumanDate(order.promisedReturnAt)}
-                    </span>
-                  </div>
-                  {!isFinished && (
-                    <button
-                      type="button"
-                      onClick={() => setShowEditModal(true)}
-                      className="underline font-bold hover:opacity-80"
-                    >
-                      Change
-                    </button>
-                  )}
+                  <Clock className={`h-4 w-4 shrink-0 ${isOrderLate ? "text-rose-600" : "text-[#176B4D]"}`} />
+                  <span>
+                    {isOrderLate ? "Late — Was due: " : "Ready by: "}
+                    {formatHumanDate(order.promisedReturnAt)}
+                  </span>
                 </div>
               </div>
 
               <div className="p-5 space-y-5">
-                {/* 4-Button Quick Action Hub (Everything Right Here!) */}
-                <div className="grid grid-cols-3 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={printTagsMutation.isPending || order.lifecycle === "CANCELLED"}
-                    onClick={() => {
-                      if (canPrintTagsDirectly) {
-                        printTagsMutation.mutate(undefined);
-                      } else {
-                        setShowCheckInBox((v) => !v);
-                      }
-                    }}
-                    className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-indigo-200 bg-indigo-50/90 hover:bg-indigo-100 text-indigo-900 py-3 px-2 text-xs font-bold transition-all disabled:opacity-40"
+                {/* ONE CLEAR PRIMARY NEXT STEP FIRST */}
+                {canCheckInHere && (
+                  <div
+                    ref={checkInCardRef}
+                    className={`rounded-2xl border-2 p-4 space-y-3 transition-colors ${
+                      highlightCheckIn
+                        ? "border-[#176B4D] bg-[#EDF8F3] dark:bg-emerald-950/30"
+                        : "border-[#C4E8DA] dark:border-border bg-[#F7F8FA] dark:bg-muted/20"
+                    }`}
                   >
-                    {printTagsMutation.isPending ? (
-                      <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
-                    ) : (
-                      <Tag className="h-5 w-5 text-indigo-600" />
-                    )}
-                    <span>Print Tags</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!canPrintInvoiceAction || printInvoiceMutation.isPending}
-                    onClick={() => handleOpenInvoicePrint(order)}
-                    className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-emerald-200 bg-emerald-50/90 hover:bg-emerald-100 text-emerald-900 py-3 px-2 text-xs font-bold transition-all disabled:opacity-40"
-                  >
-                    {printInvoiceMutation.isPending ? (
-                      <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
-                    ) : (
-                      <Printer className="h-5 w-5 text-emerald-600" />
-                    )}
-                    <span>Print Invoice</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isFinished}
-                    onClick={() => setShowEditModal(true)}
-                    className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-amber-200 bg-amber-50/90 hover:bg-amber-100 text-amber-900 py-3 px-2 text-xs font-bold transition-all disabled:opacity-40"
-                  >
-                    <Pencil className="h-5 w-5 text-amber-600" />
-                    <span>Edit Order</span>
-                  </button>
-                </div>
-
-                {/* Inline Check-In & Print Tags Box (when triggered or needed) */}
-                {(showCheckInBox ||
-                  order.lifecycle === "COLLECTED" ||
-                  (order.lifecycle === "REQUESTED" && order.arrivalMethod === "COUNTER_DROP_OFF")) &&
-                  canCheckInHere && (
-                    <div className="rounded-2xl border-2 border-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/20 p-4 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-sm font-bold text-indigo-950 dark:text-indigo-200">
-                          Step: Confirm Clothes &amp; Print Tags
-                        </div>
-                        {showCheckInBox && (
-                          <button
-                            type="button"
-                            onClick={() => setShowCheckInBox(false)}
-                            className="text-xs text-muted-foreground hover:text-foreground"
-                          >
-                            Hide
-                          </button>
-                        )}
-                      </div>
-                      {order.lifecycle === "REQUESTED" && (
-                        <label className="block text-xs font-semibold text-muted-foreground">
-                          Ready By
-                          <input
-                            type="datetime-local"
-                            value={collectPromise}
-                            onChange={(e) => setCollectPromise(e.target.value)}
-                            className="mt-1 w-full rounded-xl border px-3 py-2 text-sm text-foreground bg-background"
-                          />
-                        </label>
-                      )}
-                      {order.serviceGroups.map((g) => {
-                        const defaultCount =
-                          g.garmentCount ??
-                          (g.code === "DC"
-                            ? g.dcItems?.reduce((sum, item) => sum + (item.pieces || 0), 0)
-                            : null);
-                        const entry = collectGroupInputs[g.groupId] || {
-                          weight:
-                            g.collectedQuantity != null
-                              ? String(g.collectedQuantity)
-                              : g.receivedQuantity != null
-                                ? String(g.receivedQuantity)
-                                : "",
-                          count: defaultCount != null && defaultCount > 0 ? String(defaultCount) : "1",
-                          note: g.garmentCountNote || "",
-                          dcItems: createInitialDcItems(g.dcItems, settings),
-                        };
-                        return (
-                          <div key={g.groupId} className="rounded-xl border bg-background p-3 space-y-2">
-                            <div className="text-xs font-bold text-foreground">
-                              {getServiceLabel(g.code, settings)}
-                            </div>
-                            {g.code === "DC" ? (
-                              <DcItemsEditor
-                                compact
-                                items={entry.dcItems}
-                                settings={settings}
-                                onChange={(nextDcItems) =>
-                                  setCollectGroupInputs((prev) => ({
-                                    ...prev,
-                                    [g.groupId]: { ...entry, dcItems: nextDcItems },
-                                  }))
-                                }
-                              />
-                            ) : (
-                              <div className="grid grid-cols-2 gap-2 text-xs">
-                                <label className="space-y-1">
-                                  <span className="font-semibold text-muted-foreground">Weight (Kg)</span>
-                                  <input
-                                    type="number"
-                                    step="0.1"
-                                    value={entry.weight}
-                                    onChange={(e) =>
-                                      setCollectGroupInputs((prev) => ({
-                                        ...prev,
-                                        [g.groupId]: { ...entry, weight: e.target.value },
-                                      }))
-                                    }
-                                    placeholder="e.g. 5"
-                                    className="w-full rounded-lg border px-2.5 py-2 text-sm bg-background"
-                                  />
-                                </label>
-                                <label className="space-y-1">
-                                  <span className="font-semibold text-muted-foreground">Clothes (Tags)</span>
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    value={entry.count}
-                                    onChange={(e) =>
-                                      setCollectGroupInputs((prev) => ({
-                                        ...prev,
-                                        [g.groupId]: { ...entry, count: e.target.value },
-                                      }))
-                                    }
-                                    placeholder="e.g. 10"
-                                    className="w-full rounded-lg border px-2.5 py-2 text-sm bg-background"
-                                  />
-                                </label>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => receiveAndMaybePrintMutation.mutate(true)}
-                        disabled={receiveAndMaybePrintMutation.isPending}
-                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50"
-                      >
-                        <Printer className="h-4 w-4" />
-                        {receiveAndMaybePrintMutation.isPending
-                          ? "Saving & Preparing Tags..."
-                          : "Check In & Print Tags"}
-                      </button>
+                    <div className="text-sm font-bold text-foreground">
+                      Next Step: Confirm Weight &amp; Print Tags
                     </div>
-                  )}
+                    {order.lifecycle === "REQUESTED" && (
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-semibold text-muted-foreground">Ready By</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[
+                            { label: "Today Evening", val: presetReadyBy(0, 18) },
+                            { label: "Tomorrow Evening", val: presetReadyBy(1, 18) },
+                            { label: "In 2 Days", val: presetReadyBy(2, 18) },
+                          ].map((p) => (
+                            <button
+                              key={p.label}
+                              type="button"
+                              onClick={() => setCollectPromise(p.val)}
+                              className="rounded-lg border bg-card px-2.5 py-1 text-[11px] font-semibold text-[#176B4D] hover:bg-[#EDF8F3]"
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="datetime-local"
+                          value={collectPromise}
+                          onChange={(e) => setCollectPromise(e.target.value)}
+                          className="w-full min-h-[40px] rounded-xl border px-3 py-2 text-sm text-foreground bg-background"
+                        />
+                      </div>
+                    )}
+                    {order.serviceGroups.map((g) => {
+                      const defaultCount =
+                        g.garmentCount ??
+                        (g.code === "DC"
+                          ? g.dcItems?.reduce((sum, item) => sum + (item.pieces || 0), 0)
+                          : null);
+                      const entry = collectGroupInputs[g.groupId] || {
+                        weight:
+                          g.collectedQuantity != null
+                            ? String(g.collectedQuantity)
+                            : g.receivedQuantity != null
+                              ? String(g.receivedQuantity)
+                              : "",
+                        count: defaultCount != null && defaultCount > 0 ? String(defaultCount) : "1",
+                        note: g.garmentCountNote || "",
+                        dcItems: createInitialDcItems(g.dcItems, settings),
+                      };
+                      return (
+                        <div key={g.groupId} className="rounded-xl border bg-card p-3 space-y-2">
+                          <div className="text-xs font-bold text-foreground">
+                            {getServiceLabel(g.code, settings)}
+                          </div>
+                          {g.code === "DC" ? (
+                            <DcItemsEditor
+                              compact
+                              items={entry.dcItems}
+                              settings={settings}
+                              onChange={(nextDcItems) =>
+                                setCollectGroupInputs((prev) => ({
+                                  ...prev,
+                                  [g.groupId]: { ...entry, dcItems: nextDcItems },
+                                }))
+                              }
+                            />
+                          ) : (
+                            <div className="grid grid-cols-2 gap-2 text-xs">
+                              <label className="space-y-1">
+                                <span className="font-semibold text-muted-foreground">Weight (Kg)</span>
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  value={entry.weight}
+                                  onChange={(e) =>
+                                    setCollectGroupInputs((prev) => ({
+                                      ...prev,
+                                      [g.groupId]: { ...entry, weight: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="e.g. 5"
+                                  className="w-full min-h-[40px] rounded-lg border px-2.5 py-2 text-sm bg-background"
+                                />
+                              </label>
+                              <label className="space-y-1">
+                                <span className="font-semibold text-muted-foreground">Clothes (Tags)</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={entry.count}
+                                  onChange={(e) =>
+                                    setCollectGroupInputs((prev) => ({
+                                      ...prev,
+                                      [g.groupId]: { ...entry, count: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="e.g. 10"
+                                  className="w-full min-h-[40px] rounded-lg border px-2.5 py-2 text-sm bg-background"
+                                />
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => receiveAndMaybePrintMutation.mutate(true)}
+                      disabled={receiveAndMaybePrintMutation.isPending}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#176B4D] hover:bg-[#12563E] py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50"
+                    >
+                      <Printer className="h-4 w-4" />
+                      {receiveAndMaybePrintMutation.isPending
+                        ? "Saving & Preparing Tags..."
+                        : "Check In & Print Tags"}
+                    </button>
+                  </div>
+                )}
 
-                {/* Inline Pickup Confirmation for HOME_PICKUP REQUESTED */}
                 {order.lifecycle === "REQUESTED" && order.arrivalMethod === "HOME_PICKUP" && (
                   <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/70 dark:bg-amber-950/20 p-4 space-y-3">
                     <div className="text-sm font-bold text-amber-950 dark:text-amber-200">
                       Next Step: Confirm Clothes Picked Up
                     </div>
-                    <label className="block text-xs font-semibold text-muted-foreground">
-                      Ready By
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold text-muted-foreground">Ready By</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { label: "Today Evening", val: presetReadyBy(0, 18) },
+                          { label: "Tomorrow Evening", val: presetReadyBy(1, 18) },
+                          { label: "In 2 Days", val: presetReadyBy(2, 18) },
+                        ].map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() => setCollectPromise(p.val)}
+                            className="rounded-lg border bg-card px-2.5 py-1 text-[11px] font-semibold text-[#176B4D] hover:bg-[#EDF8F3]"
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
                       <input
                         type="datetime-local"
                         value={collectPromise}
                         onChange={(e) => setCollectPromise(e.target.value)}
-                        className="mt-1 w-full rounded-xl border px-3 py-2 text-sm text-foreground bg-background"
+                        className="w-full min-h-[40px] rounded-xl border px-3 py-2 text-sm text-foreground bg-background"
                       />
-                    </label>
+                    </div>
                     {order.serviceGroups.map((g) => {
                       const entry = collectGroupInputs[g.groupId] || {
                         weight:
@@ -1883,7 +1996,7 @@ export default function LaundryOrdersPage() {
                         dcItems: createInitialDcItems(g.dcItems, settings),
                       };
                       return (
-                        <div key={g.groupId} className="rounded-xl border bg-background p-3 space-y-2">
+                        <div key={g.groupId} className="rounded-xl border bg-card p-3 space-y-2">
                           <div className="text-xs font-bold">{getServiceLabel(g.code, settings)}</div>
                           {g.code === "DC" ? (
                             <DcItemsEditor
@@ -1910,7 +2023,7 @@ export default function LaundryOrdersPage() {
                                   }))
                                 }
                                 placeholder="Weight (Kg)"
-                                className="rounded-lg border px-2.5 py-2 text-sm"
+                                className="min-h-[40px] rounded-lg border px-2.5 py-2 text-sm bg-background"
                               />
                               <input
                                 value={entry.note}
@@ -1921,7 +2034,7 @@ export default function LaundryOrdersPage() {
                                   }))
                                 }
                                 placeholder="Clothes note"
-                                className="rounded-lg border px-2.5 py-2 text-sm"
+                                className="min-h-[40px] rounded-lg border px-2.5 py-2 text-sm bg-background"
                               />
                             </div>
                           )}
@@ -1932,20 +2045,19 @@ export default function LaundryOrdersPage() {
                       type="button"
                       onClick={() => collectMutation.mutate()}
                       disabled={collectMutation.isPending || !collectPromise}
-                      className="w-full rounded-xl bg-amber-500 hover:bg-amber-600 py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50"
+                      className="w-full min-h-[44px] rounded-xl bg-[#176B4D] hover:bg-[#12563E] py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50"
                     >
                       {collectMutation.isPending ? "Saving..." : "Confirm Pickup & Continue"}
                     </button>
                   </div>
                 )}
 
-                {/* One-Tap Next Stage Progress Right Here */}
                 {order.lifecycle === "RECEIVED" && (
                   <button
                     type="button"
                     onClick={() => startWashingMutation.mutate()}
                     disabled={startWashingMutation.isPending}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 py-3.5 text-sm font-bold text-white shadow-md disabled:opacity-50"
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#176B4D] hover:bg-[#12563E] py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50"
                   >
                     <Sparkles className="h-4 w-4" />
                     {startWashingMutation.isPending ? "Starting..." : "Start Washing Now"}
@@ -1957,7 +2069,7 @@ export default function LaundryOrdersPage() {
                     type="button"
                     onClick={() => packAndReadyMutation.mutate()}
                     disabled={packAndReadyMutation.isPending}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 py-3.5 text-sm font-bold text-white shadow-md disabled:opacity-50"
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#176B4D] hover:bg-[#12563E] py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50"
                   >
                     <Package className="h-4 w-4" />
                     {packAndReadyMutation.isPending ? "Saving..." : "Pack & Mark Ready"}
@@ -1965,15 +2077,15 @@ export default function LaundryOrdersPage() {
                 )}
 
                 {(order.lifecycle === "READY" || order.lifecycle === "PARTIALLY_HANDED_OVER") && (
-                  <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/20 p-4 space-y-3">
+                  <div className="rounded-2xl border-2 border-emerald-200 dark:border-emerald-800 bg-[#EDF8F3] dark:bg-emerald-950/25 p-4 space-y-3">
                     {order.returnMethod === "HOME_DELIVERY" ? (
                       <div className="space-y-2">
-                        <div className="text-xs font-bold text-emerald-900">
+                        <div className="text-xs font-bold text-[#176B4D] dark:text-emerald-200">
                           Ready for Home Delivery
                         </div>
                         <Link
                           href="/pickup-delivery"
-                          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 py-3 text-sm font-bold text-white"
+                          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#176B4D] hover:bg-[#12563E] py-3 text-sm font-bold text-white"
                         >
                           <Truck className="h-4 w-4" />
                           Assign Delivery Rider <ArrowRight className="h-4 w-4" />
@@ -1981,8 +2093,8 @@ export default function LaundryOrdersPage() {
                       </div>
                     ) : (
                       <div className="space-y-2.5">
-                        <div className="text-xs font-bold text-emerald-900">
-                          Ready for Customer Pickup
+                        <div className="text-xs font-bold text-[#176B4D] dark:text-emerald-200">
+                          Ready for Customer Collection
                         </div>
                         {(!activeInvoice || activeInvoice.balanceDue > 0) && (
                           <div className="flex flex-wrap gap-1.5">
@@ -2000,10 +2112,10 @@ export default function LaundryOrdersPage() {
                                   key={opt.value}
                                   type="button"
                                   onClick={() => setPaymentMethod(opt.value)}
-                                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                                  className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold ${
                                     active
-                                      ? "bg-emerald-700 text-white border-emerald-700"
-                                      : "bg-white text-foreground hover:bg-muted"
+                                      ? "bg-[#176B4D] text-white border-[#176B4D]"
+                                      : "bg-card text-foreground hover:bg-muted"
                                   }`}
                                 >
                                   <Icon className="h-3.5 w-3.5" />
@@ -2017,7 +2129,7 @@ export default function LaundryOrdersPage() {
                           type="button"
                           onClick={() => payAndHandoverMutation.mutate(true)}
                           disabled={payAndHandoverMutation.isPending}
-                          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50"
+                          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#176B4D] hover:bg-[#12563E] py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50"
                         >
                           <HandHeart className="h-4 w-4" />
                           {payAndHandoverMutation.isPending
@@ -2032,15 +2144,15 @@ export default function LaundryOrdersPage() {
                 )}
 
                 {order.lifecycle === "COMPLETED" && (
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-900 flex items-center justify-between">
+                  <div className="rounded-xl bg-[#EDF8F3] dark:bg-emerald-950/30 border border-[#C4E8DA] dark:border-emerald-800 p-3.5 text-sm text-[#176B4D] dark:text-emerald-200 flex items-center justify-between">
                     <span className="inline-flex items-center gap-2 font-bold">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      <CheckCircle2 className="h-4 w-4" />
                       Completed &amp; Handed Over
                     </span>
                     <button
                       type="button"
-                      onClick={() => handleOpenInvoicePrint(order)}
-                      className="text-xs font-bold underline text-emerald-800"
+                      onClick={() => handleOpenBillPrint(order)}
+                      className="text-xs font-bold underline"
                     >
                       Print Bill
                     </button>
@@ -2048,35 +2160,80 @@ export default function LaundryOrdersPage() {
                 )}
 
                 {order.lifecycle === "CANCELLED" && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm font-semibold text-rose-800">
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 p-3 text-sm font-semibold text-rose-800 dark:text-rose-200">
                     This order was cancelled.
                   </div>
                 )}
 
-                {/* Colorful 4-Step Visual Progress Bar */}
+                {/* 3-Button Secondary Actions Row: Print Tags | Print Bill | Edit Order */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={printTagsMutation.isPending || order.lifecycle === "CANCELLED"}
+                    onClick={handleQuickPrintTags}
+                    className="min-h-[54px] flex flex-col items-center justify-center gap-1 rounded-xl border bg-[#F7F8FA] dark:bg-muted/30 hover:bg-muted text-foreground py-2.5 px-2 text-xs font-bold transition-colors disabled:opacity-40"
+                  >
+                    {printTagsMutation.isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-[#176B4D]" />
+                    ) : (
+                      <Tag className="h-4 w-4 text-[#176B4D]" />
+                    )}
+                    <span>Print Tags</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!canPrintBillAction || printBillMutation.isPending}
+                    onClick={() => handleOpenBillPrint(order)}
+                    className="min-h-[54px] flex flex-col items-center justify-center gap-1 rounded-xl border bg-[#F7F8FA] dark:bg-muted/30 hover:bg-muted text-foreground py-2.5 px-2 text-xs font-bold transition-colors disabled:opacity-40"
+                  >
+                    {printBillMutation.isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-[#176B4D]" />
+                    ) : (
+                      <Printer className="h-4 w-4 text-[#176B4D]" />
+                    )}
+                    <span>Print Bill</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isFinished}
+                    onClick={() => setShowEditModal(true)}
+                    className="min-h-[54px] flex flex-col items-center justify-center gap-1 rounded-xl border bg-[#F7F8FA] dark:bg-muted/30 hover:bg-muted text-foreground py-2.5 px-2 text-xs font-bold transition-colors disabled:opacity-40"
+                  >
+                    <Pencil className="h-4 w-4 text-[#176B4D]" />
+                    <span>Edit Order</span>
+                  </button>
+                </div>
+
+                {/* 4-Step Visual Progress Bar */}
                 {lifecycleMeta.step > 0 && (
                   <div className="grid grid-cols-4 gap-2 pt-1">
-                    {STAGE_STEPS.map((step, idx) => {
+                    {STAGE_STEPS.map((stepLabel, idx) => {
                       const stepNum = idx + 1;
                       const done = lifecycleMeta.step > stepNum;
                       const current = lifecycleMeta.step === stepNum;
                       return (
-                        <div key={step.label} className="flex flex-col items-center gap-1 text-center">
+                        <div key={stepLabel} className="flex flex-col items-center gap-1 text-center">
                           <div
                             className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
                               done || current
-                                ? `${step.activeBg} text-white ${current ? `ring-4 ${step.ring}` : ""}`
+                                ? `bg-[#176B4D] text-white ${current ? "ring-4 ring-[#C4E8DA] dark:ring-emerald-900" : ""}`
                                 : "bg-muted border text-muted-foreground"
                             }`}
                           >
                             {done ? "✓" : stepNum}
                           </div>
                           <span
-                            className={`text-[11px] ${
-                              current ? `font-extrabold ${step.text}` : done ? "font-semibold text-foreground" : "text-muted-foreground"
+                            className={`text-xs ${
+                              current
+                                ? "font-bold text-[#176B4D] dark:text-emerald-300"
+                                : done
+                                  ? "font-semibold text-foreground"
+                                  : "text-muted-foreground"
                             }`}
                           >
-                            {step.label}
+                            {stepLabel}
                           </span>
                         </div>
                       );
@@ -2085,20 +2242,20 @@ export default function LaundryOrdersPage() {
                 )}
 
                 {/* Clothes & Bill Summary Card */}
-                <div className="bg-slate-50 dark:bg-muted/40 border rounded-2xl p-4 space-y-2.5 text-sm">
+                <div className="bg-[#F7F8FA] dark:bg-muted/40 border rounded-2xl p-4 space-y-2.5 text-sm">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">Delivery</span>
-                    <span className="font-bold text-foreground">{getOrderFlowLabel(order)}</span>
+                    <span className="font-semibold text-foreground">{getOrderFlowLabel(order)}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">Services</span>
-                    <span className="font-bold text-foreground text-right">
+                    <span className="font-semibold text-foreground text-right">
                       {order.serviceGroups.map((g) => getServiceLabel(g.code, settings)).join(", ")}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">Weight &amp; Clothes</span>
-                    <span className="font-bold text-foreground">
+                    <span className="font-semibold text-foreground">
                       {(() => {
                         const kg = order.serviceGroups.reduce(
                           (s, g) => s + (g.receivedQuantity ?? g.collectedQuantity ?? 0),
@@ -2117,7 +2274,7 @@ export default function LaundryOrdersPage() {
                   </div>
 
                   {order.notes && (
-                    <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+                    <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
                       <strong>Note:</strong> {order.notes}
                     </div>
                   )}
@@ -2159,7 +2316,7 @@ export default function LaundryOrdersPage() {
                       return (
                         <div className="pt-2.5 border-t flex items-center justify-between gap-2">
                           <span className="font-bold text-foreground">Bill Total</span>
-                          <span className="font-bold text-base text-amber-700">Not billed yet</span>
+                          <span className="font-bold text-base text-amber-700 dark:text-amber-300">Not billed yet</span>
                         </div>
                       );
                     }
@@ -2201,13 +2358,13 @@ export default function LaundryOrdersPage() {
                             {billTaxAmount > 0 ? "Total (incl. tax)" : "Total"}
                           </span>
                           <div className="flex items-center gap-2">
-                            <span className="font-extrabold text-lg text-emerald-700">₹{billGrandTotal}</span>
+                            <span className="font-bold text-lg text-[#176B4D] dark:text-emerald-300">₹{billGrandTotal}</span>
                             {isPaid ? (
-                              <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
                                 Paid
                               </span>
                             ) : (
-                              <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                              <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-800">
                                 Unpaid
                               </span>
                             )}
@@ -2218,45 +2375,32 @@ export default function LaundryOrdersPage() {
                   })()}
                 </div>
 
-                {/* Clothes Tags Section (when garments exist) */}
+                {/* Single Manage Tags Expandable (No duplicate Print All button) */}
                 {detail.garments.length > 0 && (
-                  <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 dark:bg-muted/30 p-3.5 space-y-2.5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-indigo-950 dark:text-foreground inline-flex items-center gap-1.5">
-                        <Tag className="h-4 w-4 text-indigo-600" />
-                        {activeGarments.length} Clothes Tags Ready
+                  <div className="rounded-xl border bg-card p-3.5 space-y-2.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setShowManageTags((v) => !v)}
+                      className="w-full flex items-center justify-between gap-2 font-bold text-foreground"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Tag className="h-4 w-4 text-[#176B4D]" />
+                        Manage Tags ({activeGarments.length} clothes)
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      {showManageTags ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                    </button>
+
+                    {showManageTags && (
+                      <div className="space-y-3 pt-2 border-t">
                         {selectedTagIds.length > 0 && (
                           <button
                             type="button"
                             onClick={() => printTagsMutation.mutate(selectedTagIds)}
-                            className="rounded-lg border bg-white px-2.5 py-1 font-bold text-indigo-800 hover:bg-indigo-100"
+                            className="w-full min-h-[38px] rounded-lg bg-[#176B4D] text-white font-bold py-1.5"
                           >
                             Print Selected ({selectedTagIds.length})
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => printTagsMutation.mutate(undefined)}
-                          className="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1 font-bold text-white"
-                        >
-                          Print All
-                        </button>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowIndividualTags((v) => !v)}
-                      className="inline-flex items-center gap-1 font-semibold text-indigo-800 hover:underline"
-                    >
-                      {showIndividualTags ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                      {showIndividualTags ? "Hide individual tags" : "View individual tags or add/remove clothes"}
-                    </button>
-
-                    {showIndividualTags && (
-                      <div className="space-y-3 pt-1">
                         <div className="grid grid-cols-1 gap-1.5 max-h-52 overflow-y-auto">
                           {detail.garments.map((g) => {
                             const isRetired = g.processingStatus === "RETIRED";
@@ -2264,11 +2408,11 @@ export default function LaundryOrdersPage() {
                             return (
                               <div
                                 key={g._id}
-                                className={`rounded-lg border bg-background px-2.5 py-2 flex items-center justify-between ${
+                                className={`rounded-lg border bg-[#F7F8FA] dark:bg-muted/20 px-2.5 py-2 flex items-center justify-between ${
                                   isRetired ? "opacity-50" : ""
                                 }`}
                               >
-                                <label className="flex items-center gap-2 cursor-pointer">
+                                <label className="flex items-center gap-2.5 cursor-pointer py-0.5">
                                   {!isRetired && (
                                     <input
                                       type="checkbox"
@@ -2278,15 +2422,16 @@ export default function LaundryOrdersPage() {
                                           checked ? prev.filter((id) => id !== g._id) : [...prev, g._id],
                                         )
                                       }
+                                      className="h-4 w-4"
                                     />
                                   )}
                                   <div>
-                                    <div className="font-bold">
+                                    <div className="font-bold text-foreground">
                                       {getServiceLabel(g.serviceCode, settings)} #{g.sequenceNumber} of {g.categoryTotal}
                                       {isRetired ? " (Removed)" : ""}
                                     </div>
-                                    <div className="text-[11px] text-muted-foreground font-mono">
-                                      {g.barcodeToken}
+                                    <div className="text-[11px] text-muted-foreground">
+                                      Tag {g.garmentNumber}
                                     </div>
                                   </div>
                                 </label>
@@ -2294,9 +2439,9 @@ export default function LaundryOrdersPage() {
                                   <button
                                     type="button"
                                     onClick={() => printTagsMutation.mutate([g._id])}
-                                    className="rounded border px-2 py-1 text-[11px] font-semibold hover:bg-muted"
+                                    className="min-h-[32px] rounded-lg border bg-card px-2.5 py-1 text-[11px] font-semibold hover:bg-muted"
                                   >
-                                    Reprint
+                                    Print 1
                                   </button>
                                 )}
                               </div>
@@ -2305,7 +2450,7 @@ export default function LaundryOrdersPage() {
                         </div>
 
                         {!isFinished && (
-                          <div className="rounded-xl border bg-background p-2.5 space-y-2">
+                          <div className="rounded-xl border bg-[#F7F8FA] dark:bg-muted/20 p-2.5 space-y-2">
                             <div className="font-bold inline-flex items-center gap-1">
                               <SlidersHorizontal className="h-3.5 w-3.5" /> Add or Remove Clothes
                             </div>
@@ -2313,7 +2458,7 @@ export default function LaundryOrdersPage() {
                               <select
                                 value={adjustGroupId || order.serviceGroups[0]?.groupId || ""}
                                 onChange={(e) => setAdjustGroupId(e.target.value)}
-                                className="rounded-lg border px-2 py-1.5 bg-background"
+                                className="min-h-[36px] rounded-lg border px-2 py-1.5 bg-background"
                               >
                                 {order.serviceGroups.map((g) => (
                                   <option key={g.groupId} value={g.groupId}>
@@ -2326,14 +2471,14 @@ export default function LaundryOrdersPage() {
                                 min={0}
                                 value={appendTagCount}
                                 onChange={(e) => setAppendTagCount(e.target.value)}
-                                placeholder="+ Add tags"
-                                className="rounded-lg border px-2 py-1.5 bg-background"
+                                placeholder="+ Extra clothes"
+                                className="min-h-[36px] rounded-lg border px-2 py-1.5 bg-background"
                               />
                               <input
                                 value={adjustReason}
                                 onChange={(e) => setAdjustReason(e.target.value)}
                                 placeholder="Reason (optional)"
-                                className="rounded-lg border px-2 py-1.5 bg-background"
+                                className="min-h-[36px] rounded-lg border px-2 py-1.5 bg-background"
                               />
                             </div>
                             <button
@@ -2343,7 +2488,7 @@ export default function LaundryOrdersPage() {
                                 (selectedTagIds.length === 0 && Number(appendTagCount || 0) <= 0) ||
                                 adjustTagsMutation.isPending
                               }
-                              className="w-full rounded-lg bg-indigo-600 py-1.5 font-bold text-white disabled:opacity-50"
+                              className="w-full min-h-[36px] rounded-lg bg-[#176B4D] hover:bg-[#12563E] py-1.5 font-bold text-white disabled:opacity-50"
                             >
                               Save Tag Changes ({selectedTagIds.length} remove, +{appendTagCount})
                             </button>
@@ -2354,15 +2499,15 @@ export default function LaundryOrdersPage() {
                   </div>
                 )}
 
-                {/* Collapsible More Options */}
+                {/* Collapsible More Options (with 2-step Cancel confirmation) */}
                 {!isFinished && (
                   <div className="pt-1">
                     <button
                       type="button"
                       onClick={() => setShowMoreOptions((v) => !v)}
-                      className="w-full h-10 px-4 rounded-xl border bg-background hover:bg-muted text-xs font-bold text-muted-foreground flex items-center justify-center gap-2"
+                      className="w-full min-h-[40px] px-4 rounded-xl border bg-background hover:bg-muted text-xs font-semibold text-muted-foreground flex items-center justify-center gap-2"
                     >
-                      <span>More options (Add-ons, History, Cancel)</span>
+                      <span>More options (Add-ons, History, Cancel Order)</span>
                       {showMoreOptions ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                     </button>
 
@@ -2422,31 +2567,57 @@ export default function LaundryOrdersPage() {
                                 type="button"
                                 onClick={() => confirmPriceMutation.mutate()}
                                 disabled={confirmPriceMutation.isPending}
-                                className="w-full rounded-xl bg-emerald-600 py-2 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                className="w-full min-h-[38px] rounded-xl bg-[#176B4D] py-2 font-bold text-white hover:bg-[#12563E] disabled:opacity-50"
                               >
                                 {confirmPriceMutation.isPending ? "Confirming..." : "Confirm Price & Create Bill"}
                               </button>
                             </div>
                           )}
 
-                        <div className="space-y-1.5">
-                          <div className="font-bold text-rose-700">Cancel Order</div>
-                          <div className="flex gap-2">
-                            <input
-                              value={cancelReason}
-                              onChange={(e) => setCancelReason(e.target.value)}
-                              placeholder="Why is this cancelled?"
-                              className="flex-1 rounded-lg border px-2.5 py-1.5"
-                            />
+                        <div className="space-y-2">
+                          <div className="font-bold text-rose-700 dark:text-rose-300">Cancel Order</div>
+                          <input
+                            value={cancelReason}
+                            onChange={(e) => {
+                              setCancelReason(e.target.value);
+                              if (confirmCancelStep) setConfirmCancelStep(false);
+                            }}
+                            placeholder="Why is this order cancelled?"
+                            className="w-full min-h-[38px] rounded-lg border px-2.5 py-1.5 bg-background"
+                          />
+                          {!confirmCancelStep ? (
                             <button
                               type="button"
-                              onClick={() => cancelMutation.mutate()}
-                              disabled={!cancelReason.trim() || cancelMutation.isPending}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-300 px-3 py-1.5 font-bold text-rose-700 disabled:opacity-50"
+                              onClick={() => setConfirmCancelStep(true)}
+                              disabled={!cancelReason.trim()}
+                              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-rose-300 px-3 py-1.5 font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-40"
                             >
-                              <Ban className="h-3.5 w-3.5" /> Cancel
+                              <Ban className="h-3.5 w-3.5" /> Cancel Order
                             </button>
-                          </div>
+                          ) : (
+                            <div className="rounded-xl border border-rose-300 bg-rose-50 dark:bg-rose-950/30 p-3 space-y-2">
+                              <p className="font-semibold text-rose-900 dark:text-rose-200">
+                                Cancel order #{order.orderNumber}? You cannot undo this.
+                              </p>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmCancelStep(false)}
+                                  className="min-h-[36px] rounded-lg border bg-card px-3 py-1.5 font-semibold text-foreground"
+                                >
+                                  Keep Order
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => cancelMutation.mutate()}
+                                  disabled={cancelMutation.isPending}
+                                  className="min-h-[36px] rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-1.5 font-bold text-white disabled:opacity-50"
+                                >
+                                  {cancelMutation.isPending ? "Cancelling..." : "Yes, Cancel Order"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
 
                         <div className="pt-2 border-t">
@@ -2458,9 +2629,31 @@ export default function LaundryOrdersPage() {
                 )}
               </div>
             </div>
-          )}
-        </aside>
+          </aside>
+        )}
       </div>
+
+      {/* Floating Feedback Toast (Always visible even when scrolled) */}
+      {feedback && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-40 max-w-md rounded-2xl border px-4 py-3 text-sm font-semibold flex items-center justify-between gap-4 shadow-lg ${
+            feedback.isError
+              ? "bg-rose-50 dark:bg-rose-950 border-rose-300 text-rose-900 dark:text-rose-100"
+              : "bg-[#176B4D] border-[#12563E] text-white"
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Dismiss message"
+            className="rounded-lg p-1 hover:bg-black/10 shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {showCreate && (
         <CreateLaundryOrderModal
@@ -2480,7 +2673,7 @@ export default function LaundryOrdersPage() {
                   setSelectedOrderId(created._id);
                   setFeedback({ text: `Order #${created.orderNumber} created!` });
                   invalidate();
-                  printInvoiceMutation.mutate(created);
+                  printBillMutation.mutate(created);
                 }
               : undefined
           }
