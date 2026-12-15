@@ -59,6 +59,7 @@ import { getCompany } from "features/companies/company.api";
 import { formatCurrency } from "features/sales/utils/currency-formatter";
 import { InvoicePrintPreviewModal } from "components/sales/InvoicePrintPreviewModal";
 import { mapInvoiceSettingsToDocumentProps } from "lib/utils/invoice-settings-mapper";
+import { LIFECYCLE_UI, formatHumanDate, getOrderFlowLabel } from "features/laundry/laundry-labels";
 
 function formatShortDateTime(value?: string | null) {
   if (!value) return "—";
@@ -446,10 +447,25 @@ export default function SalesOrderDetailPage() {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
+              {order.verticalContext?.kind === "laundry" && (
+                <span className="px-2.5 py-1 rounded-lg text-sm font-bold font-mono bg-[#EDF8F3] text-[#176B4D] dark:bg-emerald-950/60 dark:text-emerald-300 border border-[#C4E8DA] dark:border-emerald-800">
+                  {order.verticalContext.laundryOrderNumber}
+                </span>
+              )}
               <h1 className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
                 {order.orderId}
               </h1>
-              {getOrderStatusBadge(order.status)}
+              {order.verticalContext?.kind === "laundry" ? (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
+                    LIFECYCLE_UI[order.verticalContext.lifecycle].badgeClass
+                  }`}
+                >
+                  {LIFECYCLE_UI[order.verticalContext.lifecycle].label}
+                </span>
+              ) : (
+                getOrderStatusBadge(order.status)
+              )}
               {getPaymentSummaryBadge(linkedInvoices)}
             </div>
             <p className="text-xs text-slate-500">
@@ -462,7 +478,17 @@ export default function SalesOrderDetailPage() {
 
           {/* Primary Actions */}
           <div className="flex flex-wrap items-center gap-2 print:hidden">
-            {order.status === "DRAFT" && (
+            {order.verticalContext?.kind === "laundry" && (
+              <Link
+                href={`/laundry/orders?orderId=${encodeURIComponent(order.verticalContext.laundryOrderId)}`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#176B4D] text-white hover:bg-[#12563E] shadow-xs"
+              >
+                Manage in Laundry
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            )}
+
+            {order.status === "DRAFT" && !order.verticalContext && (
               <button
                 onClick={handleOpenConfirm}
                 disabled={confirmOrderMutation.isPending}
@@ -473,7 +499,7 @@ export default function SalesOrderDetailPage() {
               </button>
             )}
 
-            {order.status === "CONFIRMED" && (
+            {order.status === "CONFIRMED" && !order.verticalContext && (
               <button
                 onClick={() => fulfillOrderMutation.mutate(order.orderId)}
                 disabled={fulfillOrderMutation.isPending}
@@ -495,7 +521,7 @@ export default function SalesOrderDetailPage() {
               </button>
             )}
 
-            {(order.status === "CONFIRMED" || order.status === "FULFILLED") && (
+            {(order.status === "CONFIRMED" || order.status === "FULFILLED") && !order.verticalContext && (
               <Link
                 href={`/sales/returns?orderId=${encodeURIComponent(order.orderId)}`}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -505,7 +531,7 @@ export default function SalesOrderDetailPage() {
               </Link>
             )}
 
-            {order.status === "CONFIRMED" && (
+            {order.status === "CONFIRMED" && !order.verticalContext && (
               <button
                 onClick={() => {
                   if (confirm("Cancel this order? Reserved stock will be returned.")) {
@@ -563,6 +589,70 @@ export default function SalesOrderDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* LEFT COLUMN (2/3): Progress, Items, Invoices/Payments, Returns, Notes */}
         <div className="lg:col-span-2 space-y-6">
+          {order.verticalContext?.kind === "laundry" && (
+            <div className="bg-[#EDF8F3]/60 dark:bg-emerald-950/20 border border-[#C4E8DA] dark:border-emerald-900/60 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[#176B4D] dark:text-emerald-300">
+                    Laundry Operations Summary
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                    Laundry Order{" "}
+                    <span className="font-mono font-bold text-[#176B4D] dark:text-emerald-300">
+                      {order.verticalContext.laundryOrderNumber}
+                    </span>{" "}
+                    ·{" "}
+                    {getOrderFlowLabel({
+                      arrivalMethod: order.verticalContext.arrivalMethod,
+                      returnMethod: order.verticalContext.returnMethod,
+                    })}
+                  </p>
+                </div>
+                <span
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                    LIFECYCLE_UI[order.verticalContext.lifecycle].badgeClass
+                  }`}
+                >
+                  {LIFECYCLE_UI[order.verticalContext.lifecycle].label}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="bg-white/80 dark:bg-slate-900/60 rounded-xl p-3 border border-slate-200/70 dark:border-slate-800">
+                  <div className="text-slate-400 text-[11px]">Due Date</div>
+                  <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                    {formatHumanDate(order.verticalContext.promisedReturnAt)}
+                  </div>
+                </div>
+                <div className="bg-white/80 dark:bg-slate-900/60 rounded-xl p-3 border border-slate-200/70 dark:border-slate-800">
+                  <div className="text-slate-400 text-[11px]">Clothes</div>
+                  <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                    {order.verticalContext.totalPieces} pcs
+                    {order.verticalContext.totalWeightKg > 0
+                      ? ` · ${order.verticalContext.totalWeightKg} kg`
+                      : ""}
+                  </div>
+                </div>
+                <div className="bg-white/80 dark:bg-slate-900/60 rounded-xl p-3 border border-slate-200/70 dark:border-slate-800">
+                  <div className="text-slate-400 text-[11px]">Source</div>
+                  <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                    {order.verticalContext.source === "COUNTER"
+                      ? "Walk-in"
+                      : order.verticalContext.source === "WHATSAPP"
+                        ? "WhatsApp"
+                        : "Called"}
+                  </div>
+                </div>
+                <div className="bg-white/80 dark:bg-slate-900/60 rounded-xl p-3 border border-slate-200/70 dark:border-slate-800">
+                  <div className="text-slate-400 text-[11px]">Rider</div>
+                  <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                    {order.verticalContext.riderName || "Not assigned"}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* 1. Order Progress Timeline */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-4">

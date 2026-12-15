@@ -41,9 +41,57 @@ export interface SalesOrderLineItem {
   isCustomPrice?: boolean;
 }
 
+export interface OrderInvoiceSummary {
+  invoiceId: string;
+  status: "DRAFT" | "ISSUED";
+  paymentStatus: "UNPAID" | "PARTIAL" | "PAID";
+  grandTotal: number;
+  paidAmount: number;
+  balanceDue: number;
+}
+
+export interface LaundryOrderVerticalContext {
+  kind: "laundry";
+  laundryOrderId: string;
+  laundryOrderNumber: string;
+  lifecycle:
+    | "REQUESTED"
+    | "COLLECTED"
+    | "RECEIVED"
+    | "PROCESSING"
+    | "READY"
+    | "PARTIALLY_HANDED_OVER"
+    | "COMPLETED"
+    | "CANCELLED";
+  source: "PHONE" | "WHATSAPP" | "COUNTER";
+  arrivalMethod: "HOME_PICKUP" | "COUNTER_DROP_OFF";
+  returnMethod: "HOME_DELIVERY" | "COUNTER_COLLECTION";
+  promisedReturnAt: string | null;
+  priority: "NORMAL" | "URGENT";
+  pricingStatus: "PENDING" | "CONFIRMED";
+  totalPieces: number;
+  totalWeightKg: number;
+  activeVisitType: "PICKUP" | "DELIVERY" | null;
+  activeVisitStatus: string | null;
+  riderName: string | null;
+}
+
+export interface SalesOrderVerticalCounts {
+  all: number;
+  newPickup: number;
+  inProcess: number;
+  ready: number;
+  delivered: number;
+  cancelled: number;
+  pickupAssigned: number;
+  dropAssigned: number;
+}
+
 export interface SalesOrderItem {
   _id: string;
+  recordKind?: "SALES_ORDER" | "LAUNDRY_ORDER";
   orderId: string;
+  orderNumber?: string;
   quoteId?: string | null;
   fulfillmentPolicy?: OrderFulfillmentPolicy;
   locationId?: string | { _id: string; name: string; locationId: string } | null;
@@ -64,6 +112,8 @@ export interface SalesOrderItem {
   createdAt: string;
   updatedAt: string;
   customFields?: Record<string, any>;
+  invoiceSummary?: OrderInvoiceSummary | null;
+  verticalContext?: LaundryOrderVerticalContext | null;
 }
 
 export type CreateOrderLineInput =
@@ -105,6 +155,10 @@ export interface OrderFilterParams {
   customerId?: string;
   quoteId?: string;
   search?: string;
+  fromDate?: string;
+  toDate?: string;
+  laundryStage?: string;
+  visitFilter?: string;
   page?: number;
   limit?: number;
 }
@@ -117,6 +171,8 @@ export interface PaginatedOrdersResponse {
     total: number;
     pages: number;
   };
+  counts?: SalesOrderVerticalCounts;
+  vertical?: string;
 }
 
 export async function getSalesOrders(params?: OrderFilterParams): Promise<PaginatedOrdersResponse> {

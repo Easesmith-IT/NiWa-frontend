@@ -212,6 +212,10 @@ export default function LaundryOrdersPage() {
     if (searchParams.get("action") === "create") {
       setShowCreate(true);
     }
+    const qOrderId = searchParams.get("orderId");
+    if (qOrderId) {
+      setSelectedOrderId(qOrderId);
+    }
   }, [searchParams]);
 
   // Inline collection & check-in inputs keyed by groupId

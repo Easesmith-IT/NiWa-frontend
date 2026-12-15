@@ -57,6 +57,11 @@ import { apiClient } from "lib/api/api-client";
 import { queryKeys } from "lib/api/query-keys";
 import { useWorkspaceModules } from "lib/workspace/use-workspace-modules";
 import { useWorkspace } from "lib/workspace/workspace-context";
+import { useWorkspaceExperience } from "lib/workspace/use-workspace-experience";
+import { resolveSalesOrderVerticalConfig } from "features/sales/orders/sales-order-vertical-config";
+import { LaundrySalesOrdersTable } from "features/sales/orders/LaundrySalesOrdersTable";
+import { CreateLaundryOrderModal } from "features/laundry/CreateLaundryOrderModal";
+import { getLaundrySettings } from "features/laundry/laundry-api";
 import { listContacts, createPersonFromContact } from "features/contacts/contact.api";
 import type { ContactRecord } from "features/contacts/contact.types";
 import { formatCurrency, getCurrencySymbol, COMMON_CURRENCIES } from "features/sales/utils/currency-formatter";
@@ -85,6 +90,8 @@ export default function SalesOrdersPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
@@ -97,7 +104,7 @@ export default function SalesOrdersPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, pageSize]);
+  }, [debouncedSearch, fromDate, toDate, pageSize]);
 
   // Active modal state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -142,9 +149,15 @@ export default function SalesOrdersPage() {
   const [quickPersonError, setQuickPersonError] = useState("");
 
   const { activeWorkspaceId } = useWorkspace();
+  const { onboarding } = useWorkspaceExperience();
   const { isConfirmed: isModulesConfirmed, isModuleEnabled } = useWorkspaceModules();
   const isProductsEnabled = isModulesConfirmed && isModuleEnabled("products");
   const isInventoryEnabled = isModulesConfirmed && isModuleEnabled("inventory");
+  const isLaundryEnabled = isModulesConfirmed && isModuleEnabled("laundry");
+  const verticalConfig = resolveSalesOrderVerticalConfig(onboarding?.businessTypeId, isLaundryEnabled);
+  const isLaundryVertical = verticalConfig.kind === "laundry";
+  const activeTabDef =
+    verticalConfig.filterTabs.find((t) => t.id === statusFilter) || verticalConfig.filterTabs[0];
 
   const [orderLocationId, setOrderLocationId] = useState<string>("");
   const [orderCurrency, setOrderCurrency] = useState<string>("INR");
@@ -172,14 +185,37 @@ export default function SalesOrdersPage() {
 
   // Queries
   const { data: ordersData, isLoading: isLoadingOrders } = useQuery({
-    queryKey: [...queryKeys.salesOrders, { status: statusFilter, search: debouncedSearch, page, pageSize }],
+    queryKey: [
+      ...queryKeys.salesOrders,
+      {
+        vertical: verticalConfig.kind,
+        status: activeTabDef?.query.status || "ALL",
+        laundryStage: activeTabDef?.query.laundryStage || null,
+        visitFilter: activeTabDef?.query.visitFilter || null,
+        fromDate: fromDate || null,
+        toDate: toDate || null,
+        search: debouncedSearch,
+        page,
+        pageSize,
+      },
+    ],
     queryFn: () =>
       getSalesOrders({
-        status: statusFilter === "ALL" ? undefined : statusFilter,
+        status: activeTabDef?.query.status,
+        laundryStage: activeTabDef?.query.laundryStage,
+        visitFilter: activeTabDef?.query.visitFilter,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
         search: debouncedSearch || undefined,
         page,
         limit: pageSize,
       }),
+  });
+
+  const { data: laundrySettings } = useQuery({
+    queryKey: queryKeys.laundry.settings(activeWorkspaceId),
+    queryFn: getLaundrySettings,
+    enabled: Boolean(activeWorkspaceId && isLaundryVertical && isCreateModalOpen),
   });
 
   const { data: locationsData } = useQuery({
@@ -573,7 +609,7 @@ export default function SalesOrdersPage() {
       return;
     }
     confirmOrderMutation.mutate({
-      id: confirmOrderTarget.orderId,
+      id: confirmOrderTarget.orderId!,
       locationId: serviceOnly ? undefined : confirmLocationId,
     });
   }
@@ -649,10 +685,10 @@ export default function SalesOrdersPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
             <ShoppingBag className="w-6 h-6 text-primary" />
-            Sales Orders
+            {verticalConfig.title}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Manage commercial orders, track lifecycle transitions, and fulfill inventory.
+            {verticalConfig.subtitle}
           </p>
         </div>
         <button
@@ -663,67 +699,116 @@ export default function SalesOrdersPage() {
           className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium rounded-lg shadow-sm text-white bg-primary hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-colors"
         >
           <Plus className="w-4 h-4 mr-2" />
-          Create Order
+          {verticalConfig.createButtonLabel}
         </button>
       </div>
 
       {/* Action Bar & Filters */}
-      <div className="flex flex-col md:flex-row gap-4 justify-between items-stretch md:items-center">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search by order ID or customer name..."
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            className="w-full pl-9 pr-4 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary"
-          />
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col md:flex-row gap-3 justify-between items-stretch md:items-center">
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder={verticalConfig.searchPlaceholder}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              className="w-full pl-9 pr-4 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+          </div>
+
+          {verticalConfig.showDateRangeFilter && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-500 font-medium">From</span>
+                <input
+                  type="date"
+                  aria-label="From date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-500 font-medium">To</span>
+                <input
+                  type="date"
+                  aria-label="To date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              {(search || fromDate || toDate || statusFilter !== "ALL") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setFromDate("");
+                    setToDate("");
+                    setStatusFilter("ALL");
+                    setPage(1);
+                  }}
+                  className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Status Filter Tabs */}
-        <div className="flex items-center space-x-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-xs font-medium">
-          {[
-            { id: "ALL", label: "All" },
-            { id: "CONFIRMED", label: "Pending fulfilment" },
-            { id: "FULFILLED", label: "Fulfilled" },
-            { id: "DRAFT", label: "Draft" },
-            { id: "CANCELLED", label: "Cancelled" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => {
-                setStatusFilter(tab.id);
-                setPage(1);
-              }}
-              className={`px-3 py-1.5 rounded-md transition-all ${
-                statusFilter === tab.id
-                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm font-semibold"
-                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-xs font-medium w-fit max-w-full">
+          {verticalConfig.filterTabs.map((tab) => {
+            const countVal =
+              tab.countKey && ordersData?.counts ? ordersData.counts[tab.countKey] : undefined;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  setStatusFilter(tab.id);
+                  setPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-md transition-all inline-flex items-center gap-1.5 ${
+                  statusFilter === tab.id
+                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm font-semibold"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                <span>{tab.label}</span>
+                {countVal !== undefined && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                    {countVal}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Orders Data Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm">
         {isLoadingOrders ? (
-          <div className="p-12 text-center text-sm text-slate-500">Loading sales orders...</div>
+          <div className="p-12 text-center text-sm text-slate-500">Loading orders...</div>
         ) : orders.length === 0 ? (
           <div className="p-12 text-center">
             <ShoppingBag className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">No sales orders found</h3>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              {verticalConfig.emptyTitle}
+            </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-              {search || statusFilter !== "ALL"
-                ? "Try clearing your search query or status filter."
-                : "Get started by creating your first sales order."}
+              {search || fromDate || toDate || statusFilter !== "ALL"
+                ? "Try clearing your search query, date range, or status filter."
+                : verticalConfig.emptySubtitle}
             </p>
           </div>
+        ) : isLaundryVertical ? (
+          <LaundrySalesOrdersTable orders={orders} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -743,11 +828,11 @@ export default function SalesOrdersPage() {
                 {orders.map((order) => (
                   <tr
                     key={order._id}
-                    onClick={() => router.push(`/sales/orders/${encodeURIComponent(order.orderId)}`)}
+                    onClick={() => order.orderId && router.push(`/sales/orders/${encodeURIComponent(order.orderId)}`)}
                     className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
                   >
                     <td className="py-3.5 px-4 font-mono font-semibold text-primary">
-                      {order.orderId}
+                      {order.orderId || order.orderNumber}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -778,14 +863,14 @@ export default function SalesOrdersPage() {
                     <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-2">
                         <button
-                          onClick={() => router.push(`/sales/orders/${encodeURIComponent(order.orderId)}`)}
+                          onClick={() => order.orderId && router.push(`/sales/orders/${encodeURIComponent(order.orderId)}`)}
                           className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                           title="View Details"
                         >
                           <Eye className="w-4 h-4" />
                         </button>
 
-                        {order.status === "DRAFT" && (
+                        {order.status === "DRAFT" && order.orderId && (
                           <button
                             onClick={() => handleOpenConfirmDialog(order)}
                             className="px-2.5 py-1 text-xs font-semibold rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 transition-colors"
@@ -794,9 +879,9 @@ export default function SalesOrdersPage() {
                           </button>
                         )}
 
-                        {order.status === "CONFIRMED" && (
+                        {order.status === "CONFIRMED" && order.orderId && !order.verticalContext && (
                           <button
-                            onClick={() => fulfillOrderMutation.mutate(order.orderId)}
+                            onClick={() => fulfillOrderMutation.mutate(order.orderId!)}
                             disabled={fulfillOrderMutation.isPending}
                             className="px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 transition-colors"
                           >
@@ -862,7 +947,19 @@ export default function SalesOrdersPage() {
       )}
 
       {/* CREATE ORDER MODAL */}
-      {isCreateModalOpen && (
+      {isCreateModalOpen && isLaundryVertical && (
+        <CreateLaundryOrderModal
+          workspaceId={activeWorkspaceId}
+          settings={laundrySettings}
+          onClose={handleCloseCreateModal}
+          onCreated={() => {
+            queryClient.invalidateQueries({ queryKey: queryKeys.salesOrders });
+            queryClient.invalidateQueries({ queryKey: ["laundry"] });
+            handleCloseCreateModal();
+          }}
+        />
+      )}
+      {isCreateModalOpen && !isLaundryVertical && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200"
           onClick={(e) => {
