@@ -20,10 +20,19 @@ import {
   MapPin,
   ExternalLink,
   MessageSquare,
+  Printer,
 } from "lucide-react";
 import { sendTextMessage } from "../../../../features/messages/message.api";
 import { getPerson } from "../../../../features/people/people.api";
-import { getInvoices, getInvoiceSettings } from "../../../../lib/api/sales-api";
+import {
+  createInvoiceFromSalesOrder,
+  getInvoices,
+  getInvoiceSettings,
+  issueInvoice,
+  type InvoiceItem,
+} from "../../../../lib/api/sales-api";
+import { InvoicePrintPreviewModal } from "../../../../components/sales/InvoicePrintPreviewModal";
+import { mapInvoiceSettingsToDocumentProps } from "../../../../lib/utils/invoice-settings-mapper";
 import { buildGoogleMapsUrl, formatCustomerAddress } from "../../../../lib/utils/google-maps-link";
 import {
   useLaundryDashboard,
@@ -38,6 +47,7 @@ import {
   updateLaundryPriority,
   updateLaundryDraft,
   cancelLaundryOrder,
+  type LaundryOrder,
 } from "../../../../features/laundry/laundry-api";
 import { CreateLaundryOrderModal } from "../../../../features/laundry/CreateLaundryOrderModal";
 import { LaundryStageNav } from "../../../../features/laundry/LaundryStageNav";
@@ -58,6 +68,7 @@ import {
   type DcDraftItem,
 } from "../../../../features/laundry/DcItemsEditor";
 import { useWorkspace } from "../../../../lib/workspace/workspace-context";
+import { useWorkspaceModules } from "../../../../lib/workspace/use-workspace-modules";
 
 type StageTab = "ACTIVE" | "NEW" | "WASHING" | "READY" | "DONE";
 type DayFilter = "ALL" | "LATE" | "TODAY" | "TOMORROW" | "DATE";
@@ -73,9 +84,29 @@ const DAY_GROUP_HEADER_CLASS: Record<"late" | "today" | "tomorrow" | "later", st
 const STAGE_STEPS = ["Received", "Washing", "Ready", "Completed"];
 
 export default function LaundryOrdersPage() {
-  const { activeWorkspaceId: workspaceId } = useWorkspace();
+  const { activeWorkspaceId: workspaceId, activeMembership } = useWorkspace();
+  const { isConfirmed: isModulesConfirmed, isModuleEnabled } = useWorkspaceModules();
   const searchParams = useSearchParams();
   const qc = useQueryClient();
+
+  const hasSales = isModulesConfirmed && isModuleEnabled("sales");
+  const salesLevel =
+    !activeMembership || activeMembership.role === "owner" || activeMembership.accessMode !== "RESTRICTED"
+      ? activeMembership?.role === "viewer"
+        ? "READ"
+        : "WRITE"
+      : activeMembership.permissions?.["sales.invoices"] ??
+        activeMembership.permissions?.["sales.*"] ??
+        activeMembership.permissions?.["sales.billing"] ??
+        "NONE";
+  const canReadInvoices = hasSales && (salesLevel === "READ" || salesLevel === "WRITE");
+  const canWriteInvoices = hasSales && salesLevel === "WRITE";
+  const canConfirmLaundryOrder =
+    !activeMembership || activeMembership.role === "owner" || activeMembership.accessMode !== "RESTRICTED"
+      ? activeMembership?.role !== "viewer"
+      : (activeMembership.permissions?.["laundry.orders"] ??
+          activeMembership.permissions?.["laundry.*"] ??
+          "NONE") === "WRITE";
 
   const [stageTab, setStageTab] = useState<StageTab>("ACTIVE");
   const [dayFilter, setDayFilter] = useState<DayFilter>("ALL");
@@ -88,6 +119,7 @@ export default function LaundryOrdersPage() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showMoreOptions, setShowMoreOptions] = useState(false);
+  const [previewInvoice, setPreviewInvoice] = useState<InvoiceItem | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   useEffect(() => {
@@ -176,7 +208,7 @@ export default function LaundryOrdersPage() {
   const { data: orderInvoicesData } = useQuery({
     queryKey: ["laundry", workspaceId, "order-invoice", salesOrderId],
     queryFn: () => getInvoices({ salesOrderId: salesOrderId!, limit: 5 }),
-    enabled: Boolean(workspaceId && salesOrderId),
+    enabled: Boolean(workspaceId && salesOrderId && canReadInvoices),
   });
   const activeInvoice =
     (orderInvoicesData?.data || []).find((inv) => inv.status === "ISSUED" || inv.status === "DRAFT") || null;
@@ -184,8 +216,9 @@ export default function LaundryOrdersPage() {
   const { data: invoiceSettings } = useQuery({
     queryKey: ["invoice-settings", workspaceId],
     queryFn: () => getInvoiceSettings(),
-    enabled: Boolean(workspaceId && detail?.salesOrder),
+    enabled: Boolean(workspaceId && canReadInvoices),
   });
+  const docProps = mapInvoiceSettingsToDocumentProps(invoiceSettings);
 
   const selectedCustomerId = detail?.order?.customer?.customerId;
   const selectedCustomerType = detail?.order?.customer?.customerType;
@@ -357,9 +390,72 @@ export default function LaundryOrdersPage() {
     },
   });
 
+  const printInvoiceMutation = useMutation({
+    mutationFn: async (targetOrder: LaundryOrder) => {
+      let soId = targetOrder.salesOrderId || null;
+      if (!soId || targetOrder.pricingStatus !== "CONFIRMED") {
+        const res = await confirmLaundryPrice(targetOrder._id, {
+          commandId: crypto.randomUUID(),
+          expectedRevision: targetOrder.revision,
+        });
+        soId = res?.order?.salesOrderId || res?.salesOrder?._id || null;
+      }
+      if (!soId) throw new Error("Failed to prepare invoice");
+
+      const existing = await getInvoices({ salesOrderId: soId, limit: 5 });
+      let inv =
+        (existing.data || []).find((row) => row.status === "ISSUED" || row.status === "DRAFT") || null;
+      if (!inv) {
+        try {
+          inv = await createInvoiceFromSalesOrder(soId);
+        } catch (err: any) {
+          if (err?.response?.status !== 409) throw err;
+          const retry = await getInvoices({ salesOrderId: soId, limit: 5 });
+          inv =
+            (retry.data || []).find((row) => row.status === "ISSUED" || row.status === "DRAFT") || null;
+          if (!inv) throw err;
+        }
+      }
+      if (inv.status === "DRAFT") {
+        inv = await issueInvoice(inv._id);
+      }
+      return inv;
+    },
+    onSuccess: (inv) => {
+      setPreviewInvoice(inv);
+      invalidate();
+      qc.invalidateQueries({ queryKey: ["invoices"] });
+    },
+    onError: (err: any) =>
+      setFeedback({
+        text: err?.response?.data?.message || err?.message || "Could not prepare invoice",
+        isError: true,
+      }),
+  });
+
+  const handleOpenInvoicePrint = (targetOrder: LaundryOrder) => {
+    if (
+      activeInvoice &&
+      targetOrder.salesOrderId &&
+      activeInvoice.salesOrderId === targetOrder.salesOrderId &&
+      activeInvoice.status === "ISSUED"
+    ) {
+      setPreviewInvoice(activeInvoice);
+      return;
+    }
+    printInvoiceMutation.mutate(targetOrder);
+  };
+
   const counts = dashboard?.counts;
   const order = detail?.order;
   const lifecycleMeta = order ? LIFECYCLE_UI[order.lifecycle] : null;
+  const canPrintSelectedOrderInvoice = Boolean(
+    order &&
+      ["RECEIVED", "PROCESSING", "READY", "PARTIALLY_HANDED_OVER", "COMPLETED"].includes(order.lifecycle) &&
+      (activeInvoice?.status === "ISSUED"
+        ? canReadInvoices
+        : canWriteInvoices && (Boolean(order.salesOrderId) || canConfirmLaundryOrder)),
+  );
 
   return (
     <div className="p-6 space-y-5 max-w-7xl mx-auto">
@@ -1025,6 +1121,21 @@ export default function LaundryOrdersPage() {
                     </>
                   );
                 })()}
+                {canPrintSelectedOrderInvoice && order && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenInvoicePrint(order)}
+                    disabled={printInvoiceMutation.isPending}
+                    className="mt-2 w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[#006948]/30 bg-background hover:bg-muted px-3.5 py-2 text-xs font-semibold text-[#006948] disabled:opacity-50"
+                  >
+                    {printInvoiceMutation.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Printer className="h-3.5 w-3.5" />
+                    )}
+                    {printInvoiceMutation.isPending ? "Preparing Invoice..." : "Print Invoice"}
+                  </button>
+                )}
               </div>
 
               {/* SINGLE CLEAR NEXT STEP */}
@@ -1385,8 +1496,33 @@ export default function LaundryOrdersPage() {
             setFeedback({ text: `Order ${created.orderNumber} created!` });
             invalidate();
           }}
+          onPrintInvoice={
+            canWriteInvoices && canConfirmLaundryOrder
+              ? (created) => {
+                  setShowCreate(false);
+                  setSelectedOrderId(created._id);
+                  setFeedback({ text: `Order ${created.orderNumber} created!` });
+                  invalidate();
+                  printInvoiceMutation.mutate(created);
+                }
+              : undefined
+          }
         />
       )}
+
+      <InvoicePrintPreviewModal
+        isOpen={Boolean(previewInvoice)}
+        invoice={previewInvoice}
+        onClose={() => setPreviewInvoice(null)}
+        onInvoiceUpdated={(updated) => {
+          setPreviewInvoice(updated);
+          invalidate();
+          qc.invalidateQueries({ queryKey: ["invoices"] });
+        }}
+        businessInfo={docProps.businessInfo}
+        paymentInstructions={docProps.paymentInstructions}
+        design={docProps.design}
+      />
     </div>
   );
 }

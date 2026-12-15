@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Camera, Calendar, Check, ChevronDown, ChevronUp, FileText, Minus, Plus, Search, Store, Tag, Trash2, Truck, UserPlus, X, Zap } from "lucide-react";
+import { Camera, Calendar, Check, ChevronDown, ChevronUp, FileText, Minus, Plus, Printer, Search, Store, Tag, Trash2, Truck, UserPlus, X, Zap } from "lucide-react";
 import {
   createLaundryOrder,
   receiveLaundryOrder,
@@ -101,11 +101,13 @@ export function CreateLaundryOrderModal({
   settings,
   onClose,
   onCreated,
+  onPrintInvoice,
 }: {
   workspaceId: string | null;
   settings?: LaundrySettings;
   onClose: () => void;
   onCreated: (order: LaundryOrder) => void;
+  onPrintInvoice?: (order: LaundryOrder) => void;
 }) {
   const [customerType, setCustomerType] = useState<"PERSON" | "COMPANY">("PERSON");
   const [customerSearch, setCustomerSearch] = useState("");
@@ -208,6 +210,7 @@ export function CreateLaundryOrderModal({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [createdOrder, setCreatedOrder] = useState<LaundryOrder | null>(null);
 
   const { data: customersData = [], isLoading: loadingCustomers } = useQuery({
     queryKey: ["customer-picker", workspaceId, customerType, customerSearch],
@@ -418,6 +421,13 @@ export function CreateLaundryOrderModal({
     },
     onSuccess: (order) => {
       setFormError(null);
+      if (
+        onPrintInvoice &&
+        ["RECEIVED", "PROCESSING", "READY", "PARTIALLY_HANDED_OVER", "COMPLETED"].includes(order.lifecycle)
+      ) {
+        setCreatedOrder(order);
+        return;
+      }
       onCreated(order);
     },
     onError: (err: any) => {
@@ -495,6 +505,62 @@ export function CreateLaundryOrderModal({
   })();
 
   const isWalkIn = arrivalMethod === "COUNTER_DROP_OFF" && returnMethod === "COUNTER_COLLECTION";
+
+  if (createdOrder) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6">
+        <div className="w-full max-w-md rounded-2xl bg-card border shadow-xl overflow-hidden">
+          <div className="flex items-center justify-between px-6 py-4 border-b">
+            <h2 className="text-lg font-bold tracking-tight">Order Created</h2>
+            <button
+              type="button"
+              onClick={() => onCreated(createdOrder)}
+              aria-label="Close"
+              className="rounded-xl p-2 hover:bg-muted text-muted-foreground"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="p-6 space-y-4">
+            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                <Check className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <div className="font-bold text-foreground">#{createdOrder.orderNumber}</div>
+                <div className="text-sm text-muted-foreground truncate">
+                  {createdOrder.customer?.displayName}
+                  {createdOrder.promisedReturnAt
+                    ? ` · Ready ${formatHumanDate(createdOrder.promisedReturnAt)}`
+                    : ""}
+                </div>
+              </div>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Want to print an invoice for this order now?
+            </p>
+          </div>
+          <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t bg-card">
+            <button
+              type="button"
+              onClick={() => onCreated(createdOrder)}
+              className="rounded-lg border px-4 py-2.5 text-sm font-medium hover:bg-muted/50"
+            >
+              Done
+            </button>
+            <button
+              type="button"
+              onClick={() => onPrintInvoice?.(createdOrder)}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#006948] hover:bg-[#00855d] px-5 py-2.5 text-sm font-semibold text-white"
+            >
+              <Printer className="h-4 w-4" />
+              Print Invoice
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6">
