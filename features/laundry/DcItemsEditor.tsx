@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { Minus, Plus, Search, Trash2, X } from "lucide-react";
 import type { LaundryOrder, LaundrySettings } from "./laundry-api";
 
 export interface DcDraftItem {
@@ -18,8 +19,36 @@ export function getDcRateKey(rate: DcRateEntry, fallbackIdx = 0): string {
   return rate.itemId || rate.productVariantId || `dc-${fallbackIdx}`;
 }
 
+export function filterDcRates(rates: DcRateEntry[], query: string) {
+  const normalized = query.trim().toLowerCase();
+  return rates
+    .map((rate, idx) => ({ rate, dcKey: getDcRateKey(rate, idx) }))
+    .filter(({ rate }) => !normalized || rate.label.toLowerCase().includes(normalized));
+}
+
+export function pickDcItem(items: DcDraftItem[], dcKey: string): DcDraftItem[] {
+  const existingIdx = items.findIndex((it) => it.dcVariantId === dcKey);
+  if (existingIdx >= 0) {
+    const currentPieces = Math.max(1, Number(items[existingIdx].dcPieces || 1));
+    return items.map((row, i) =>
+      i === existingIdx ? { ...row, dcPieces: String(currentPieces + 1) } : row
+    );
+  }
+  const emptyIdx = items.findIndex((it) => !it.dcVariantId);
+  const nextRow: DcDraftItem = {
+    dcVariantId: dcKey,
+    dcPieces: "1",
+    customRate: "",
+    overrideReason: "",
+  };
+  if (emptyIdx >= 0) {
+    return items.map((row, i) => (i === emptyIdx ? nextRow : row));
+  }
+  return [...items, nextRow];
+}
+
 export function findDcRate(settings: LaundrySettings | undefined, key: string): DcRateEntry | undefined {
-  if (!settings?.dcItemRates?.length) return undefined;
+  if (!key || !settings?.dcItemRates?.length) return undefined;
   return (
     settings.dcItemRates.find((r, i) => getDcRateKey(r, i) === key) ||
     settings.dcItemRates[0]
@@ -113,6 +142,20 @@ export function DcItemsEditor({
   allowPriceOverride?: boolean;
   compact?: boolean;
 }) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, []);
+
   const rates = settings?.dcItemRates || [];
   if (rates.length === 0) {
     return (
@@ -128,12 +171,102 @@ export function DcItemsEditor({
   const usedKeys = new Set(items.map((it) => it.dcVariantId).filter(Boolean));
   const canAddMore = rates.some((r, i) => !usedKeys.has(getDcRateKey(r, i)));
 
+  const filteredRates = filterDcRates(rates, searchQuery);
+
+  const showSearchResults = searchOpen || searchQuery.trim().length > 0 || items.length === 0;
+
   const updateRow = (rowIdx: number, patch: Partial<DcDraftItem>) => {
     onChange(items.map((row, i) => (i === rowIdx ? { ...row, ...patch } : row)));
   };
 
+  const handlePickFromSearch = (dcKey: string) => {
+    onChange(pickDcItem(items, dcKey));
+    setSearchQuery("");
+    setSearchOpen(false);
+  };
+
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
+      <div ref={searchBoxRef} className="space-y-1.5">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <input
+            type="text"
+            value={searchQuery}
+            onFocus={() => setSearchOpen(true)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setSearchOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setSearchQuery("");
+                setSearchOpen(false);
+              }
+            }}
+            placeholder="Search dry clean items (e.g. Shirt, Saree, Blazer)..."
+            aria-label="Search dry clean items"
+            className={`w-full rounded-xl border bg-background pl-9 pr-8 ${
+              compact ? "py-1.5 text-xs" : "py-2.5 text-sm"
+            }`}
+          />
+          {(searchQuery || (searchOpen && items.length > 0)) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setSearchOpen(false);
+              }}
+              aria-label="Clear dry clean search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {showSearchResults && (
+          <div className="max-h-52 overflow-y-auto rounded-xl border bg-background divide-y shadow-sm">
+            {filteredRates.length === 0 ? (
+              <div className="px-3 py-2.5 text-xs text-muted-foreground">
+                No matching dry clean item found.
+              </div>
+            ) : (
+              filteredRates.map(({ rate, dcKey }) => {
+                const existing = items.find((it) => it.dcVariantId === dcKey);
+                const existingPieces = existing ? Math.max(1, Number(existing.dcPieces || 1)) : null;
+                return (
+                  <button
+                    key={dcKey}
+                    type="button"
+                    onClick={() => handlePickFromSearch(dcKey)}
+                    className={`w-full flex items-center justify-between gap-2 px-3 text-left hover:bg-muted/60 transition-colors ${
+                      compact ? "py-1.5 text-xs" : "py-2.5 text-sm"
+                    }`}
+                  >
+                    <span className="font-medium text-foreground truncate">{rate.label}</span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs font-semibold text-muted-foreground">
+                        ₹{rate.ratePerPiece}/pc
+                      </span>
+                      {existingPieces != null ? (
+                        <span className="rounded-md bg-primary/10 text-primary px-2 py-0.5 text-[11px] font-semibold">
+                          Added ({existingPieces}) +1
+                        </span>
+                      ) : (
+                        <span className="rounded-md border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground">
+                          + Add
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
       {items.map((item, rowIdx) => {
         const piecesNum = Math.max(1, Number(item.dcPieces || 1));
         const matchedRate = findDcRate(settings, item.dcVariantId);
@@ -212,16 +345,14 @@ export function DcItemsEditor({
                 </div>
               )}
 
-              {items.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => onChange(items.filter((_, i) => i !== rowIdx))}
-                  aria-label="Remove item"
-                  className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg shrink-0"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => onChange(items.filter((_, i) => i !== rowIdx))}
+                aria-label="Remove item"
+                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg shrink-0"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
 
             {isModified && (
@@ -248,14 +379,16 @@ export function DcItemsEditor({
         );
       })}
 
-      <button
-        type="button"
-        disabled={!canAddMore}
-        onClick={() => onChange([...items, createDefaultDcItem(settings, usedKeys)])}
-        className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
-      >
-        <Plus className="h-3.5 w-3.5" /> Add Item
-      </button>
+      {items.length > 0 && (
+        <button
+          type="button"
+          disabled={!canAddMore}
+          onClick={() => onChange([...items, createDefaultDcItem(settings, usedKeys)])}
+          className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
+        >
+          <Plus className="h-3.5 w-3.5" /> Add Item
+        </button>
+      )}
     </div>
   );
 }

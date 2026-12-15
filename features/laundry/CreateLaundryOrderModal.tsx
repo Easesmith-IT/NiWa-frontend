@@ -13,7 +13,6 @@ import {
 import { defaultReadyByInput, formatHumanDate, getServiceLabel } from "./laundry-labels";
 import {
   DcItemsEditor,
-  createDefaultDcItem,
   findDcRate,
   toDcItemPayloads,
   type DcDraftItem,
@@ -197,7 +196,7 @@ export function CreateLaundryOrderModal({
       weight: "",
       garmentCount: "",
       garmentNote: "",
-      dcItems: [createDefaultDcItem(settings)],
+      dcItems: [],
       isUrgent: false,
       customRate: "",
       overrideReason: "",
@@ -563,9 +562,9 @@ export function CreateLaundryOrderModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6">
-      <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-card border shadow-xl overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b shrink-0">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
+      <div className="w-[95vw] sm:w-[80vw] max-w-[1600px] min-h-[80vh] max-h-[90vh] flex flex-col rounded-2xl bg-card border shadow-xl overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 sm:px-8 sm:py-5 border-b shrink-0">
           <div>
             <h2 className="text-xl font-bold tracking-tight">New Laundry Order</h2>
             <p className="text-xs text-muted-foreground mt-0.5">Tap each step below, then tap Save Order.</p>
@@ -580,14 +579,14 @@ export function CreateLaundryOrderModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6">
           {formError && (
             <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm font-medium text-rose-700">
               {formError}
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-sm items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 text-sm items-start">
             <div className="lg:col-span-5 space-y-5">
           {/* STEP 1: Customer */}
           <div className="space-y-2.5">
@@ -1043,7 +1042,7 @@ export function CreateLaundryOrderModal({
                       weight: "",
                       garmentCount: "",
                       garmentNote: "",
-                      dcItems: [createDefaultDcItem(settings)],
+                      dcItems: [],
                       isUrgent: false,
                       customRate: "",
                       overrideReason: "",
@@ -1087,10 +1086,7 @@ export function CreateLaundryOrderModal({
                                     ? {
                                         ...row,
                                         code,
-                                        dcItems:
-                                          code === "DC" && row.dcItems.length === 0
-                                            ? [createDefaultDcItem(settings)]
-                                            : row.dcItems,
+                                        dcItems: row.dcItems,
                                         customRate: "",
                                         overrideReason: "",
                                       }
@@ -1557,7 +1553,7 @@ export function CreateLaundryOrderModal({
         </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-t bg-card shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 sm:px-8 border-t bg-card shrink-0">
           <div className="text-xs text-muted-foreground">
             {missingRequirements.length > 0 ? missingRequirements[0] : "Ready to save"}
           </div>
