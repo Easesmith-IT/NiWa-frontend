@@ -381,10 +381,18 @@ export default function TodayPage() {
       ) : null}
 
       {isWhatsAppStatusKnown && !hasConnectedWhatsApp ? (
-        <div className="flex flex-col gap-2 rounded-xl border border-[#E4E4E7] bg-white px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#24272A] dark:bg-[#121416]">
-          <p className="text-xs text-muted-foreground">{copy.today.manualModeDesc}</p>
+        <div className="flex flex-col gap-2.5 rounded-xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50 via-teal-50/60 to-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-emerald-900/50 dark:from-emerald-950/40 dark:via-teal-950/20 dark:to-[#121416]">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300">
+              <MessageSquareText className="h-4 w-4" />
+            </span>
+            <p className="text-xs font-medium text-foreground">{copy.today.manualModeDesc}</p>
+          </div>
           {canManage ? (
-            <Link className="shrink-0 text-xs font-semibold text-[#176B4D] hover:underline dark:text-[#63B592]" href="/settings?tab=whatsapp">
+            <Link
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover"
+              href="/settings?tab=whatsapp"
+            >
               {copy.actions.connectWhatsapp} →
             </Link>
           ) : null}

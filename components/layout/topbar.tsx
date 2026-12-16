@@ -10,7 +10,7 @@ import { clearActiveWorkspaceId } from "../../lib/workspace/workspace-state";
 import { disconnectCampaignSocket } from "../../features/campaigns/campaign.realtime";
 import { logout } from "../../features/auth";
 import { Button } from "../ui/button";
-import { getRouteBreadcrumb } from "./navigation";
+import { getGroupAccentClasses, getRouteBreadcrumb } from "./navigation";
 import { ThemeSwitcher } from "./theme-switcher";
 
 interface TopbarProps {
@@ -44,6 +44,7 @@ export const Topbar = ({
 
   const breadcrumb = getRouteBreadcrumb(pathname);
   const RouteIcon = breadcrumb.item.icon;
+  const groupAccent = getGroupAccentClasses(breadcrumb.groupLabel);
 
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#E4E4E7] bg-white px-4 transition-colors dark:border-[#24272A] dark:bg-[#121416] md:px-5 lg:px-6">
@@ -67,7 +68,9 @@ export const Topbar = ({
             href={breadcrumb.item.href}
             title={breadcrumb.item.description}
           >
-            <RouteIcon className="h-3.5 w-3.5 shrink-0 text-[#176B4D] dark:text-[#3B9B77]" />
+            <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${groupAccent.iconBg}`}>
+              <RouteIcon className="h-3.5 w-3.5 shrink-0" />
+            </span>
             <span className="truncate">{breadcrumb.item.label}</span>
           </Link>
           {breadcrumb.isDetailSubpage ? (
@@ -111,9 +114,10 @@ export const Topbar = ({
         >
           <Search className="h-4 w-4" />
         </Button>
-        <div className="hidden items-center gap-1.5 rounded-md border border-[#E4E4E7] bg-[#FAFAFA] px-2.5 py-1 text-xs text-muted-foreground dark:border-[#303438] dark:bg-[#17191B] sm:flex">
-          <Wifi className="h-3.5 w-3.5 text-[#16803C] dark:text-[#3FA66F]" />
-          <span className="font-medium text-[12px] text-[#52525B] dark:text-[#B4B7BA]">API Live</span>
+        <div className="hidden items-center gap-1.5 rounded-full border border-success-border bg-success-soft px-2.5 py-1 text-xs sm:flex">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <Wifi className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300" />
+          <span className="font-medium text-[12px] text-emerald-800 dark:text-emerald-200">API Live</span>
         </div>
         <ThemeSwitcher />
         <Button className="h-8 rounded-md px-3 text-xs font-medium" onClick={handleLogout} size="sm" type="button" variant="secondary">

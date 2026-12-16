@@ -14,6 +14,8 @@ import {
   ShoppingBag,
   Target,
 } from "lucide-react";
+import { CustomerAvatar } from "../../../components/ui/customer-avatar";
+import { StatusPill, STATUS_PILL_CLASSES } from "../../../components/ui/status-pill";
 import type {
   AttentionItem,
   KpiCardData,
@@ -54,40 +56,49 @@ const KPI_ICON_MAP = {
 };
 
 const TONE_PILL_CLASSES: Record<WorkRow["statusTone"], string> = {
-  info: "bg-[#EFF6FF] text-[#1E40AF] dark:bg-[#172554] dark:text-[#93C5FD]",
-  warning: "bg-[#FEF3C7] text-[#78350F] dark:bg-[#3A280F] dark:text-[#FCD34D]",
-  success: "bg-[#E8F5F0] text-[#0B4632] dark:bg-[#13251E] dark:text-[#63B592]",
-  danger: "bg-[#FEE2E2] text-[#991B1B] dark:bg-[#3F1616] dark:text-[#FCA5A5]",
-  neutral: "bg-[#F1F5F9] text-[#0F172A] dark:bg-[#1E2226] dark:text-[#E4E4E7]",
+  info: STATUS_PILL_CLASSES.info,
+  warning: STATUS_PILL_CLASSES.warning,
+  success: STATUS_PILL_CLASSES.success,
+  danger: STATUS_PILL_CLASSES.danger,
+  neutral: STATUS_PILL_CLASSES.neutral,
+};
+
+const KPI_SURFACE_TONE: Record<NonNullable<KpiCardData["badgeTone"]> | "default", string> = {
+  success: "border-emerald-200/75 bg-gradient-to-br from-emerald-50/55 via-white to-white hover:border-emerald-400 dark:border-emerald-900/50 dark:from-emerald-950/20 dark:via-[#121416] dark:to-[#121416]",
+  warning: "border-amber-200/85 bg-gradient-to-br from-amber-50/70 via-white to-white hover:border-amber-400 dark:border-amber-900/50 dark:from-amber-950/25 dark:via-[#121416] dark:to-[#121416]",
+  danger: "border-rose-200/85 bg-gradient-to-br from-rose-50/70 via-white to-white hover:border-rose-400 dark:border-rose-900/50 dark:from-rose-950/25 dark:via-[#121416] dark:to-[#121416]",
+  neutral: "border-[#E2E8F0] bg-white hover:border-primary/50 dark:border-[#292C2F] dark:bg-[#121416]",
+  default: "border-[#E2E8F0] bg-white hover:border-primary/50 dark:border-[#292C2F] dark:bg-[#121416]",
 };
 
 export function KpiCard({ item }: { item: KpiCardData }) {
   const { Icon, boxClass } = KPI_ICON_MAP[item.icon];
-  const badgeColor =
+  const surfaceClass = KPI_SURFACE_TONE[item.badgeTone ?? "default"];
+  const badgePillClass =
     item.badgeTone === "success"
-      ? "text-[#157454] dark:text-[#63B592]"
+      ? STATUS_PILL_CLASSES.success
       : item.badgeTone === "warning"
-        ? "text-[#B45309] dark:text-[#FCD34D]"
+        ? STATUS_PILL_CLASSES.warning
         : item.badgeTone === "danger"
-          ? "text-[#DC2626] dark:text-[#FCA5A5]"
-          : "text-muted-foreground";
+          ? STATUS_PILL_CLASSES.danger
+          : STATUS_PILL_CLASSES.neutral;
 
   const content = (
-    <article className="h-full rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-subtle transition-colors hover:border-[#157454] dark:border-[#292C2F] dark:bg-[#121416] flex flex-col justify-between gap-3">
+    <article className={`h-full rounded-xl border p-4 shadow-subtle transition-all duration-150 hover:-translate-y-0.5 hover:shadow-floating flex flex-col justify-between gap-3 ${surfaceClass}`}>
       <header className="flex items-center justify-between gap-2">
         <span className="text-[13px] font-medium text-muted-foreground">{item.label}</span>
-        <span className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${boxClass}`}>
+        <span className={`inline-flex h-8 w-8 items-center justify-center rounded-lg shadow-xs ${boxClass}`}>
           <Icon className="h-4 w-4" />
         </span>
       </header>
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1.5">
         <p className="text-[26px] font-bold leading-8 tracking-tight text-foreground tabular-nums">
           {item.value}
         </p>
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs text-muted-foreground truncate">{item.subtitle}</span>
           {item.badgeText ? (
-            <span className={`text-[11px] font-medium tabular-nums shrink-0 ${badgeColor}`}>
+            <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums shrink-0 ${badgePillClass}`}>
               {item.badgeText}
             </span>
           ) : null}
@@ -122,13 +133,22 @@ export function NeedsAttentionCard({ items }: { items: AttentionItem[] }) {
     return "bg-[#EFF6FF] text-[#1E40AF] dark:bg-[#172554] dark:text-[#93C5FD]";
   };
 
+  const actionPillFor = (tone: AttentionItem["tone"]) => {
+    if (tone === "danger") return "border-danger-border bg-danger-soft text-rose-800 hover:bg-rose-100 dark:text-rose-200 dark:hover:bg-rose-950/60";
+    if (tone === "warning") return "border-warning-border bg-warning-soft text-amber-800 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-950/60";
+    return "border-info-border bg-info-soft text-blue-700 hover:bg-blue-100 dark:text-blue-200 dark:hover:bg-blue-950/60";
+  };
+
   return (
     <article className="lg:col-span-4 rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-subtle dark:border-[#292C2F] dark:bg-[#121416] flex flex-col gap-3">
       <header className="flex items-center justify-between gap-2">
         <h2 className="text-[15px] font-semibold text-foreground">Needs attention</h2>
-        <span className="inline-flex items-center rounded-full bg-[#FEE2E2] px-2.5 py-0.5 text-[11px] font-medium text-[#991B1B] tabular-nums dark:bg-[#3F1616] dark:text-[#FCA5A5]">
-          {totalBadge} {totalBadge === 1 ? "item" : "items"}
-        </span>
+        <StatusPill
+          dot={totalBadge > 0}
+          label={`${totalBadge} ${totalBadge === 1 ? "item" : "items"}`}
+          pulse={totalBadge > 0}
+          tone={totalBadge > 0 ? "danger" : "success"}
+        />
       </header>
 
       <div className="flex flex-col divide-y divide-[#E2E8F0] dark:divide-[#292C2F]">
@@ -146,7 +166,7 @@ export function NeedsAttentionCard({ items }: { items: AttentionItem[] }) {
                 </div>
               </div>
               <Link
-                className="shrink-0 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-[#157454] dark:border-[#292C2F] dark:bg-[#17191B]"
+                className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${actionPillFor(item.tone)}`}
                 href={item.href}
               >
                 {item.actionLabel}
@@ -225,17 +245,23 @@ export function TodaysWorkCard({
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#292C2F]">
                 {activeTab.rows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="py-2.5 pr-3 text-[13px] text-foreground">{row.customer}</td>
-                    <td className="py-2.5 px-3 text-xs font-medium text-muted-foreground tabular-nums">{row.code}</td>
+                  <tr className="transition-colors hover:bg-surface-secondary/70" key={row.id}>
+                    <td className="py-2.5 pr-3 text-[13px] font-medium text-foreground">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <CustomerAvatar name={row.customer} size="sm" />
+                        <span className="truncate">{row.customer}</span>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-xs font-mono font-medium text-muted-foreground tabular-nums">{row.code}</td>
                     <td className="py-2.5 px-3 text-[13px] text-foreground tabular-nums">{row.timeLabel}</td>
                     <td className="py-2.5 px-3">
-                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${TONE_PILL_CLASSES[row.statusTone]}`}>
-                        {row.statusLabel}
-                      </span>
+                      <StatusPill label={row.statusLabel} tone={row.statusTone} />
                     </td>
                     <td className="py-2.5 pl-3 text-right">
-                      <Link className="text-xs font-medium text-[#157454] hover:underline dark:text-[#63B592]" href={row.href}>
+                      <Link
+                        className="inline-flex items-center rounded-full bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft-hover dark:text-emerald-300"
+                        href={row.href}
+                      >
                         {row.actionLabel}
                       </Link>
                     </td>
@@ -245,9 +271,9 @@ export function TodaysWorkCard({
             </table>
           </div>
         ) : (
-          <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-[#E2E8F0] py-8 text-xs text-muted-foreground dark:border-[#292C2F]">
-            <CheckCircle2 className="h-4 w-4 text-[#157454]" />
-            <span>No pending items in this queue right now.</span>
+          <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-success-border bg-success-soft/40 py-8 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <span>All caught up! No pending items in this queue right now.</span>
           </div>
         )}
       </div>

@@ -594,6 +594,90 @@ export const routeMeta = new Map(
   ].map((item) => [item.href, item]),
 );
 
+export type GroupAccentTone = "emerald" | "violet" | "indigo" | "blue" | "amber" | "cyan" | "whatsapp" | "neutral";
+
+const GROUP_ACCENT_STYLES: Record<GroupAccentTone, { iconBg: string; iconText: string; activeBg: string; activeText: string; bar: string }> = {
+  emerald: {
+    iconBg: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300",
+    iconText: "text-emerald-600 dark:text-emerald-400",
+    activeBg: "bg-emerald-50/90 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200",
+    activeText: "text-emerald-700 dark:text-emerald-300",
+    bar: "bg-emerald-600 dark:bg-emerald-400",
+  },
+  whatsapp: {
+    iconBg: "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-300",
+    iconText: "text-green-600 dark:text-green-400",
+    activeBg: "bg-green-50/90 text-green-900 dark:bg-green-950/60 dark:text-green-200",
+    activeText: "text-green-700 dark:text-green-300",
+    bar: "bg-green-600 dark:bg-green-400",
+  },
+  violet: {
+    iconBg: "bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300",
+    iconText: "text-violet-600 dark:text-violet-400",
+    activeBg: "bg-violet-50/90 text-violet-900 dark:bg-violet-950/60 dark:text-violet-200",
+    activeText: "text-violet-700 dark:text-violet-300",
+    bar: "bg-violet-600 dark:bg-violet-400",
+  },
+  indigo: {
+    iconBg: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300",
+    iconText: "text-indigo-600 dark:text-indigo-400",
+    activeBg: "bg-indigo-50/90 text-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-200",
+    activeText: "text-indigo-700 dark:text-indigo-300",
+    bar: "bg-indigo-600 dark:bg-indigo-400",
+  },
+  blue: {
+    iconBg: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300",
+    iconText: "text-blue-600 dark:text-blue-400",
+    activeBg: "bg-blue-50/90 text-blue-900 dark:bg-blue-950/60 dark:text-blue-200",
+    activeText: "text-blue-700 dark:text-blue-300",
+    bar: "bg-blue-600 dark:bg-blue-400",
+  },
+  amber: {
+    iconBg: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
+    iconText: "text-amber-600 dark:text-amber-400",
+    activeBg: "bg-amber-50/90 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200",
+    activeText: "text-amber-700 dark:text-amber-300",
+    bar: "bg-amber-600 dark:bg-amber-400",
+  },
+  cyan: {
+    iconBg: "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-300",
+    iconText: "text-cyan-600 dark:text-cyan-400",
+    activeBg: "bg-cyan-50/90 text-cyan-900 dark:bg-cyan-950/60 dark:text-cyan-200",
+    activeText: "text-cyan-700 dark:text-cyan-300",
+    bar: "bg-cyan-600 dark:bg-cyan-400",
+  },
+  neutral: {
+    iconBg: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800/70 dark:text-zinc-300",
+    iconText: "text-zinc-600 dark:text-zinc-400",
+    activeBg: "bg-primary-soft text-primary dark:bg-primary-soft dark:text-emerald-300",
+    activeText: "text-primary dark:text-emerald-300",
+    bar: "bg-primary dark:bg-emerald-400",
+  },
+};
+
+const GROUP_LABEL_TONE: Record<string, GroupAccentTone> = {
+  Workspace: "emerald",
+  "CRM & Customers": "violet",
+  Laundry: "indigo",
+  Sales: "blue",
+  "Catalog & Stock": "amber",
+  Purchasing: "amber",
+  Finance: "emerald",
+  Attendance: "cyan",
+  WhatsApp: "whatsapp",
+  Automation: "whatsapp",
+  Campaigns: "whatsapp",
+  Settings: "neutral",
+};
+
+/**
+ * Returns semantic accent classes for a navigation group so modules are visually distinct.
+ */
+export function getGroupAccentClasses(groupLabel: string) {
+  const tone = GROUP_LABEL_TONE[groupLabel] ?? "neutral";
+  return GROUP_ACCENT_STYLES[tone];
+}
+
 export interface RouteBreadcrumb {
   groupLabel: string;
   item: NavigationItem;

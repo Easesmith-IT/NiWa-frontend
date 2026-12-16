@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { TrendPoint } from "../dashboard-view-model";
 
 function pickTickIndices(length: number, maxTicks = 6): number[] {
@@ -46,6 +47,7 @@ export function SalesTrendChart({
   points: TrendPoint[];
   symbol: string;
 }) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const maxRaw = Math.max(0, ...points.map((p) => p.value));
   const yMax = niceMax(maxRaw, 3);
   const left = 46;
@@ -101,8 +103,15 @@ export function SalesTrendChart({
         >
           <defs>
             <linearGradient id="niwaSalesAreaGrad" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="#157454" stopOpacity="0.18" />
-              <stop offset="100%" stopColor="#157454" stopOpacity="0.01" />
+              <stop offset="0%" stopColor="#157454" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#157454" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+
+          <defs>
+            <linearGradient id="niwaOrdersBarGrad" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor="#3B82F6" />
+              <stop offset="100%" stopColor="#1D4ED8" />
             </linearGradient>
           </defs>
 
@@ -136,18 +145,40 @@ export function SalesTrendChart({
           />
 
           <g fill="#FFFFFF" stroke="#157454" strokeWidth="2">
-            {coords.map((c, idx) => (
-              <circle
-                cx={c.x}
-                cy={c.y}
-                fill={idx === coords.length - 1 ? "#157454" : "#FFFFFF"}
-                key={c.point.key}
-                r={idx === coords.length - 1 ? 4 : 3.2}
-              >
-                <title>{`${c.point.label}: ${symbol}${Math.round(c.point.value).toLocaleString("en-IN")}`}</title>
-              </circle>
-            ))}
+            {coords.map((c, idx) => {
+              const isHovered = hoveredIdx === idx;
+              const isLast = idx === coords.length - 1;
+              return (
+                <g
+                  className="cursor-pointer"
+                  key={c.point.key}
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                  onMouseLeave={() => setHoveredIdx(null)}
+                >
+                  {isHovered ? (
+                    <circle cx={c.x} cy={c.y} fill="#157454" fillOpacity="0.16" r="9" stroke="none" />
+                  ) : null}
+                  <circle
+                    cx={c.x}
+                    cy={c.y}
+                    fill={isHovered || isLast ? "#157454" : "#FFFFFF"}
+                    r={isHovered ? 5 : isLast ? 4 : 3.2}
+                  />
+                  <circle cx={c.x} cy={c.y} fill="transparent" r="12" stroke="none" />
+                  <title>{`${c.point.label}: ${symbol}${Math.round(c.point.value).toLocaleString("en-IN")}`}</title>
+                </g>
+              );
+            })}
           </g>
+
+          {hoveredIdx !== null && coords[hoveredIdx] ? (
+            <g pointerEvents="none" transform={`translate(${Math.min(Math.max(coords[hoveredIdx].x, left + 40), right - 40)}, ${Math.max(coords[hoveredIdx].y - 14, 18)})`}>
+              <rect fill="#18181B" height="20" rx="6" width="84" x="-42" y="-16" />
+              <text fill="#FFFFFF" fontSize="10" fontWeight="600" textAnchor="middle" y="-3">
+                {`${coords[hoveredIdx].point.label}: ${formatCompactMoney(coords[hoveredIdx].point.value, symbol)}`}
+              </text>
+            </g>
+          ) : null}
 
           <g className="text-muted-foreground" fill="currentColor" fontSize="11" textAnchor="middle">
             {tickIndices.map((idx) => (
@@ -175,6 +206,7 @@ export function OrdersTrendChart({
   avgLabel: string;
   points: TrendPoint[];
 }) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const maxRaw = Math.max(0, ...points.map((p) => p.value));
   const yMax = Math.max(4, Math.ceil((maxRaw * 1.2) / 4) * 4);
   const left = 34;
@@ -215,6 +247,13 @@ export function OrdersTrendChart({
           role="img"
           viewBox="0 0 540 185"
         >
+          <defs>
+            <linearGradient id="niwaOrdersBarGrad" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor="#3B82F6" />
+              <stop offset="100%" stopColor="#1D4ED8" />
+            </linearGradient>
+          </defs>
+
           <g className="text-muted-foreground" fill="currentColor" fontSize="11">
             {yTicks.map((t, idx) => (
               <g key={idx}>
@@ -234,23 +273,34 @@ export function OrdersTrendChart({
             ))}
           </g>
 
-          <g fill="#2563EB">
+          <g fill="url(#niwaOrdersBarGrad)">
             {points.map((p, idx) => {
               const cx = left + slotWidth * idx + slotWidth / 2;
               const h = (Math.min(p.value, yMax) / yMax) * plotHeight;
               const y = bottom - h;
+              const isHovered = hoveredIdx === idx;
               return (
-                <rect
-                  height={Math.max(0, h)}
+                <g
+                  className="cursor-pointer"
                   key={p.key}
-                  opacity={idx === points.length - 1 ? 1 : 0.84}
-                  rx="4"
-                  width={barWidth}
-                  x={cx - barWidth / 2}
-                  y={y}
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                  onMouseLeave={() => setHoveredIdx(null)}
                 >
+                  <rect
+                    height={Math.max(0, h)}
+                    opacity={isHovered ? 1 : idx === points.length - 1 ? 0.96 : 0.82}
+                    rx="4"
+                    width={barWidth}
+                    x={cx - barWidth / 2}
+                    y={y}
+                  />
+                  {isHovered && p.value > 0 ? (
+                    <text fill="#1D4ED8" fontSize="10" fontWeight="700" textAnchor="middle" x={cx} y={Math.max(y - 5, 12)}>
+                      {p.value}
+                    </text>
+                  ) : null}
                   <title>{`${p.label}: ${p.value}`}</title>
-                </rect>
+                </g>
               );
             })}
           </g>

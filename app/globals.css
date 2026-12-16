@@ -4,7 +4,7 @@
 
 :root {
   /* FOUNDATION */
-  --background: #F7F8FA;
+  --background: #F7F5F0;
   --foreground: #18181B;
 
   /* SURFACES */
@@ -40,9 +40,23 @@
 
   /* SEMANTIC */
   --success: #16803C;
+  --success-soft: #ECFDF5;
+  --success-border: #A7F3D0;
   --warning: #B7791F;
+  --warning-soft: #FFFBEB;
+  --warning-border: #FDE68A;
   --danger: #C2413A;
+  --danger-soft: #FFF1F2;
+  --danger-border: #FECDD3;
   --info: #2563EB;
+  --info-soft: #EFF6FF;
+  --info-border: #BFDBFE;
+  --violet: #7C3AED;
+  --violet-soft: #F5F3FF;
+  --violet-border: #DDD6FE;
+  --cyan: #0891B2;
+  --cyan-soft: #ECFEFF;
+  --cyan-border: #A5F3FC;
 
   /* WHATSAPP */
   --whatsapp: #25D366;
@@ -108,9 +122,23 @@
 
   /* SEMANTIC */
   --success: #3FA66F;
+  --success-soft: #12261C;
+  --success-border: #1F4733;
   --warning: #D59A3A;
+  --warning-soft: #2A200E;
+  --warning-border: #4D3816;
   --danger: #D7685C;
+  --danger-soft: #2B1414;
+  --danger-border: #542323;
   --info: #5794E8;
+  --info-soft: #131F36;
+  --info-border: #233B66;
+  --violet: #A78BFA;
+  --violet-soft: #1E1733;
+  --violet-border: #3B2B66;
+  --cyan: #22D3EE;
+  --cyan-soft: #10252B;
+  --cyan-border: #1D4954;
 
   /* WHATSAPP */
   --whatsapp: #25D366;

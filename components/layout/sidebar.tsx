@@ -11,7 +11,7 @@ import { useWorkspace } from "../../lib/workspace/workspace-context";
 import { useWorkspaceDefaultCurrency } from "../../lib/workspace/use-workspace-currency";
 import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experience";
 import { Button } from "../ui/button";
-import { navigationGroups, filterNavigationForExperience, secondaryActions } from "./navigation";
+import { navigationGroups, filterNavigationForExperience, secondaryActions, getGroupAccentClasses } from "./navigation";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 
 interface SidebarProps {
@@ -140,15 +140,16 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
                   href === "/"
                     ? pathname === href
                     : pathname === href || pathname.startsWith(`${href}/`);
+                const accent = getGroupAccentClasses(group.label);
 
                 return (
                   <Link
                     aria-label={label}
                     className={cn(
-                      "group relative flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20",
+                      "group relative flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20",
                       active
-                        ? "bg-[#EDF8F3] text-[#176B4D] dark:bg-[#15271F] dark:text-[#63B592]"
-                        : "text-[#52525B] hover:bg-[#F4F4F5] hover:text-[#27272A] dark:text-[#A7ABAF] dark:hover:bg-[#191C1E] dark:hover:text-[#E4E4E7]",
+                        ? accent.activeBg
+                        : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground",
                       collapsed && "justify-center px-0",
                     )}
                     href={href}
@@ -156,9 +157,18 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
                     title={collapsed ? label : undefined}
                   >
                     {active ? (
-                      <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[2px] rounded-r bg-[#176B4D] dark:bg-[#3B9B77]" />
+                      <span className={cn("absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r", accent.bar)} />
                     ) : null}
-                    <Icon className={cn("h-4 w-4 shrink-0 transition-colors", active ? "text-[#176B4D] dark:text-[#63B592]" : "text-[#71717A] dark:text-[#81868B] group-hover:text-[#27272A] dark:group-hover:text-[#E4E4E7]")} />
+                    <span
+                      className={cn(
+                        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors",
+                        active
+                          ? accent.iconBg
+                          : "bg-transparent group-hover:bg-surface-tertiary",
+                      )}
+                    >
+                      <Icon className={cn("h-3.5 w-3.5 shrink-0 transition-colors", active ? accent.activeText : accent.iconText)} />
+                    </span>
                     {!collapsed ? <span className="truncate">{label}</span> : null}
                   </Link>
                 );
