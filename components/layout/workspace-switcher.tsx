@@ -9,10 +9,9 @@ import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experi
 
 interface WorkspaceSwitcherProps {
   compact?: boolean;
-  darkShell?: boolean;
 }
 
-export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = false, darkShell = false }) => {
+export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = false }) => {
   const router = useRouter();
   const { activeWorkspaceId, activeMembership, setActiveWorkspace, user } = useWorkspace();
   const { workspaces, activeBusinessName, copy } = useWorkspaceExperience();
@@ -74,32 +73,14 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = 
   };
 
   return (
-    <div
-      className={
-        darkShell
-          ? "rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-2"
-          : "rounded-md border border-[#E4E4E7] bg-[#FAFAFA] px-2.5 py-2 dark:border-[#24272A] dark:bg-[#17191B]"
-      }
-    >
+    <div className="rounded-md border border-[#E4E4E7] bg-[#FAFAFA] px-2.5 py-2 dark:border-[#24272A] dark:bg-[#17191B]">
       <div className="flex items-center justify-between gap-1">
-        <span
-          className={
-            darkShell
-              ? "inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider uppercase text-emerald-200/60"
-              : "inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider uppercase text-muted-foreground"
-          }
-        >
+        <span className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider uppercase text-muted-foreground">
           <Building2 className="h-3 w-3" />
           {copy.nav.activeBusiness}
         </span>
         {activeMembership?.role ? (
-          <span
-            className={
-              darkShell
-                ? "shrink-0 rounded bg-emerald-400/15 px-1.5 py-0.5 text-[10px] font-medium capitalize text-emerald-200"
-                : "shrink-0 rounded border border-[#E4E4E7] bg-white px-1.5 py-0.5 text-[10px] font-medium capitalize text-[#52525B] dark:border-[#303438] dark:bg-[#121416] dark:text-[#A1A1AA]"
-            }
-          >
+          <span className="shrink-0 rounded border border-[#E4E4E7] bg-white px-1.5 py-0.5 text-[10px] font-medium capitalize text-[#52525B] dark:border-[#303438] dark:bg-[#121416] dark:text-[#A1A1AA]">
             {activeMembership.role.toLowerCase()}
           </span>
         ) : null}
@@ -108,11 +89,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = 
       {workspaces.length > 1 ? (
         <select
           aria-label={copy.nav.switchBusiness}
-          className={
-            darkShell
-              ? "mt-1.5 w-full rounded-lg border border-white/15 bg-[#0A1E17] px-2 py-1 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-400/50"
-              : "mt-1.5 w-full rounded border border-[#D4D4D8] bg-white px-2 py-1 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-[#176B4D] dark:border-[#303438] dark:bg-[#121416]"
-          }
+          className="mt-1.5 w-full rounded border border-[#D4D4D8] bg-white px-2 py-1 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-[#176B4D] dark:border-[#303438] dark:bg-[#121416]"
           onChange={(e) => handleSwitch(e.target.value)}
           value={activeWorkspaceId}
         >
@@ -124,13 +101,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = 
         </select>
       ) : (
         <p
-          className={
-            darkShell
-              ? "mt-1 truncate text-xs font-semibold text-white"
-              : compact
-              ? "mt-1 truncate text-xs font-medium text-foreground"
-              : "mt-1 truncate text-sm font-semibold text-foreground"
-          }
+          className={compact ? "mt-1 truncate text-xs font-medium text-foreground" : "mt-1 truncate text-sm font-semibold text-foreground"}
           title={activeBusinessName}
         >
           {activeBusinessName}
