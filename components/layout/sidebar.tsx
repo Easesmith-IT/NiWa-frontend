@@ -66,32 +66,32 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
   return (
     <aside
       className={cn(
-        "sticky top-0 hidden h-screen shrink-0 border-r border-[#CFD9E6] bg-[#E6ECF4] px-3 py-3 transition-[width] duration-200 ease-out dark:border-[#222936] dark:bg-[#11151C] lg:flex lg:flex-col",
+        "sticky top-0 hidden h-screen shrink-0 border-r border-[#233044] bg-[#161F2C] px-3 py-3 transition-[width] duration-200 ease-out dark:border-[#1E293B] dark:bg-[#0F1621] lg:flex lg:flex-col",
         collapsed ? "w-[68px]" : "w-[230px]",
       )}
     >
       <div className="flex items-center justify-between gap-2 px-2 py-1">
         <Link className="min-w-0 flex items-center" href="/">
           {collapsed ? (
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/85 shadow-sm ring-1 ring-[#CFD9E6]/80 dark:bg-[#1A212C] dark:ring-[#263040]">
-              <Image alt="NiWa logo" className="h-5 w-5 object-contain dark:brightness-110" height={20} src="/niwa-logo.png" width={20} />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/95 shadow-sm">
+              <Image alt="NiWa logo" className="h-5 w-5 object-contain" height={20} src="/niwa-logo.png" width={20} />
             </div>
           ) : (
-            <div className="flex items-center h-8 px-1">
+            <div className="flex h-8 items-center rounded-lg bg-white/95 px-2 shadow-sm">
               <Image
                 alt="NiWa logo"
-                className="h-7 w-auto max-w-[135px] object-contain dark:brightness-110"
-                height={28}
+                className="h-6 w-auto max-w-[125px] object-contain"
+                height={24}
                 priority
                 src="/niwa-logo.png"
-                width={120}
+                width={110}
               />
             </div>
           )}
         </Link>
         <Button
           aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
-          className="h-8 w-8 rounded-md px-0 text-[#5B6B82] hover:bg-[#DBE4F0] hover:text-[#0F172A] dark:text-[#7E8DA3] dark:hover:bg-[#1A212C] dark:hover:text-[#F1F5F9]"
+          className="h-8 w-8 rounded-md px-0 text-[#94A3B8] hover:bg-white/10 hover:text-white"
           onClick={onToggle}
           type="button"
           variant="ghost"
@@ -122,13 +122,13 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
                         [group.label]: !isExpanded,
                       }))
                     }
-                    className="flex w-full items-center justify-between px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-[#5B6B82] hover:text-[#0F172A] dark:text-[#7E8DA3] dark:hover:text-[#E2E8F0] transition-colors group/header"
+                    className="flex w-full items-center justify-between px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-[#64748B] hover:text-[#CBD5E1] transition-colors group/header"
                   >
                     <span>{group.label}</span>
-                    <ChevronDown className={cn("h-3 w-3 transition-transform duration-150 text-[#5B6B82] group-hover/header:text-[#0F172A] dark:text-[#7E8DA3] dark:group-hover/header:text-[#E2E8F0]", isExpanded ? "rotate-0" : "-rotate-90")} />
+                    <ChevronDown className={cn("h-3 w-3 transition-transform duration-150 text-[#64748B] group-hover/header:text-[#CBD5E1]", isExpanded ? "rotate-0" : "-rotate-90")} />
                   </button>
                 ) : (
-                  <div className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-[#5B6B82] dark:text-[#7E8DA3]">
+                  <div className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-[#64748B]">
                     {group.label}
                   </div>
                 )
@@ -144,10 +144,10 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
                   <Link
                     aria-label={label}
                     className={cn(
-                      "group relative flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25",
+                      "group relative flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/30",
                       active
-                        ? "bg-white text-[#0F172A] shadow-sm ring-1 ring-[#CFD9E6]/90 dark:bg-[#1B2330] dark:text-white dark:ring-[#2C3648]"
-                        : "text-[#334155] hover:bg-[#DBE4F0]/80 hover:text-[#0F172A] dark:text-[#A3B1C6] dark:hover:bg-[#1A212C] dark:hover:text-[#F1F5F9]",
+                        ? "bg-white/[0.11] text-white shadow-sm ring-1 ring-white/10"
+                        : "text-[#CBD5E1] hover:bg-white/[0.06] hover:text-white",
                       collapsed && "justify-center px-0",
                     )}
                     href={href}
@@ -155,14 +155,14 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
                     title={collapsed ? label : undefined}
                   >
                     {active ? (
-                      <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r bg-[#2563EB] dark:bg-[#60A5FA]" />
+                      <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r bg-[#38BDF8]" />
                     ) : null}
                     <span
                       className={cn(
                         "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors",
                         active
-                          ? "bg-[#EFF6FF] text-[#2563EB] dark:bg-[#1E3A8A]/40 dark:text-[#60A5FA]"
-                          : "bg-transparent text-[#5B6B82] group-hover:text-[#0F172A] dark:text-[#7E8DA3] dark:group-hover:text-[#E2E8F0]",
+                          ? "bg-[#2563EB]/25 text-[#38BDF8]"
+                          : "bg-transparent text-[#94A3B8] group-hover:text-white",
                       )}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0 transition-colors" />
@@ -178,30 +178,30 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
         })}
       </div>
 
-      <div className="border-t border-[#CFD9E6] px-0.5 pt-3 dark:border-[#222936]">
+      <div className="border-t border-[#233044] px-0.5 pt-3 dark:border-[#1E293B]">
         <div className="space-y-0.5">
           {secondaryActions.map(({ href, icon: Icon, label }) => (
             <Link
               aria-label={label}
               className={cn(
-                "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#334155] transition-colors hover:bg-[#DBE4F0]/80 hover:text-[#0F172A] dark:text-[#A3B1C6] dark:hover:bg-[#1A212C] dark:hover:text-[#F1F5F9]",
+                "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#CBD5E1] transition-colors hover:bg-white/[0.06] hover:text-white",
                 collapsed && "justify-center px-0",
               )}
               href={href}
               key={href}
               title={collapsed ? label : undefined}
             >
-              <Icon className="h-4 w-4 shrink-0 text-[#5B6B82] dark:text-[#7E8DA3]" />
+              <Icon className="h-4 w-4 shrink-0 text-[#94A3B8]" />
               {!collapsed ? <span>{label}</span> : null}
             </Link>
           ))}
         </div>
         {!collapsed ? (
           <div className="mt-3 space-y-2">
-            <WorkspaceSwitcher compact />
+            <WorkspaceSwitcher compact darkShell />
             {currency ? (
               <div className="flex items-center justify-end px-1">
-                <span className="inline-flex items-center gap-1 rounded bg-[#DBE4F0] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1E3A8A] dark:bg-[#1C2536] dark:text-[#93C5FD]">
+                <span className="inline-flex items-center gap-1 rounded bg-[#2563EB]/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#93C5FD]">
                   {currency} ({symbol})
                 </span>
               </div>

@@ -9,9 +9,13 @@ import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experi
 
 interface WorkspaceSwitcherProps {
   compact?: boolean;
+  darkShell?: boolean;
 }
 
-export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = false }) => {
+export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
+  compact = false,
+  darkShell = false,
+}) => {
   const router = useRouter();
   const { activeWorkspaceId, activeMembership, setActiveWorkspace, user } = useWorkspace();
   const { workspaces, activeBusinessName, copy } = useWorkspaceExperience();
@@ -73,14 +77,32 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = 
   };
 
   return (
-    <div className="rounded-lg border border-[#CFD9E6] bg-white/85 px-2.5 py-2 shadow-sm dark:border-[#222936] dark:bg-[#171C24]">
+    <div
+      className={
+        darkShell
+          ? "rounded-lg border border-white/10 bg-white/[0.06] px-2.5 py-2"
+          : "rounded-lg border border-[#CFD9E6] bg-white/85 px-2.5 py-2 shadow-sm dark:border-[#222936] dark:bg-[#171C24]"
+      }
+    >
       <div className="flex items-center justify-between gap-1">
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider uppercase text-muted-foreground">
+        <span
+          className={
+            darkShell
+              ? "inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider uppercase text-[#94A3B8]"
+              : "inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider uppercase text-muted-foreground"
+          }
+        >
           <Building2 className="h-3 w-3" />
           {copy.nav.activeBusiness}
         </span>
         {activeMembership?.role ? (
-          <span className="shrink-0 rounded border border-[#D5DFEC] bg-[#EDF2F8] px-1.5 py-0.5 text-[10px] font-medium capitalize text-[#334155] dark:border-[#263040] dark:bg-[#1A212C] dark:text-[#94A3B8]">
+          <span
+            className={
+              darkShell
+                ? "shrink-0 rounded border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] font-medium capitalize text-[#CBD5E1]"
+                : "shrink-0 rounded border border-[#D5DFEC] bg-[#EDF2F8] px-1.5 py-0.5 text-[10px] font-medium capitalize text-[#334155] dark:border-[#263040] dark:bg-[#1A212C] dark:text-[#94A3B8]"
+            }
+          >
             {activeMembership.role.toLowerCase()}
           </span>
         ) : null}
@@ -89,7 +111,11 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = 
       {workspaces.length > 1 ? (
         <select
           aria-label={copy.nav.switchBusiness}
-          className="mt-1.5 w-full rounded border border-[#D4D4D8] bg-white px-2 py-1 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-[#176B4D] dark:border-[#303438] dark:bg-[#121416]"
+          className={
+            darkShell
+              ? "mt-1.5 w-full rounded border border-white/15 bg-[#1E293B] px-2 py-1 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8]"
+              : "mt-1.5 w-full rounded border border-[#D4D4D8] bg-white px-2 py-1 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-[#176B4D] dark:border-[#303438] dark:bg-[#121416]"
+          }
           onChange={(e) => handleSwitch(e.target.value)}
           value={activeWorkspaceId}
         >
@@ -101,7 +127,15 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = 
         </select>
       ) : (
         <p
-          className={compact ? "mt-1 truncate text-xs font-medium text-foreground" : "mt-1 truncate text-sm font-semibold text-foreground"}
+          className={
+            darkShell
+              ? compact
+                ? "mt-1 truncate text-xs font-medium text-white"
+                : "mt-1 truncate text-sm font-semibold text-white"
+              : compact
+                ? "mt-1 truncate text-xs font-medium text-foreground"
+                : "mt-1 truncate text-sm font-semibold text-foreground"
+          }
           title={activeBusinessName}
         >
           {activeBusinessName}

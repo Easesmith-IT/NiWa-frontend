@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Calendar, Check, ChevronDown, ChevronUp, FileText, Minus, Plus, Printer, Search, Store, Tag, Trash2, Truck, UserPlus, X, Zap } from "lucide-react";
 import {
   createLaundryOrder,
@@ -26,13 +26,8 @@ import {
   toDcItemPayloads,
   type DcDraftItem,
 } from "./DcItemsEditor";
-import { addPersonAddress, createPerson } from "../people/people.api";
-import {
-  DEFAULT_COUNTRY_CODE,
-  DEFAULT_DIAL_CODE,
-  PhoneInput,
-  formatPhoneSubmission,
-} from "../../components/ui/phone-input";
+import { addPersonAddress } from "../people/people.api";
+import { AddCustomerModal } from "../people/AddCustomerModal";
 import { uploadMedia } from "../media/media.api";
 import { apiClient } from "../../lib/api/api-client";
 import { getInvoiceSettings, type BillDiscountInput } from "../../lib/api/sales-api";
@@ -128,6 +123,7 @@ export function CreateLaundryOrderModal({
   onCreated: (order: LaundryOrder) => void;
   onPrintInvoice?: (order: LaundryOrder) => void;
 }) {
+  const queryClient = useQueryClient();
   const [customerType, setCustomerType] = useState<"PERSON" | "COMPANY">("PERSON");
   const [customerSearch, setCustomerSearch] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState<{
@@ -138,12 +134,10 @@ export function CreateLaundryOrderModal({
   } | null>(null);
   const [showDropdown, setShowDropdown] = useState(false);
 
-  // Quick add person
-  const [showQuickAdd, setShowQuickAdd] = useState(false);
-  const [quickName, setQuickName] = useState("");
-  const [quickPhone, setQuickPhone] = useState("");
-  const [quickCountryCode, setQuickCountryCode] = useState(DEFAULT_COUNTRY_CODE);
-  const [quickDialCode, setQuickDialCode] = useState(DEFAULT_DIAL_CODE);
+  // Add customer modal
+  const [showAddCustomer, setShowAddCustomer] = useState(false);
+  const [addCustInitName, setAddCustInitName] = useState("");
+  const [addCustInitPhone, setAddCustInitPhone] = useState("");
 
   // Default to Walk-in at Counter (simplest & fastest for counter staff)
   const [source, setSource] = useState<"PHONE" | "WHATSAPP" | "COUNTER">("COUNTER");
@@ -241,44 +235,8 @@ export function CreateLaundryOrderModal({
     enabled: Boolean(workspaceId),
   });
 
-  const quickAddMutation = useMutation({
-    mutationFn: async () => {
-      const parts = quickName.trim().split(/\s+/);
-      const firstName = parts[0] || "Customer";
-      const lastName = parts.slice(1).join(" ") || "";
-      const formatted = formatPhoneSubmission(quickPhone, quickCountryCode, quickDialCode);
-      return createPerson({
-        firstName,
-        lastName,
-        phones: formatted.e164
-          ? [
-              {
-                phone: formatted.e164,
-                countryCode: formatted.countryCode,
-                dialCode: formatted.dialCode,
-                label: "mobile",
-                primary: true,
-              } as any,
-            ]
-          : [],
-      });
-    },
-    onSuccess: (person: any) => {
-      const formatted = formatPhoneSubmission(quickPhone, quickCountryCode, quickDialCode);
-      const label = person.displayName || `${person.firstName || ""} ${person.lastName || ""}`.trim();
-      setSelectedCustomer({ id: person._id, label, phone: formatted.e164 || quickPhone.trim() });
-      setCustomerSearch(label);
-      setShowQuickAdd(false);
-      setQuickName("");
-      setQuickPhone("");
-      setQuickCountryCode(DEFAULT_COUNTRY_CODE);
-      setQuickDialCode(DEFAULT_DIAL_CODE);
-      setFormError(null);
-    },
-    onError: (err: any) => {
-      setFormError(err?.response?.data?.message || err?.message || "Failed to add customer");
-    },
-  });
+  const defaultCustomerSource =
+    source === "WHATSAPP" ? "WhatsApp" : source === "PHONE" ? "Phone" : "Walk-in";
 
   const handlePhotoSelect = async (file: File | undefined) => {
     if (!file) return;
@@ -658,7 +616,7 @@ export function CreateLaundryOrderModal({
                         setCustomerType(t);
                         setSelectedCustomer(null);
                         setCustomerSearch("");
-                        setShowQuickAdd(false);
+                        setShowAddCustomer(false);
                       }}
                       className={`rounded-md px-2.5 py-1 font-semibold whitespace-nowrap transition-colors ${
                         customerType === t
@@ -673,53 +631,21 @@ export function CreateLaundryOrderModal({
                 {customerType === "PERSON" && (
                   <button
                     type="button"
-                    onClick={() => setShowQuickAdd((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                      showQuickAdd
-                        ? "bg-muted text-foreground"
-                        : "border-primary/40 text-primary hover:bg-primary/5"
-                    }`}
+                    onClick={() => {
+                      setAddCustInitName("");
+                      setAddCustInitPhone("");
+                      setShowAddCustomer(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 px-2.5 py-1.5 text-xs font-medium text-primary whitespace-nowrap transition-colors hover:bg-primary/5"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
-                    {showQuickAdd ? "Search" : "New"}
+                    New
                   </button>
                 )}
               </div>
             </div>
 
-            {showQuickAdd ? (
-              <div className="rounded-2xl border-2 border-primary/20 p-4 bg-muted/20 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <input
-                    value={quickName}
-                    onChange={(e) => setQuickName(e.target.value)}
-                    placeholder="Customer Name *"
-                    className="rounded-xl border px-3.5 py-3 text-sm bg-background font-medium"
-                  />
-                  <PhoneInput
-                    countryCode={quickCountryCode}
-                    dialCode={quickDialCode}
-                    inputClassName="h-auto rounded-xl border px-3.5 py-3 text-sm bg-background font-medium"
-                    onChange={(next) => {
-                      setQuickPhone(next.phone);
-                      setQuickCountryCode(next.countryCode);
-                      setQuickDialCode(next.dialCode);
-                    }}
-                    placeholder="98765 43210"
-                    selectClassName="h-auto rounded-xl border px-2.5 py-3 text-sm bg-background font-medium"
-                    value={quickPhone}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => quickAddMutation.mutate()}
-                  disabled={!quickName.trim() || quickAddMutation.isPending}
-                  className="w-full rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-                >
-                  {quickAddMutation.isPending ? "Saving..." : "Save & Pick This Customer"}
-                </button>
-              </div>
-            ) : selectedCustomer ? (
+            {selectedCustomer ? (
               <div className="flex items-center justify-between gap-3 rounded-2xl border-2 border-emerald-500/40 bg-emerald-50/60 px-4 py-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
@@ -774,9 +700,9 @@ export function CreateLaundryOrderModal({
                             type="button"
                             onClick={() => {
                               const digits = customerSearch.replace(/\D/g, "");
-                              if (digits.length >= 6) setQuickPhone(customerSearch.trim());
-                              else setQuickName(customerSearch.trim());
-                              setShowQuickAdd(true);
+                              setAddCustInitName(digits.length >= 6 ? "" : customerSearch.trim());
+                              setAddCustInitPhone(digits.length >= 6 ? customerSearch.trim() : "");
+                              setShowAddCustomer(true);
                             }}
                             className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
                           >
@@ -1787,6 +1713,40 @@ export function CreateLaundryOrderModal({
           </div>
         </div>
       </div>
+
+      {showAddCustomer && (
+        <AddCustomerModal
+          initialName={addCustInitName}
+          initialPhone={addCustInitPhone}
+          defaultSource={defaultCustomerSource}
+          onClose={() => setShowAddCustomer(false)}
+          onCreated={(person) => {
+            const savedAddresses = Array.isArray(person.addresses) ? person.addresses : [];
+            const defaultAddr =
+              savedAddresses.find((a) => a.isDefault) || savedAddresses[0];
+            const addrText = defaultAddr ? formatCustomerAddress(defaultAddr) : "";
+            const phone = person.phones?.[0]?.phone || "";
+            const label =
+              person.displayName ||
+              `${person.firstName || ""} ${person.lastName || ""}`.trim();
+            setSelectedCustomer({
+              id: person._id,
+              label,
+              phone,
+              addresses: savedAddresses,
+            });
+            setCustomerSearch(phone ? `${label} (${phone})` : label);
+            setShowDropdown(false);
+            if (addrText) {
+              setPickupAddress(addrText);
+              if (!sameAsPickup) setReturnAddress(addrText);
+            }
+            queryClient.invalidateQueries({ queryKey: ["customer-picker", workspaceId] });
+            setShowAddCustomer(false);
+            setFormError(null);
+          }}
+        />
+      )}
     </div>
   );
 }
