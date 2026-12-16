@@ -1014,7 +1014,7 @@ export default function PickupDeliveryPage() {
                         <span className="text-xs rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 px-2.5 py-0.5 font-semibold">
                           Paid (₹{formatRupees(grandTotal)})
                         </span>
-                      ) : (billState === "ISSUED" || billState === "PARTIAL") && dueAmount > 0 ? (
+                      ) : (billState === "DUE" || billState === "ISSUED" || billState === "PARTIAL") && dueAmount > 0 ? (
                         <span className="text-xs rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-0.5 font-semibold">
                           Payment Due: ₹{formatRupees(dueAmount)}
                         </span>
@@ -1146,7 +1146,7 @@ export default function PickupDeliveryPage() {
                     <span>
                       {isPaid
                         ? `Bill ${billing?.invoiceNumber || displayOrderNumber || ""} paid`
-                        : (billState === "ISSUED" || billState === "PARTIAL") && dueAmount > 0
+                        : (billState === "DUE" || billState === "ISSUED" || billState === "PARTIAL") && dueAmount > 0
                         ? v.status === "DISPATCHED"
                           ? "Collect payment & complete delivery:"
                           : `Bill ${billing?.invoiceNumber || ""} ready — ₹${formatRupees(dueAmount)} due:`

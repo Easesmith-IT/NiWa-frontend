@@ -177,14 +177,16 @@ export interface PickupDeliveryVisit {
     pricingStatus: "PENDING" | "CONFIRMED";
     priority: "NORMAL" | "URGENT";
     promisedReturnAt?: string | null;
-    garmentCount: number;
+    garmentCount?: number;
     totalKg: number;
+    totalPieces?: number;
   } | null;
   billingSummary?: {
-    state: "UNBILLED" | "DRAFT" | "ISSUED" | "PARTIAL" | "PAID";
+    state: "UNBILLED" | "DRAFT" | "DUE" | "ISSUED" | "PARTIAL" | "PAID";
     estimatedTotal?: number | null;
     invoiceId?: string | null;
     invoiceNumber?: string | null;
+    invoiceStatus?: string | null;
     grandTotal?: number | null;
     paidAmount?: number | null;
     balanceDue?: number | null;
