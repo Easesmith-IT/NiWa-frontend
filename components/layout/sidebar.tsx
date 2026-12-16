@@ -11,7 +11,7 @@ import { useWorkspace } from "../../lib/workspace/workspace-context";
 import { useWorkspaceDefaultCurrency } from "../../lib/workspace/use-workspace-currency";
 import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experience";
 import { Button } from "../ui/button";
-import { navigationGroups, filterNavigationForExperience, secondaryActions, getGroupAccentClasses } from "./navigation";
+import { navigationGroups, filterNavigationForExperience, secondaryActions } from "./navigation";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 
 interface SidebarProps {
@@ -66,32 +66,32 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
   return (
     <aside
       className={cn(
-        "sticky top-0 hidden h-screen shrink-0 border-r border-[#E4E4E7] bg-[#FCFCFD] px-3 py-3 transition-[width] duration-200 ease-out dark:border-[#24272A] dark:bg-[#101214] lg:flex lg:flex-col",
-        collapsed ? "w-[68px]" : "w-[230px]",
+        "sticky top-0 hidden h-screen shrink-0 border-r border-[#193A2E] bg-[#0F2920] px-3 py-3.5 text-emerald-50/90 transition-[width] duration-200 ease-out lg:flex lg:flex-col",
+        collapsed ? "w-[68px]" : "w-[232px]",
       )}
     >
-      <div className="flex items-center justify-between gap-2 px-2 py-1">
+      <div className="flex items-center justify-between gap-2 px-1 py-0.5">
         <Link className="min-w-0 flex items-center" href="/">
           {collapsed ? (
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EDF8F3] dark:bg-[#15271F]">
-              <Image alt="NiWa logo" className="h-5 w-5 object-contain dark:brightness-110" height={20} src="/niwa-logo.png" width={20} />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/95 shadow-sm">
+              <Image alt="NiWa logo" className="h-5 w-5 object-contain" height={20} src="/niwa-logo.png" width={20} />
             </div>
           ) : (
-            <div className="flex items-center h-8 px-1">
+            <div className="flex items-center h-8 rounded-lg bg-white/95 px-2.5 shadow-sm">
               <Image
                 alt="NiWa logo"
-                className="h-7 w-auto max-w-[135px] object-contain dark:brightness-110"
-                height={28}
+                className="h-6 w-auto max-w-[125px] object-contain"
+                height={24}
                 priority
                 src="/niwa-logo.png"
-                width={120}
+                width={110}
               />
             </div>
           )}
         </Link>
         <Button
           aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
-          className="h-8 w-8 rounded-md px-0 text-muted-foreground hover:bg-[#F4F4F5] hover:text-foreground dark:hover:bg-[#191C1E]"
+          className="h-8 w-8 rounded-lg px-0 text-emerald-200/70 hover:bg-white/10 hover:text-white"
           onClick={onToggle}
           type="button"
           variant="ghost"
@@ -122,13 +122,13 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
                         [group.label]: !isExpanded,
                       }))
                     }
-                    className="flex w-full items-center justify-between px-2.5 pb-1.5 text-[11px] font-medium tracking-wider uppercase text-muted-foreground hover:text-foreground transition-colors group/header"
+                    className="flex w-full items-center justify-between px-2.5 pb-1.5 text-[10.5px] font-semibold tracking-[0.08em] uppercase text-emerald-200/50 hover:text-emerald-100 transition-colors group/header"
                   >
                     <span>{group.label}</span>
-                    <ChevronDown className={cn("h-3 w-3 transition-transform duration-150 text-muted-foreground group-hover/header:text-foreground", isExpanded ? "rotate-0" : "-rotate-90")} />
+                    <ChevronDown className={cn("h-3 w-3 transition-transform duration-150 text-emerald-200/45 group-hover/header:text-emerald-100", isExpanded ? "rotate-0" : "-rotate-90")} />
                   </button>
                 ) : (
-                  <div className="px-2.5 pb-1.5 text-[11px] font-medium tracking-wider uppercase text-muted-foreground">
+                  <div className="px-2.5 pb-1.5 text-[10.5px] font-semibold tracking-[0.08em] uppercase text-emerald-200/50">
                     {group.label}
                   </div>
                 )
@@ -140,16 +140,15 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
                   href === "/"
                     ? pathname === href
                     : pathname === href || pathname.startsWith(`${href}/`);
-                const accent = getGroupAccentClasses(group.label);
 
                 return (
                   <Link
                     aria-label={label}
                     className={cn(
-                      "group relative flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20",
+                      "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-400/30",
                       active
-                        ? accent.activeBg
-                        : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground",
+                        ? "bg-white/[0.13] text-white font-semibold shadow-sm"
+                        : "text-emerald-100/75 hover:bg-white/[0.07] hover:text-white",
                       collapsed && "justify-center px-0",
                     )}
                     href={href}
@@ -157,18 +156,14 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
                     title={collapsed ? label : undefined}
                   >
                     {active ? (
-                      <span className={cn("absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r", accent.bar)} />
+                      <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r bg-emerald-400" />
                     ) : null}
-                    <span
+                    <Icon
                       className={cn(
-                        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors",
-                        active
-                          ? accent.iconBg
-                          : "bg-transparent group-hover:bg-surface-tertiary",
+                        "h-4 w-4 shrink-0 transition-colors",
+                        active ? "text-emerald-300" : "text-emerald-200/60 group-hover:text-emerald-200",
                       )}
-                    >
-                      <Icon className={cn("h-3.5 w-3.5 shrink-0 transition-colors", active ? accent.activeText : accent.iconText)} />
-                    </span>
+                    />
                     {!collapsed ? <span className="truncate">{label}</span> : null}
                   </Link>
                 );
@@ -180,30 +175,30 @@ export const Sidebar = ({ collapsed, onToggle }: SidebarProps) => {
         })}
       </div>
 
-      <div className="border-t border-[#E4E4E7] px-0.5 pt-3 dark:border-[#24272A]">
+      <div className="border-t border-white/10 px-0.5 pt-3">
         <div className="space-y-0.5">
           {secondaryActions.map(({ href, icon: Icon, label }) => (
             <Link
               aria-label={label}
               className={cn(
-                "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-[#52525B] transition-colors hover:bg-[#F4F4F5] hover:text-[#27272A] dark:text-[#A7ABAF] dark:hover:bg-[#191C1E] dark:hover:text-[#E4E4E7]",
+                "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-emerald-100/75 transition-colors hover:bg-white/[0.07] hover:text-white",
                 collapsed && "justify-center px-0",
               )}
               href={href}
               key={href}
               title={collapsed ? label : undefined}
             >
-              <Icon className="h-4 w-4 shrink-0 text-[#71717A] dark:text-[#81868B]" />
+              <Icon className="h-4 w-4 shrink-0 text-emerald-200/60" />
               {!collapsed ? <span>{label}</span> : null}
             </Link>
           ))}
         </div>
         {!collapsed ? (
           <div className="mt-3 space-y-2">
-            <WorkspaceSwitcher compact />
+            <WorkspaceSwitcher compact darkShell />
             {currency ? (
               <div className="flex items-center justify-end px-1">
-                <span className="inline-flex items-center gap-1 rounded bg-[#EDF8F3] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:bg-[#15271F] dark:text-emerald-400">
+                <span className="inline-flex items-center gap-1 rounded bg-emerald-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
                   {currency} ({symbol})
                 </span>
               </div>
