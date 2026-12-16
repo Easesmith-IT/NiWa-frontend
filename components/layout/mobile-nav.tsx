@@ -90,15 +90,15 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
       <DrawerContent
         hideClose
         side="left"
-        className="w-[280px] max-w-[85vw] p-0 flex flex-col h-full bg-[#FCFCFD] dark:bg-[#101214] border-r border-[#E4E4E7] dark:border-[#24272A]"
+        className="w-[280px] max-w-[85vw] p-0 flex flex-col h-full bg-[#E6ECF4] dark:bg-[#11151C] border-r border-[#CFD9E6] dark:border-[#222936]"
       >
-        <div className="flex items-center justify-between border-b border-[#E4E4E7] dark:border-[#24272A] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-[#CFD9E6] dark:border-[#222936] px-4 py-3">
           <Link
             className="flex items-center gap-2"
             href="/"
             onClick={handleLinkClick}
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EDF8F3] dark:bg-[#15271F]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/85 shadow-sm ring-1 ring-[#CFD9E6]/80 dark:bg-[#1A212C] dark:ring-[#263040]">
               <Image
                 alt="NiWa logo"
                 className="h-5 w-5 object-contain dark:brightness-110"
@@ -107,14 +107,14 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
                 width={20}
               />
             </div>
-            <span className="font-semibold text-base tracking-tight text-foreground">
+            <span className="font-semibold text-base tracking-tight text-[#0F172A] dark:text-[#F1F5F9]">
               NiWa
             </span>
           </Link>
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-[#F4F4F5] hover:text-foreground dark:hover:bg-[#191C1E]"
+            className="rounded-md p-1.5 text-[#5B6B82] hover:bg-[#DBE4F0] hover:text-[#0F172A] dark:text-[#7E8DA3] dark:hover:bg-[#1A212C] dark:hover:text-[#F1F5F9]"
             aria-label="Close navigation menu"
           >
             <X className="h-5 w-5" />
@@ -128,7 +128,7 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
         <div className="flex-1 space-y-4 overflow-y-auto px-3 py-3 niwa-scrollbar">
           {visibleGroups.map((group) => (
             <div key={group.label}>
-              <div className="px-2.5 pb-1.5 text-[11px] font-medium tracking-wider uppercase text-muted-foreground">
+              <div className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-[#5B6B82] dark:text-[#7E8DA3]">
                 {group.label}
               </div>
               <nav className="space-y-0.5">
@@ -142,24 +142,24 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
                     <Link
                       aria-label={label}
                       className={cn(
-                        "group relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20",
+                        "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25",
                         active
-                          ? "bg-[#EDF8F3] text-[#176B4D] dark:bg-[#15271F] dark:text-[#63B592]"
-                          : "text-[#52525B] hover:bg-[#F4F4F5] hover:text-[#27272A] dark:text-[#A7ABAF] dark:hover:bg-[#191C1E] dark:hover:text-[#E4E4E7]",
+                          ? "bg-white text-[#0F172A] shadow-sm ring-1 ring-[#CFD9E6]/90 dark:bg-[#1B2330] dark:text-white dark:ring-[#2C3648]"
+                          : "text-[#334155] hover:bg-[#DBE4F0]/80 hover:text-[#0F172A] dark:text-[#A3B1C6] dark:hover:bg-[#1A212C] dark:hover:text-[#F1F5F9]",
                       )}
                       href={href}
                       key={href}
                       onClick={handleLinkClick}
                     >
                       {active ? (
-                        <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[2px] rounded-r bg-[#176B4D] dark:bg-[#3B9B77]" />
+                        <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r bg-[#2563EB] dark:bg-[#60A5FA]" />
                       ) : null}
                       <Icon
                         className={cn(
                           "h-4 w-4 shrink-0 transition-colors",
                           active
-                            ? "text-[#176B4D] dark:text-[#63B592]"
-                            : "text-[#71717A] dark:text-[#81868B] group-hover:text-[#27272A] dark:group-hover:text-[#E4E4E7]",
+                            ? "text-[#2563EB] dark:text-[#60A5FA]"
+                            : "text-[#5B6B82] dark:text-[#7E8DA3] group-hover:text-[#0F172A] dark:group-hover:text-[#F1F5F9]",
                         )}
                       />
                       <span className="truncate">{label}</span>
@@ -171,17 +171,17 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
           ))}
         </div>
 
-        <div className="border-t border-[#E4E4E7] px-3 pt-3 pb-4 dark:border-[#24272A]">
+        <div className="border-t border-[#CFD9E6] px-3 pt-3 pb-4 dark:border-[#222936]">
           <div className="space-y-0.5">
             {secondaryActions.map(({ href, icon: Icon, label }) => (
               <Link
                 aria-label={label}
-                className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-[#52525B] transition-colors hover:bg-[#F4F4F5] hover:text-[#27272A] dark:text-[#A7ABAF] dark:hover:bg-[#191C1E] dark:hover:text-[#E4E4E7]"
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#334155] transition-colors hover:bg-[#DBE4F0]/80 hover:text-[#0F172A] dark:text-[#A3B1C6] dark:hover:bg-[#1A212C] dark:hover:text-[#F1F5F9]"
                 href={href}
                 key={href}
                 onClick={handleLinkClick}
               >
-                <Icon className="h-4 w-4 shrink-0 text-[#71717A] dark:text-[#81868B]" />
+                <Icon className="h-4 w-4 shrink-0 text-[#5B6B82] dark:text-[#7E8DA3]" />
                 <span>{label}</span>
               </Link>
             ))}
@@ -191,7 +191,7 @@ export const MobileNav = ({ open, onOpenChange }: MobileNavProps) => {
             <WorkspaceSwitcher compact />
             {currency ? (
               <div className="flex items-center justify-end px-1">
-                <span className="inline-flex items-center gap-1 rounded bg-[#EDF8F3] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:bg-[#15271F] dark:text-emerald-400">
+                <span className="inline-flex items-center gap-1 rounded bg-[#DBE4F0] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1E3A8A] dark:bg-[#1C2536] dark:text-[#93C5FD]">
                   {currency} ({symbol})
                 </span>
               </div>

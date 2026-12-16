@@ -73,14 +73,14 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({ compact = 
   };
 
   return (
-    <div className="rounded-md border border-[#E4E4E7] bg-[#FAFAFA] px-2.5 py-2 dark:border-[#24272A] dark:bg-[#17191B]">
+    <div className="rounded-lg border border-[#CFD9E6] bg-white/85 px-2.5 py-2 shadow-sm dark:border-[#222936] dark:bg-[#171C24]">
       <div className="flex items-center justify-between gap-1">
         <span className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider uppercase text-muted-foreground">
           <Building2 className="h-3 w-3" />
           {copy.nav.activeBusiness}
         </span>
         {activeMembership?.role ? (
-          <span className="shrink-0 rounded border border-[#E4E4E7] bg-white px-1.5 py-0.5 text-[10px] font-medium capitalize text-[#52525B] dark:border-[#303438] dark:bg-[#121416] dark:text-[#A1A1AA]">
+          <span className="shrink-0 rounded border border-[#D5DFEC] bg-[#EDF2F8] px-1.5 py-0.5 text-[10px] font-medium capitalize text-[#334155] dark:border-[#263040] dark:bg-[#1A212C] dark:text-[#94A3B8]">
             {activeMembership.role.toLowerCase()}
           </span>
         ) : null}
