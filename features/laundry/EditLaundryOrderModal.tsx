@@ -138,7 +138,12 @@ export function EditLaundryOrderModal({
               (cfg.billingUnit || "PC") === "PC"
                 ? Math.max(1, Number(item.dcPieces || 1))
                 : Math.max(0, Number(item.dcPieces || 0));
-            total += qty * cfg.ratePerPiece;
+            const hasCustom =
+              item.customRate.trim() !== "" &&
+              Number.isFinite(Number(item.customRate)) &&
+              Number(item.customRate) >= 0;
+            const rate = hasCustom ? Number(item.customRate) : cfg.ratePerPiece;
+            total += qty * rate;
           }
         }
       } else {
@@ -180,7 +185,7 @@ export function EditLaundryOrderModal({
         if (rows.length === 0) throw new Error("Add at least one service");
         payload.serviceGroups = rows.map((r) => {
           if (isItemizedService(r.code, settings)) {
-            const dcItems = toDcItemPayloads(r.dcItems, settings, { serviceCode: r.code });
+            const dcItems = toDcItemPayloads(r.dcItems, settings, { includePriceOverride: true, serviceCode: r.code });
             if (dcItems.length === 0) throw new Error(`Add at least one ${getServiceLabel(r.code, settings)} item`);
             return {
               ...(r.groupId ? { groupId: r.groupId } : {}),
@@ -487,6 +492,7 @@ export function EditLaundryOrderModal({
                         items={row.dcItems}
                         settings={settings}
                         serviceCode={row.code}
+                        allowPriceOverride
                         onChange={(nextDc) =>
                           setRows((prev) =>
                             prev.map((r, i) => (i === idx ? { ...r, dcItems: nextDc } : r)),

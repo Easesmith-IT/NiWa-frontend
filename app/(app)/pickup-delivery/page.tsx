@@ -104,6 +104,7 @@ function computeOrderEstimate(
       productVariantId?: string | null;
       pieces: number;
       tagCount?: number | null;
+      agreedRate?: number | null;
     }>;
   }>,
   settings: any,
@@ -123,7 +124,8 @@ function computeOrderEstimate(
             (item.productVariantId && r.productVariantId === item.productVariantId),
         );
         if (dcRate && item.pieces > 0) {
-          base += item.pieces * dcRate.ratePerPiece;
+          const unitRate = item.agreedRate != null ? item.agreedRate : dcRate.ratePerPiece;
+          base += item.pieces * unitRate;
           units += item.tagCount ?? (dcRate.tagMode === "EXPLICIT_COUNT" ? 1 : item.pieces);
         }
       }
@@ -412,7 +414,7 @@ export default function PickupDeliveryPage() {
         isItemizedService(cg.service, settings)
           ? {
               code: cg.service,
-              dcItems: toDcItemPayloads(cg.dcItems, settings, { serviceCode: cg.service }),
+              dcItems: toDcItemPayloads(cg.dcItems, settings, { includePriceOverride: true, serviceCode: cg.service }),
             }
           : {
               code: cg.service,
@@ -1397,6 +1399,7 @@ export default function PickupDeliveryPage() {
                               items={cg.dcItems}
                               settings={settings}
                               serviceCode={cg.service}
+                              allowPriceOverride
                               onChange={(nextDcItems) =>
                                 setCollectGroups((prev) =>
                                   prev.map((row, i) => (i === idx ? { ...row, dcItems: nextDcItems } : row))
@@ -1495,6 +1498,11 @@ export default function PickupDeliveryPage() {
                                         ...(selectedDc.tagMode === "EXPLICIT_COUNT"
                                           ? { tagCount: Math.max(1, Math.round(Number(item.dcTagCount || 1))) }
                                           : {}),
+                                        ...(item.customRate.trim() !== "" &&
+                                        Number.isFinite(Number(item.customRate)) &&
+                                        Number(item.customRate) >= 0
+                                          ? { agreedRate: Number(item.customRate) }
+                                          : {}),
                                       };
                                   })
                                   .filter((x): x is NonNullable<typeof x> => x !== null),
@@ -1568,7 +1576,10 @@ export default function PickupDeliveryPage() {
                               ? {
                                   code: cg.service,
                                   billingMode: "PIECE" as const,
-                                  dcItems: toDcItemPayloads(cg.dcItems, settings, { serviceCode: cg.service }) as any,
+                                  dcItems: toDcItemPayloads(cg.dcItems, settings, {
+                                    includePriceOverride: true,
+                                    serviceCode: cg.service,
+                                  }) as any,
                                 }
                               : { code: cg.service, collectedQuantity: Math.max(0, Number(cg.weight || 0)) }
                           ),
