@@ -14,21 +14,21 @@ export function useLaundryDashboard(enabled = true) {
   });
 }
 
-export function useLaundrySettings() {
+export function useLaundrySettings(intake = false) {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   return useQuery({
-    queryKey: queryKeys.laundry.settings(workspaceId),
-    queryFn: api.getLaundrySettings,
+    queryKey: [...queryKeys.laundry.settings(workspaceId), { intake }],
+    queryFn: intake ? api.getLaundryIntakeSettings : api.getLaundrySettings,
     enabled: Boolean(workspaceId),
   });
 }
 
-export function useLaundryOrders(params?: Record<string, unknown>) {
+export function useLaundryOrders(params?: Record<string, unknown>, enabled = true) {
   const { activeWorkspaceId: workspaceId } = useWorkspace();
   return useQuery({
     queryKey: queryKeys.laundry.orders(workspaceId, params),
     queryFn: () => api.listLaundryOrders(params),
-    enabled: Boolean(workspaceId),
+    enabled: Boolean(workspaceId && enabled),
     placeholderData: keepPreviousData,
   });
 }
@@ -66,5 +66,15 @@ export function usePickupDeliveryVisits(params?: Record<string, unknown>) {
     queryKey: queryKeys.pickupDelivery.visits(workspaceId, params),
     queryFn: () => api.listPickupDeliveryVisits(params),
     enabled: Boolean(workspaceId),
+  });
+}
+
+export function useUnscheduledVisits(params?: Record<string, unknown>, enabled = true) {
+  const { activeWorkspaceId: workspaceId } = useWorkspace();
+  return useQuery({
+    queryKey: queryKeys.pickupDelivery.unscheduled(workspaceId, params),
+    queryFn: () => api.listUnscheduledVisits(params),
+    enabled: Boolean(workspaceId && enabled),
+    placeholderData: keepPreviousData,
   });
 }

@@ -60,6 +60,9 @@ export interface LaundrySettings {
     allowPartialHandover: boolean;
     allowUnpaidHandover: boolean;
     allowOverrideMinimumWeight: boolean;
+    allowDriverPriceOverride?: boolean;
+    allowDriverDiscount?: boolean;
+    allowDriverCreateBill?: boolean;
     printTemplateVersion: number;
     tagPaperWidthMm: number;
     tagPaperHeightMm: number;
@@ -167,6 +170,25 @@ export interface PickupDeliveryVisit {
   status: string;
   packageIds: string[];
   revision: number;
+  orderSummary?: {
+    orderId: string;
+    orderNumber: string;
+    lifecycle: string;
+    pricingStatus: "PENDING" | "CONFIRMED";
+    priority: "NORMAL" | "URGENT";
+    promisedReturnAt?: string | null;
+    garmentCount: number;
+    totalKg: number;
+  } | null;
+  billingSummary?: {
+    state: "UNBILLED" | "DRAFT" | "ISSUED" | "PARTIAL" | "PAID";
+    estimatedTotal?: number | null;
+    invoiceId?: string | null;
+    invoiceNumber?: string | null;
+    grandTotal?: number | null;
+    paidAmount?: number | null;
+    balanceDue?: number | null;
+  } | null;
 }
 
 export async function getLaundryDashboard() {
@@ -176,6 +198,11 @@ export async function getLaundryDashboard() {
 
 export async function getLaundrySettings(): Promise<LaundrySettings> {
   const res = await apiClient.get("/laundry/settings");
+  return res.data.data;
+}
+
+export async function getLaundryIntakeSettings(): Promise<LaundrySettings> {
+  const res = await apiClient.get("/laundry/settings", { params: { intake: true } });
   return res.data.data;
 }
 
@@ -348,4 +375,31 @@ export async function reschedulePickupDeliveryVisit(visitId: string, payload: Re
 export async function collectVisitAndCreateOrder(visitId: string, payload: Record<string, unknown>) {
   const res = await apiClient.post(`/pickup-delivery/visits/${visitId}/collect-and-create-order`, payload);
   return res.data.data as { visit: PickupDeliveryVisit; order: LaundryOrder };
+}
+
+export async function listUnscheduledVisits(params?: Record<string, unknown>) {
+  const res = await apiClient.get("/pickup-delivery/unscheduled", { params });
+  return res.data.data as {
+    items: Array<{ order: LaundryOrder; visitType: "PICKUP" | "DELIVERY"; address: string }>;
+    total: number;
+    page: number;
+    limit: number;
+  };
+}
+
+export async function prepareDeliveryBill(visitId: string, payload: Record<string, unknown>) {
+  const res = await apiClient.post(`/pickup-delivery/visits/${visitId}/prepare-bill`, payload);
+  return res.data.data as { visit: PickupDeliveryVisit; order: LaundryOrder; invoice: any };
+}
+
+export async function collectAndCompleteDeliveryVisit(visitId: string, payload: Record<string, unknown>) {
+  const res = await apiClient.post(`/pickup-delivery/visits/${visitId}/collect-and-complete`, payload);
+  return res.data.data as { visit: PickupDeliveryVisit; order: LaundryOrder; invoice: any; payment?: any };
+}
+
+export async function getVisitInvoicePdf(visitId: string): Promise<Blob> {
+  const res = await apiClient.get(`/pickup-delivery/visits/${visitId}/invoice-pdf`, {
+    responseType: "blob",
+  });
+  return res.data as Blob;
 }

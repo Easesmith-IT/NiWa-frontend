@@ -144,6 +144,8 @@ export const queryKeys = {
   },
   pickupDelivery: {
     visits: (workspaceId: string | null, params?: unknown) => ["pickup-delivery", workspaceId, "visits", params] as const,
+    unscheduled: (workspaceId: string | null, params?: unknown) =>
+      ["pickup-delivery", workspaceId, "unscheduled", params] as const,
   },
 };
 
