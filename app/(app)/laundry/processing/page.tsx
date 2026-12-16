@@ -66,10 +66,13 @@ function getNextStepForOrder(pendingGarments: LaundryGarment[]): {
 
   const stages = new Set(pendingGarments.map((g) => g.activeStage || "NONE"));
   if (stages.has("NONE") && pendingGarments.every((g) => g.processingStatus === "RECEIVED")) {
-    const hasDryClean = pendingGarments.some((g) => g.serviceCode === "DC");
-    return hasDryClean
-      ? { label: "Start Dry Cleaning", action: "START", stage: "DRY_CLEANING" }
-      : { label: "Start Washing", action: "START", stage: "WASHING" };
+    if (pendingGarments.every((g) => g.serviceCode === "DC")) {
+      return { label: "Start Dry Cleaning", action: "START", stage: "DRY_CLEANING" };
+    }
+    if (pendingGarments.every((g) => g.serviceCode === "SI")) {
+      return { label: "Start Ironing", action: "START", stage: "IRONING" };
+    }
+    return { label: "Start Washing", action: "START", stage: "WASHING" };
   }
   if (stages.has("WASHING")) {
     return { label: "Move to Drying", action: "START", stage: "DRYING" };

@@ -44,7 +44,15 @@ import {
 import { listPeople } from "../../../features/people/people.api";
 import { formatCustomerAddress } from "../../../lib/utils/google-maps-link";
 import { LaundryStageNav } from "../../../features/laundry/LaundryStageNav";
-import { defaultReadyByInput, formatHumanDate, getLocalDayRange, getServiceLabel } from "../../../features/laundry/laundry-labels";
+import {
+  defaultReadyByInput,
+  formatHumanDate,
+  getLocalDayRange,
+  getServiceLabel,
+  isItemizedService,
+  sanitizeOneDecimal,
+  trimTrailingDecimal,
+} from "../../../features/laundry/laundry-labels";
 import {
   DcItemsEditor,
   createDefaultDcItem,
@@ -87,6 +95,7 @@ function formatRupees(amount: number): string {
 function computeOrderEstimate(
   groups: Array<{
     code: LaundryServiceCode;
+    billingMode?: "KG" | "PIECE";
     collectedQuantity?: number | null;
     receivedQuantity?: number | null;
     billableQuantity?: number | null;
@@ -105,9 +114,10 @@ function computeOrderEstimate(
   let base = 0;
   let units = 0;
   for (const g of groups) {
-    if (g.code === "DC") {
+    if (g.billingMode === "PIECE" || g.code === "DC") {
+      const rates = g.code === "SI" ? settings.siItemRates : settings.dcItemRates;
       for (const item of g.dcItems || []) {
-        const dcRate = settings.dcItemRates?.find(
+        const dcRate = rates?.find(
           (r: any) =>
             (item.itemId && r.itemId === item.itemId) ||
             (item.productVariantId && r.productVariantId === item.productVariantId),
@@ -399,10 +409,10 @@ export default function PickupDeliveryPage() {
     mutationFn: () => {
       if (!collectVisit) throw new Error("No visit selected");
       const serviceGroups = collectGroups.map((cg) =>
-        cg.service === "DC"
+        isItemizedService(cg.service, settings)
           ? {
-              code: "DC",
-              dcItems: toDcItemPayloads(cg.dcItems, settings),
+              code: cg.service,
+              dcItems: toDcItemPayloads(cg.dcItems, settings, { serviceCode: cg.service }),
             }
           : {
               code: cg.service,
@@ -1328,7 +1338,9 @@ export default function PickupDeliveryPage() {
                             service: nextCode,
                             weight: "",
                             clothes: "",
-                            dcItems: nextCode === "DC" ? [createDefaultDcItem(settings)] : [],
+                            dcItems: isItemizedService(nextCode, settings)
+                              ? [createDefaultDcItem(settings, undefined, nextCode)]
+                              : [],
                           },
                         ]);
                       }}
@@ -1352,10 +1364,11 @@ export default function PickupDeliveryPage() {
                                   ? {
                                       ...row,
                                       service: nextService,
-                                      dcItems:
-                                        nextService === "DC" && row.dcItems.length === 0
-                                          ? [createDefaultDcItem(settings)]
-                                          : row.dcItems,
+                                      dcItems: isItemizedService(nextService, settings)
+                                        ? (row.service === nextService && row.dcItems.length > 0
+                                            ? row.dcItems
+                                            : [createDefaultDcItem(settings, undefined, nextService)])
+                                        : [],
                                     }
                                   : row
                               )
@@ -1366,7 +1379,7 @@ export default function PickupDeliveryPage() {
                           {(["WI", "PL", "WF", "SI", "DC"] as LaundryServiceCode[]).map((code) => {
                             const mapping = settings?.serviceMappings?.find((m) => m.code === code);
                             const rateHint =
-                              code !== "DC" && mapping?.ratePerUnit != null
+                              !isItemizedService(code, settings) && mapping?.ratePerUnit != null
                                 ? ` (₹${mapping.ratePerUnit}/kg)`
                                 : "";
                             const usedElsewhere = usedCodes.has(code) && cg.service !== code;
@@ -1377,12 +1390,13 @@ export default function PickupDeliveryPage() {
                             );
                           })}
                         </select>
-                        {cg.service === "DC" ? (
+                        {isItemizedService(cg.service, settings) ? (
                           <div className="md:col-span-2">
                             <DcItemsEditor
                               compact
                               items={cg.dcItems}
                               settings={settings}
+                              serviceCode={cg.service}
                               onChange={(nextDcItems) =>
                                 setCollectGroups((prev) =>
                                   prev.map((row, i) => (i === idx ? { ...row, dcItems: nextDcItems } : row))
@@ -1393,13 +1407,20 @@ export default function PickupDeliveryPage() {
                         ) : (
                           <>
                             <input
-                              type="number"
-                              step="0.1"
-                              min={0.1}
+                              type="text"
+                              inputMode="decimal"
                               value={cg.weight}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const next = sanitizeOneDecimal(e.target.value);
                                 setCollectGroups((prev) =>
-                                  prev.map((row, i) => (i === idx ? { ...row, weight: e.target.value } : row))
+                                  prev.map((row, i) => (i === idx ? { ...row, weight: next } : row))
+                                );
+                              }}
+                              onBlur={() =>
+                                setCollectGroups((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, weight: trimTrailingDecimal(row.weight) } : row
+                                  )
                                 )
                               }
                               placeholder="Weight (Kg) *"
@@ -1458,12 +1479,13 @@ export default function PickupDeliveryPage() {
                       {(() => {
                         const est = computeOrderEstimate(
                           collectGroups.map((cg) => {
-                            if (cg.service === "DC") {
+                            if (isItemizedService(cg.service, settings)) {
                               return {
-                                code: "DC",
+                                code: cg.service,
+                                billingMode: "PIECE" as const,
                                 dcItems: cg.dcItems
                                   .map((item) => {
-                                    const selectedDc = findDcRate(settings, item.dcVariantId);
+                                    const selectedDc = findDcRate(settings, item.dcVariantId, cg.service);
                                     if (!selectedDc) return null;
                                       return {
                                         ...(selectedDc.itemId
@@ -1525,7 +1547,9 @@ export default function PickupDeliveryPage() {
                         type="button"
                         disabled={
                           collectAndCreateMutation.isPending ||
-                          collectGroups.some((cg) => cg.service !== "DC" && (!cg.weight || Number(cg.weight) <= 0))
+                          collectGroups.some(
+                            (cg) => !isItemizedService(cg.service, settings) && (!cg.weight || Number(cg.weight) <= 0)
+                          )
                         }
                         onClick={() => collectAndCreateMutation.mutate()}
                         className="rounded-lg bg-[#006948] hover:bg-[#00855d] px-4 py-1.5 font-semibold text-white disabled:opacity-50"
@@ -1540,8 +1564,12 @@ export default function PickupDeliveryPage() {
                       baseAmount={
                         computeOrderEstimate(
                           collectGroups.map((cg) =>
-                            cg.service === "DC"
-                              ? { code: "DC" as const, dcItems: toDcItemPayloads(cg.dcItems, settings) as any }
+                            isItemizedService(cg.service, settings)
+                              ? {
+                                  code: cg.service,
+                                  billingMode: "PIECE" as const,
+                                  dcItems: toDcItemPayloads(cg.dcItems, settings, { serviceCode: cg.service }) as any,
+                                }
                               : { code: cg.service, collectedQuantity: Math.max(0, Number(cg.weight || 0)) }
                           ),
                           settings,

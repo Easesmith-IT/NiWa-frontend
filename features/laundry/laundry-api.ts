@@ -24,21 +24,24 @@ export interface LaundryServiceMapping {
 export type DcBillingUnit = "PC" | "SQ_FT" | "SEAT";
 export type DcTagMode = "PER_UNIT" | "EXPLICIT_COUNT";
 
+export interface LaundryItemRate {
+  itemId?: string;
+  productVariantId?: string | null;
+  label: string;
+  category?: string | null;
+  billingUnit?: DcBillingUnit;
+  tagMode?: DcTagMode;
+  ratePerPiece: number;
+  isActive: boolean;
+}
+
 export interface LaundrySettings {
   _id: string;
   revision: number;
   timezone: string;
   serviceMappings: LaundryServiceMapping[];
-  dcItemRates: Array<{
-    itemId?: string;
-    productVariantId?: string | null;
-    label: string;
-    category?: string | null;
-    billingUnit?: DcBillingUnit;
-    tagMode?: DcTagMode;
-    ratePerPiece: number;
-    isActive: boolean;
-  }>;
+  dcItemRates: LaundryItemRate[];
+  siItemRates?: LaundryItemRate[];
   addOnRates: Array<{
     code: string;
     label: string;

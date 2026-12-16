@@ -9,12 +9,318 @@ import { useLaundrySettings } from "./laundry.queries";
 import { LaundryStageNav } from "./LaundryStageNav";
 import {
   updateLaundrySettings,
+  type LaundryItemRate,
   type LaundryServiceMapping,
   type LaundrySettings,
 } from "./laundry-api";
 import { getServiceLabel } from "./laundry-labels";
 import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experience";
 import { useWorkspace } from "../../lib/workspace/workspace-context";
+
+function ItemRatesEditorCard({
+  title,
+  subtitle,
+  searchPlaceholder,
+  defaultPrice,
+  items,
+  onChange,
+}: {
+  title: string;
+  subtitle: string;
+  searchPlaceholder: string;
+  defaultPrice: number;
+  items: LaundryItemRate[];
+  onChange: React.Dispatch<React.SetStateAction<LaundryItemRate[]>>;
+}) {
+  const [search, setSearch] = useState("");
+  const [activeGroup, setActiveGroup] = useState<string>("__ALL__");
+  const [newGroupName, setNewGroupName] = useState("");
+  const [showNewGroupInput, setShowNewGroupInput] = useState(false);
+  const [extraGroups, setExtraGroups] = useState<string[]>([]);
+
+  const groups = useMemo(() => {
+    const seen = new Set<string>();
+    for (const item of items) {
+      const cat = item.category?.trim();
+      if (cat) seen.add(cat);
+    }
+    for (const g of extraGroups) {
+      const cat = g.trim();
+      if (cat) seen.add(cat);
+    }
+    return Array.from(seen);
+  }, [items, extraGroups]);
+
+  const hasUncategorized = useMemo(
+    () => items.some((item) => !item.category?.trim()),
+    [items]
+  );
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ item }) => {
+        const cat = item.category?.trim() || "";
+        if (activeGroup === "__UNCATEGORIZED__") {
+          if (cat) return false;
+        } else if (activeGroup !== "__ALL__") {
+          if (cat !== activeGroup) return false;
+        }
+        if (q && !item.label.toLowerCase().includes(q) && !cat.toLowerCase().includes(q)) {
+          return false;
+        }
+        return true;
+      });
+  }, [items, activeGroup, search]);
+
+  const datalistId = `group-suggestions-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+
+  return (
+    <div className="rounded-xl border bg-card p-5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-semibold text-sm">{title}</h2>
+          <p className="text-xs text-muted-foreground">{subtitle}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowNewGroupInput((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+          >
+            <Plus className="h-3.5 w-3.5" /> New Group
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onChange((prev) => [
+                ...prev,
+                {
+                  label: "Garment",
+                  category:
+                    activeGroup !== "__ALL__" && activeGroup !== "__UNCATEGORIZED__"
+                      ? activeGroup
+                      : null,
+                  billingUnit: "PC",
+                  tagMode: "PER_UNIT",
+                  ratePerPiece: defaultPrice,
+                  isActive: true,
+                },
+              ])
+            }
+            className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+          >
+            <Plus className="h-3.5 w-3.5" /> Add Item
+          </button>
+        </div>
+      </div>
+
+      {showNewGroupInput && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-2.5 text-xs">
+          <input
+            value={newGroupName}
+            onChange={(e) => setNewGroupName(e.target.value)}
+            placeholder="Group name (e.g. Household)"
+            className="flex-1 min-w-[180px] rounded-lg border bg-background px-2.5 py-1.5"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const name = newGroupName.trim();
+              if (!name) return;
+              setExtraGroups((prev) => (prev.includes(name) ? prev : [...prev, name]));
+              setActiveGroup(name);
+              setNewGroupName("");
+              setShowNewGroupInput(false);
+            }}
+            className="rounded-lg bg-primary px-3 py-1.5 font-medium text-primary-foreground"
+          >
+            Create Group
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowNewGroupInput(false);
+              setNewGroupName("");
+            }}
+            className="rounded-lg border px-2.5 py-1.5"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={searchPlaceholder}
+            className="w-full rounded-lg border bg-background pl-8 pr-3 py-1.5 text-xs"
+          />
+        </div>
+      </div>
+
+      {(groups.length > 0 || hasUncategorized) && (
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveGroup("__ALL__")}
+            className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+              activeGroup === "__ALL__"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "bg-background text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            All ({items.length})
+          </button>
+          {groups.map((grp) => {
+            const count = items.filter((r) => (r.category?.trim() || "") === grp).length;
+            return (
+              <button
+                key={grp}
+                type="button"
+                onClick={() => setActiveGroup(grp)}
+                className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  activeGroup === grp
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "bg-background text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {grp} ({count})
+              </button>
+            );
+          })}
+          {hasUncategorized && groups.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveGroup("__UNCATEGORIZED__")}
+              className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                activeGroup === "__UNCATEGORIZED__"
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "bg-background text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Other ({items.filter((r) => !r.category?.trim()).length})
+            </button>
+          )}
+        </div>
+      )}
+
+      <datalist id={datalistId}>
+        {groups.map((grp) => (
+          <option key={grp} value={grp} />
+        ))}
+      </datalist>
+
+      {filteredRows.length === 0 ? (
+        <div className="rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">
+          No items in this group yet. Click &ldquo;Add Item&rdquo; to add one.
+        </div>
+      ) : (
+        filteredRows.map(({ item, idx }) => (
+          <div
+            key={item.itemId || `new-${idx}`}
+            className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center border rounded-xl p-3 text-xs"
+          >
+            <input
+              value={item.label}
+              onChange={(e) =>
+                onChange((prev) => prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r)))
+              }
+              placeholder="Item name (e.g. Shirt, Saree)"
+              className="md:col-span-3 rounded-lg border px-2.5 py-1.5"
+            />
+            <input
+              list={datalistId}
+              value={item.category || ""}
+              onChange={(e) =>
+                onChange((prev) =>
+                  prev.map((r, i) => (i === idx ? { ...r, category: e.target.value || null } : r))
+                )
+              }
+              placeholder="Group (e.g. Household)"
+              className="md:col-span-2 rounded-lg border px-2.5 py-1.5"
+            />
+            <input
+              type="number"
+              value={item.ratePerPiece}
+              onChange={(e) =>
+                onChange((prev) =>
+                  prev.map((r, i) => (i === idx ? { ...r, ratePerPiece: Number(e.target.value) } : r))
+                )
+              }
+              placeholder="Price ₹"
+              className="md:col-span-2 rounded-lg border px-2.5 py-1.5"
+            />
+            <select
+              value={item.billingUnit || "PC"}
+              onChange={(e) => {
+                const nextUnit = e.target.value as "PC" | "SQ_FT" | "SEAT";
+                onChange((prev) =>
+                  prev.map((r, i) =>
+                    i === idx
+                      ? {
+                          ...r,
+                          billingUnit: nextUnit,
+                          tagMode: nextUnit === "PC" ? "PER_UNIT" : "EXPLICIT_COUNT",
+                        }
+                      : r
+                  )
+                );
+              }}
+              aria-label="Priced by"
+              className="md:col-span-2 rounded-lg border px-2 py-1.5 bg-background"
+            >
+              <option value="PC">Per Piece</option>
+              <option value="SQ_FT">Per Sq Ft</option>
+              <option value="SEAT">Per Seat</option>
+            </select>
+            <select
+              value={item.tagMode || "PER_UNIT"}
+              onChange={(e) =>
+                onChange((prev) =>
+                  prev.map((r, i) =>
+                    i === idx ? { ...r, tagMode: e.target.value as "PER_UNIT" | "EXPLICIT_COUNT" } : r
+                  )
+                )
+              }
+              aria-label="Tags printed"
+              className="md:col-span-2 rounded-lg border px-2 py-1.5 bg-background"
+            >
+              <option value="PER_UNIT">1 tag each</option>
+              <option value="EXPLICIT_COUNT">Custom tags (1 default)</option>
+            </select>
+            <div className="md:col-span-1 flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1" title="Active">
+                <input
+                  type="checkbox"
+                  checked={item.isActive !== false}
+                  onChange={(e) =>
+                    onChange((prev) =>
+                      prev.map((r, i) => (i === idx ? { ...r, isActive: e.target.checked } : r))
+                    )
+                  }
+                />
+                <span className="md:hidden">Active</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => onChange((prev) => prev.filter((_, i) => i !== idx))}
+                title="Remove item"
+                className="inline-flex items-center gap-1 text-rose-600 hover:underline"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
 
 const TIMEZONE_OPTIONS = [
   { value: "Asia/Calcutta", label: "Asia/Calcutta (IST)" },
@@ -43,12 +349,8 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
 
   const [timezone, setTimezone] = useState("Asia/Calcutta");
   const [mappings, setMappings] = useState<LaundryServiceMapping[]>([]);
-  const [dcItemRates, setDcItemRates] = useState<LaundrySettings["dcItemRates"]>([]);
-  const [dcSearch, setDcSearch] = useState("");
-  const [dcActiveGroup, setDcActiveGroup] = useState<string>("__ALL__");
-  const [newGroupName, setNewGroupName] = useState("");
-  const [showNewGroupInput, setShowNewGroupInput] = useState(false);
-  const [extraGroups, setExtraGroups] = useState<string[]>([]);
+  const [dcItemRates, setDcItemRates] = useState<LaundryItemRate[]>([]);
+  const [siItemRates, setSiItemRates] = useState<LaundryItemRate[]>([]);
   const [addOnRates, setAddOnRates] = useState<LaundrySettings["addOnRates"]>([]);
   const [urgentMode, setUrgentMode] = useState<"FLAT" | "PERCENT" | "PER_UNIT">("FLAT");
   const [urgentValue, setUrgentValue] = useState("0");
@@ -69,6 +371,7 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
     setTimezone(settings.timezone || "Asia/Calcutta");
     setMappings(settings.serviceMappings || []);
     setDcItemRates(settings.dcItemRates || []);
+    setSiItemRates(settings.siItemRates || []);
     setAddOnRates(settings.addOnRates || []);
     setUrgentMode(settings.urgentFeePolicy?.mode || "FLAT");
     setUrgentValue(String(settings.urgentFeePolicy?.value ?? 0));
@@ -88,6 +391,7 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
         timezone,
         serviceMappings: mappings,
         dcItemRates,
+        siItemRates,
         addOnRates,
         urgentFeePolicy: {
           mode: urgentMode,
@@ -113,42 +417,6 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
       setSavedNotice(err?.response?.data?.message || err?.message || "Failed to save settings");
     },
   });
-
-  const dcGroups = useMemo(() => {
-    const seen = new Set<string>();
-    for (const item of dcItemRates) {
-      const cat = item.category?.trim();
-      if (cat) seen.add(cat);
-    }
-    for (const g of extraGroups) {
-      const cat = g.trim();
-      if (cat) seen.add(cat);
-    }
-    return Array.from(seen);
-  }, [dcItemRates, extraGroups]);
-
-  const hasUncategorizedDc = useMemo(
-    () => dcItemRates.some((item) => !item.category?.trim()),
-    [dcItemRates]
-  );
-
-  const filteredDcRows = useMemo(() => {
-    const q = dcSearch.trim().toLowerCase();
-    return dcItemRates
-      .map((item, idx) => ({ item, idx }))
-      .filter(({ item }) => {
-        const cat = item.category?.trim() || "";
-        if (dcActiveGroup === "__UNCATEGORIZED__") {
-          if (cat) return false;
-        } else if (dcActiveGroup !== "__ALL__") {
-          if (cat !== dcActiveGroup) return false;
-        }
-        if (q && !item.label.toLowerCase().includes(q) && !cat.toLowerCase().includes(q)) {
-          return false;
-        }
-        return true;
-      });
-  }, [dcItemRates, dcActiveGroup, dcSearch]);
 
   if (!canEditLaundry) {
     return (
@@ -310,251 +578,23 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
             </div>
           </div>
 
-          {/* Dry Clean Piece Rates */}
-          <div className="rounded-xl border bg-card p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-semibold text-sm">Dry Clean Item Prices</h2>
-                <p className="text-xs text-muted-foreground">
-                  Organize items into groups (e.g. Women, Men, Household) and set unit prices.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNewGroupInput((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
-                >
-                  <Plus className="h-3.5 w-3.5" /> New Group
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDcItemRates((prev) => [
-                      ...prev,
-                      {
-                        label: "Garment",
-                        category:
-                          dcActiveGroup !== "__ALL__" && dcActiveGroup !== "__UNCATEGORIZED__"
-                            ? dcActiveGroup
-                            : null,
-                        billingUnit: "PC",
-                        tagMode: "PER_UNIT",
-                        ratePerPiece: 70,
-                        isActive: true,
-                      },
-                    ])
-                  }
-                  className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
-                >
-                  <Plus className="h-3.5 w-3.5" /> Add Item
-                </button>
-              </div>
-            </div>
-
-            {showNewGroupInput && (
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-2.5 text-xs">
-                <input
-                  value={newGroupName}
-                  onChange={(e) => setNewGroupName(e.target.value)}
-                  placeholder="Group name (e.g. Household)"
-                  className="flex-1 min-w-[180px] rounded-lg border bg-background px-2.5 py-1.5"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const name = newGroupName.trim();
-                    if (!name) return;
-                    setExtraGroups((prev) => (prev.includes(name) ? prev : [...prev, name]));
-                    setDcActiveGroup(name);
-                    setNewGroupName("");
-                    setShowNewGroupInput(false);
-                  }}
-                  className="rounded-lg bg-primary px-3 py-1.5 font-medium text-primary-foreground"
-                >
-                  Create Group
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowNewGroupInput(false);
-                    setNewGroupName("");
-                  }}
-                  className="rounded-lg border px-2.5 py-1.5"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                <input
-                  value={dcSearch}
-                  onChange={(e) => setDcSearch(e.target.value)}
-                  placeholder="Search dry clean items..."
-                  className="w-full rounded-lg border bg-background pl-8 pr-3 py-1.5 text-xs"
-                />
-              </div>
-            </div>
-
-            {(dcGroups.length > 0 || hasUncategorizedDc) && (
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setDcActiveGroup("__ALL__")}
-                  className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
-                    dcActiveGroup === "__ALL__"
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "bg-background text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  All ({dcItemRates.length})
-                </button>
-                {dcGroups.map((grp) => {
-                  const count = dcItemRates.filter((r) => (r.category?.trim() || "") === grp).length;
-                  return (
-                    <button
-                      key={grp}
-                      type="button"
-                      onClick={() => setDcActiveGroup(grp)}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
-                        dcActiveGroup === grp
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "bg-background text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {grp} ({count})
-                    </button>
-                  );
-                })}
-                {hasUncategorizedDc && dcGroups.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setDcActiveGroup("__UNCATEGORIZED__")}
-                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
-                      dcActiveGroup === "__UNCATEGORIZED__"
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "bg-background text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    Other ({dcItemRates.filter((r) => !r.category?.trim()).length})
-                  </button>
-                )}
-              </div>
-            )}
-
-            <datalist id="dc-group-suggestions">
-              {dcGroups.map((grp) => (
-                <option key={grp} value={grp} />
-              ))}
-            </datalist>
-
-            {filteredDcRows.length === 0 ? (
-              <div className="rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">
-                No items in this group yet. Click &ldquo;Add Item&rdquo; to add one.
-              </div>
-            ) : (
-              filteredDcRows.map(({ item, idx }) => (
-                <div
-                  key={item.itemId || `new-${idx}`}
-                  className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center border rounded-xl p-3 text-xs"
-                >
-                  <input
-                    value={item.label}
-                    onChange={(e) =>
-                      setDcItemRates((prev) => prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r)))
-                    }
-                    placeholder="Item name (e.g. Suit 2 pcs)"
-                    className="md:col-span-3 rounded-lg border px-2.5 py-1.5"
-                  />
-                  <input
-                    list="dc-group-suggestions"
-                    value={item.category || ""}
-                    onChange={(e) =>
-                      setDcItemRates((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, category: e.target.value || null } : r))
-                      )
-                    }
-                    placeholder="Group (e.g. Household)"
-                    className="md:col-span-2 rounded-lg border px-2.5 py-1.5"
-                  />
-                  <input
-                    type="number"
-                    value={item.ratePerPiece}
-                    onChange={(e) =>
-                      setDcItemRates((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, ratePerPiece: Number(e.target.value) } : r))
-                      )
-                    }
-                    placeholder="Price ₹"
-                    className="md:col-span-2 rounded-lg border px-2.5 py-1.5"
-                  />
-                  <select
-                    value={item.billingUnit || "PC"}
-                    onChange={(e) => {
-                      const nextUnit = e.target.value as "PC" | "SQ_FT" | "SEAT";
-                      setDcItemRates((prev) =>
-                        prev.map((r, i) =>
-                          i === idx
-                            ? {
-                                ...r,
-                                billingUnit: nextUnit,
-                                tagMode: nextUnit === "PC" ? "PER_UNIT" : "EXPLICIT_COUNT",
-                              }
-                            : r
-                        )
-                      );
-                    }}
-                    aria-label="Priced by"
-                    className="md:col-span-2 rounded-lg border px-2 py-1.5 bg-background"
-                  >
-                    <option value="PC">Per Piece</option>
-                    <option value="SQ_FT">Per Sq Ft</option>
-                    <option value="SEAT">Per Seat</option>
-                  </select>
-                  <select
-                    value={item.tagMode || "PER_UNIT"}
-                    onChange={(e) =>
-                      setDcItemRates((prev) =>
-                        prev.map((r, i) =>
-                          i === idx ? { ...r, tagMode: e.target.value as "PER_UNIT" | "EXPLICIT_COUNT" } : r
-                        )
-                      )
-                    }
-                    aria-label="Tags printed"
-                    className="md:col-span-2 rounded-lg border px-2 py-1.5 bg-background"
-                  >
-                    <option value="PER_UNIT">1 tag each</option>
-                    <option value="EXPLICIT_COUNT">Custom tags (1 default)</option>
-                  </select>
-                  <div className="md:col-span-1 flex items-center justify-between gap-2">
-                    <label className="flex items-center gap-1" title="Active">
-                      <input
-                        type="checkbox"
-                        checked={item.isActive !== false}
-                        onChange={(e) =>
-                          setDcItemRates((prev) =>
-                            prev.map((r, i) => (i === idx ? { ...r, isActive: e.target.checked } : r))
-                          )
-                        }
-                      />
-                      <span className="md:hidden">Active</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setDcItemRates((prev) => prev.filter((_, i) => i !== idx))}
-                      title="Remove item"
-                      className="inline-flex items-center gap-1 text-rose-600 hover:underline"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
+          {/* Dry Clean & Steam Iron Item Rates */}
+          <ItemRatesEditorCard
+            title="Dry Clean Item Prices"
+            subtitle="Organize items into groups (e.g. Women, Men, Household) and set unit prices."
+            searchPlaceholder="Search dry clean items..."
+            defaultPrice={70}
+            items={dcItemRates}
+            onChange={setDcItemRates}
+          />
+          <ItemRatesEditorCard
+            title="Steam Iron Item Prices"
+            subtitle="Set per-piece Steam & Iron prices per garment type (e.g. Shirt, Pant, Saree)."
+            searchPlaceholder="Search steam iron items..."
+            defaultPrice={18}
+            items={siItemRates}
+            onChange={setSiItemRates}
+          />
 
           {/* Express / Urgent Fee */}
           <div className="rounded-xl border bg-card p-5 space-y-3">

@@ -4,6 +4,13 @@ import {
   filterNavigationForExperience,
 } from "../../../components/layout/navigation";
 import { filterDcRates, findDcRate, pickDcItem, toDcItemPayloads } from "../DcItemsEditor";
+import {
+  getNextProcessingStartStage,
+  isItemizedOrderGroup,
+  isItemizedService,
+  sanitizeOneDecimal,
+  trimTrailingDecimal,
+} from "../laundry-labels";
 
 describe("Laundry Navigation & Permission Mapping", () => {
   it("maps /laundry/processing to laundry.processing and /pickup-delivery to pickup_delivery.visits", () => {
@@ -114,5 +121,51 @@ describe("Dry Clean search and item picking", () => {
       settings
     );
     expect(payloads).toEqual([{ itemId: "dc_carpet", pieces: 12.5, tagCount: 2 }]);
+  });
+
+  it("restricts weight inputs to at most 1 decimal place and trims trailing dots on blur", () => {
+    expect(sanitizeOneDecimal("2")).toBe("2");
+    expect(sanitizeOneDecimal("2.")).toBe("2.");
+    expect(sanitizeOneDecimal("2.5")).toBe("2.5");
+    expect(sanitizeOneDecimal("2.75")).toBe("2.7");
+    expect(sanitizeOneDecimal("2..55")).toBe("2.5");
+    expect(sanitizeOneDecimal("-3.48kg")).toBe("3.4");
+    expect(trimTrailingDecimal("2.")).toBe("2");
+    expect(trimTrailingDecimal(".")).toBe("");
+    expect(trimTrailingDecimal("2.5")).toBe("2.5");
+  });
+
+  it("supports itemized Steam & Iron (siItemRates), legacy KG SI compatibility, and IRONING start stage", () => {
+    const settings = {
+      serviceMappings: [
+        { code: "WI", label: "Wash & Iron", billingMode: "KG", ratePerUnit: 100, minimumBillingWeightKg: 3, isActive: true },
+        { code: "SI", label: "Steam Iron", billingMode: "PIECE", ratePerUnit: null, minimumBillingWeightKg: null, isActive: true },
+        { code: "DC", label: "Dry Clean", billingMode: "PIECE", ratePerUnit: null, minimumBillingWeightKg: null, isActive: true },
+      ],
+      dcItemRates: [{ itemId: "dc_shirt", label: "DC Shirt", ratePerPiece: 70, isActive: true }],
+      siItemRates: [
+        { itemId: "si_shirt", label: "Steam Shirt", ratePerPiece: 18, isActive: true },
+        { itemId: "si_saree", label: "Steam Saree", ratePerPiece: 50, isActive: true },
+      ],
+    } as any;
+
+    expect(isItemizedService("SI", settings)).toBe(true);
+    expect(isItemizedService("DC", settings)).toBe(true);
+    expect(isItemizedService("WI", settings)).toBe(false);
+
+    expect(isItemizedOrderGroup({ code: "SI", billingMode: "PIECE" })).toBe(true);
+    expect(isItemizedOrderGroup({ code: "SI", billingMode: "KG" })).toBe(false);
+    expect(isItemizedOrderGroup({ code: "DC", billingMode: "PIECE" })).toBe(true);
+
+    expect(findDcRate(settings, "si_shirt", "SI")?.label).toBe("Steam Shirt");
+    expect(findDcRate(settings, "si_shirt", "DC")).toBeUndefined();
+
+    const picked = pickDcItem([], "si_saree", settings, "SI");
+    const payloads = toDcItemPayloads(picked, settings, { serviceCode: "SI" });
+    expect(payloads).toEqual([{ itemId: "si_saree", pieces: 1 }]);
+
+    expect(getNextProcessingStartStage([{ serviceCode: "SI" } as any])).toBe("IRONING");
+    expect(getNextProcessingStartStage([{ serviceCode: "DC" } as any])).toBe("DRY_CLEANING");
+    expect(getNextProcessingStartStage([{ serviceCode: "SI" } as any, { serviceCode: "WI" } as any])).toBe("WASHING");
   });
 });

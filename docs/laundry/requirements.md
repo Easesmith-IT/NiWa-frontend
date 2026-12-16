@@ -14,9 +14,9 @@ Customers can also drop off or collect at the counter. Arrival and return method
 | DC | Dry Clean | Garment type and pieces |
 | WI | Wash & Iron | Kg |
 | WF | Wash & Fold, described as washing and drying | Kg |
-| SI | Steam Iron | Kg |
+| SI | Steam Iron | Garment type and pieces |
 
-For non-DC services, capture garment counts in a note, such as shirts/pants. Individual garments still receive tags. Billing weight and physical garment count have distinct purposes.
+For kg services (`PL`, `WI`, `WF`), capture garment counts in a note, such as shirts/pants. Individual garments still receive tags. Billing weight and physical garment count have distinct purposes.
 
 ## Explicit user decisions
 
@@ -48,7 +48,7 @@ For non-DC services, capture garment counts in a note, such as shirts/pants. Ind
 
 ## Superseded assumptions
 
-Printed charts include piece-priced ironing and household pricing units. The later explicit user rule establishes DC pieces and all other current categories kg as the active scope.
+Printed charts include household pricing units. Active scope establishes `DC` and `SI` by garment type and pieces, and `PL`/`WI`/`WF` by kg.
 
 The Laundry business-type option initially inherited Services / Bookings defaults. The proposed operational workflow requires dedicated handling.
 

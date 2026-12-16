@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Minus, Plus, Search, Trash2, X } from "lucide-react";
-import type { DcBillingUnit, LaundryOrder, LaundrySettings } from "./laundry-api";
+import type { DcBillingUnit, LaundryItemRate, LaundryOrder, LaundryServiceCode, LaundrySettings } from "./laundry-api";
 
 export interface DcDraftItem {
   dcVariantId: string;
@@ -13,8 +13,16 @@ export interface DcDraftItem {
   overrideReason: string;
 }
 
-type DcRateEntry = LaundrySettings["dcItemRates"][number];
+type DcRateEntry = LaundryItemRate;
 type OrderDcItem = LaundryOrder["serviceGroups"][number]["dcItems"][number];
+
+export function getItemRatesForService(
+  settings: LaundrySettings | undefined,
+  serviceCode: LaundryServiceCode = "DC"
+): DcRateEntry[] {
+  if (serviceCode === "SI") return settings?.siItemRates || [];
+  return settings?.dcItemRates || [];
+}
 
 export function getDcRateKey(rate: DcRateEntry, fallbackIdx = 0): string {
   return rate.itemId || rate.productVariantId || `dc-${fallbackIdx}`;
@@ -61,9 +69,10 @@ export function filterDcRates(
 export function pickDcItem(
   items: DcDraftItem[],
   dcKey: string,
-  settings?: LaundrySettings
+  settings?: LaundrySettings,
+  serviceCode: LaundryServiceCode = "DC"
 ): DcDraftItem[] {
-  const matchedRate = findDcRate(settings, dcKey);
+  const matchedRate = findDcRate(settings, dcKey, serviceCode);
   const existingIdx = items.findIndex((it) => it.dcVariantId === dcKey);
   if (existingIdx >= 0) {
     if (matchedRate?.tagMode === "EXPLICIT_COUNT") {
@@ -91,16 +100,22 @@ export function pickDcItem(
   return [...items, nextRow];
 }
 
-export function findDcRate(settings: LaundrySettings | undefined, key: string): DcRateEntry | undefined {
-  if (!key || !settings?.dcItemRates?.length) return undefined;
-  return settings.dcItemRates.find((r, i) => getDcRateKey(r, i) === key);
+export function findDcRate(
+  settings: LaundrySettings | undefined,
+  key: string,
+  serviceCode: LaundryServiceCode = "DC"
+): DcRateEntry | undefined {
+  const rates = getItemRatesForService(settings, serviceCode);
+  if (!key || !rates.length) return undefined;
+  return rates.find((r, i) => getDcRateKey(r, i) === key);
 }
 
 export function createDefaultDcItem(
   settings: LaundrySettings | undefined,
-  excludeKeys?: Set<string>
+  excludeKeys?: Set<string>,
+  serviceCode: LaundryServiceCode = "DC"
 ): DcDraftItem {
-  const rates = settings?.dcItemRates || [];
+  const rates = getItemRatesForService(settings, serviceCode);
   const activeCandidateIdx = rates.findIndex(
     (r, i) => r.isActive !== false && !excludeKeys?.has(getDcRateKey(r, i))
   );
@@ -118,12 +133,14 @@ export function createDefaultDcItem(
 
 export function createInitialDcItems(
   existingDcItems: OrderDcItem[] | undefined,
-  settings: LaundrySettings | undefined
+  settings: LaundrySettings | undefined,
+  serviceCode: LaundryServiceCode = "DC"
 ): DcDraftItem[] {
+  const rates = getItemRatesForService(settings, serviceCode);
   if (existingDcItems && existingDcItems.length > 0) {
     return existingDcItems.map((item) => {
       const key = item.itemId || item.productVariantId || "";
-      const matchedRate = settings?.dcItemRates?.find((r, i) => getDcRateKey(r, i) === key);
+      const matchedRate = rates.find((r, i) => getDcRateKey(r, i) === key);
       const hasOverride =
         item.priceOverridden &&
         item.agreedRate != null &&
@@ -131,7 +148,7 @@ export function createInitialDcItems(
         item.agreedRate !== matchedRate.ratePerPiece;
       const explicitTags = matchedRate?.tagMode === "EXPLICIT_COUNT" || item.tagCount != null;
       return {
-        dcVariantId: key || (settings?.dcItemRates?.[0] ? getDcRateKey(settings.dcItemRates[0], 0) : ""),
+        dcVariantId: key || (rates[0] ? getDcRateKey(rates[0], 0) : ""),
         dcPieces: String(item.pieces ?? 1),
         dcTagCount: explicitTags ? String(item.tagCount ?? 1) : "",
         customRate: hasOverride ? String(item.agreedRate) : "",
@@ -139,19 +156,20 @@ export function createInitialDcItems(
       };
     });
   }
-  return [createDefaultDcItem(settings)];
+  return [createDefaultDcItem(settings, undefined, serviceCode)];
 }
 
 export function toDcItemPayloads(
   items: DcDraftItem[],
   settings: LaundrySettings | undefined,
-  options?: { includePriceOverride?: boolean }
+  options?: { includePriceOverride?: boolean; serviceCode?: LaundryServiceCode }
 ) {
   const includePriceOverride = options?.includePriceOverride ?? false;
+  const serviceCode = options?.serviceCode ?? "DC";
   const payloads: Array<Record<string, unknown>> = [];
 
   for (const item of items) {
-    const selectedDc = findDcRate(settings, item.dcVariantId);
+    const selectedDc = findDcRate(settings, item.dcVariantId, serviceCode);
     if (!selectedDc) continue;
 
     const unit = selectedDc.billingUnit || "PC";
@@ -192,15 +210,18 @@ export function DcItemsEditor({
   items,
   settings,
   onChange,
+  serviceCode = "DC",
   allowPriceOverride = false,
   compact = false,
 }: {
   items: DcDraftItem[];
   settings?: LaundrySettings;
   onChange: (next: DcDraftItem[]) => void;
+  serviceCode?: LaundryServiceCode;
   allowPriceOverride?: boolean;
   compact?: boolean;
 }) {
+  const serviceName = serviceCode === "SI" ? "Steam Iron" : "Dry Clean";
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("__ALL__");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -216,12 +237,12 @@ export function DcItemsEditor({
     return () => document.removeEventListener("mousedown", onMouseDown);
   }, []);
 
-  const rates = settings?.dcItemRates || [];
+  const rates = getItemRatesForService(settings, serviceCode);
   const activeRates = rates.filter((r) => r.isActive !== false);
   if (rates.length === 0) {
     return (
       <div className="text-xs text-amber-700">
-        No Dry Clean items set up yet.{" "}
+        No {serviceName} items set up yet.{" "}
         <Link href="/laundry/settings" className="underline font-medium">
           Add prices in Settings
         </Link>
@@ -255,7 +276,7 @@ export function DcItemsEditor({
   };
 
   const handlePickFromSearch = (dcKey: string) => {
-    onChange(pickDcItem(items, dcKey, settings));
+    onChange(pickDcItem(items, dcKey, settings, serviceCode));
     setSearchQuery("");
     setSearchOpen(false);
   };
@@ -331,8 +352,8 @@ export function DcItemsEditor({
                 setSearchOpen(false);
               }
             }}
-            placeholder="Search dry clean items (e.g. Shirt, Saree, Carpet)..."
-            aria-label="Search dry clean items"
+            placeholder={`Search ${serviceName.toLowerCase()} items (e.g. Shirt, Saree${serviceCode === "DC" ? ", Carpet" : ""})...`}
+            aria-label={`Search ${serviceName.toLowerCase()} items`}
             className={`w-full rounded-xl border bg-background pl-9 pr-8 ${
               compact ? "py-1.5 text-xs" : "py-2.5 text-sm"
             }`}
@@ -356,7 +377,7 @@ export function DcItemsEditor({
           <div className="max-h-56 overflow-y-auto rounded-xl border bg-background divide-y shadow-sm">
             {filteredRates.length === 0 ? (
               <div className="px-3 py-2.5 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
-                <span>No matching dry clean item found.</span>
+                <span>No matching {serviceName.toLowerCase()} item found.</span>
                 {selectedCategory !== "__ALL__" && (
                   <button
                     type="button"
@@ -412,7 +433,7 @@ export function DcItemsEditor({
       </div>
 
       {items.map((item, rowIdx) => {
-        const matchedRate = findDcRate(settings, item.dcVariantId);
+        const matchedRate = findDcRate(settings, item.dcVariantId, serviceCode);
         const unit = matchedRate?.billingUnit || "PC";
         const isMeasuredUnit = unit !== "PC";
         const unitLbl = getDcUnitLabel(unit);
@@ -451,7 +472,7 @@ export function DcItemsEditor({
               <select
                 value={item.dcVariantId}
                 onChange={(e) => {
-                  const nextRate = findDcRate(settings, e.target.value);
+                  const nextRate = findDcRate(settings, e.target.value, serviceCode);
                   updateRow(rowIdx, {
                     dcVariantId: e.target.value,
                     dcTagCount: nextRate?.tagMode === "EXPLICIT_COUNT" ? "1" : "",
@@ -463,7 +484,7 @@ export function DcItemsEditor({
                   compact ? "px-2.5 py-1.5 text-xs" : "px-3 py-2 text-sm"
                 }`}
               >
-                <option value="">Choose Dry Clean item...</option>
+                <option value="">Choose {serviceName} item...</option>
                 {showCategoryPills
                   ? Array.from(groupedOptions.entries()).map(([grp, entries]) => (
                       <optgroup key={grp} label={grp}>
@@ -608,7 +629,7 @@ export function DcItemsEditor({
         <button
           type="button"
           disabled={!canAddMore}
-          onClick={() => onChange([...items, createDefaultDcItem(settings, usedKeys)])}
+          onClick={() => onChange([...items, createDefaultDcItem(settings, usedKeys, serviceCode)])}
           className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
         >
           <Plus className="h-3.5 w-3.5" /> Add Item

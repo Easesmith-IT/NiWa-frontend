@@ -10,7 +10,14 @@ import {
   type LaundryServiceCode,
   type LaundrySettings,
 } from "./laundry-api";
-import { defaultReadyByInput, formatHumanDate, getServiceLabel } from "./laundry-labels";
+import {
+  defaultReadyByInput,
+  formatHumanDate,
+  getServiceLabel,
+  isItemizedService,
+  sanitizeOneDecimal,
+  trimTrailingDecimal,
+} from "./laundry-labels";
 import {
   DcItemsEditor,
   findDcRate,
@@ -329,18 +336,18 @@ export function CreateLaundryOrderModal({
   }
   if (arrivalMethod === "COUNTER_DROP_OFF" && receiveImmediately) {
     const hasMissingMeasure = draftGroups.some(
-      (g) => g.code !== "DC" && (!(Number(g.weight) > 0) || !(Number(g.garmentCount) >= 1))
+      (g) => !isItemizedService(g.code, settings) && (!(Number(g.weight) > 0) || !(Number(g.garmentCount) >= 1))
     );
     if (hasMissingMeasure) {
       missingRequirements.push("Enter weight and number of clothes to print tags now");
     }
-    const hasInvalidDc = draftGroups.some(
+    const invalidItemGroup = draftGroups.find(
       (g) =>
-        g.code === "DC" &&
+        isItemizedService(g.code, settings) &&
         (g.dcItems.length === 0 ||
           g.dcItems.some((item) => {
             if (!item.dcVariantId) return true;
-            const rate = findDcRate(settings, item.dcVariantId);
+            const rate = findDcRate(settings, item.dcVariantId, g.code);
             const qty = Number(item.dcPieces);
             if (!Number.isFinite(qty) || qty <= 0) return true;
             if ((rate?.billingUnit || "PC") === "PC" && (!Number.isInteger(qty) || qty < 1)) {
@@ -349,8 +356,8 @@ export function CreateLaundryOrderModal({
             return false;
           }))
     );
-    if (hasInvalidDc) {
-      missingRequirements.push("Pick at least one Dry Clean item and piece count");
+    if (invalidItemGroup) {
+      missingRequirements.push(`Pick at least one ${getServiceLabel(invalidItemGroup.code, settings)} item and piece count`);
     }
   }
 
@@ -365,8 +372,8 @@ export function CreateLaundryOrderModal({
           code: g.code,
           priority: orderPriority === "URGENT" || g.isUrgent ? "URGENT" : "NORMAL",
         };
-        if (g.code === "DC") {
-          row.dcItems = toDcItemPayloads(g.dcItems, settings, { includePriceOverride: true });
+        if (isItemizedService(g.code, settings)) {
+          row.dcItems = toDcItemPayloads(g.dcItems, settings, { includePriceOverride: true, serviceCode: g.code });
         } else {
           const hasCustomRate = g.customRate.trim() !== "";
           const parsedCustomRate = hasCustomRate ? Number(g.customRate) : null;
@@ -414,10 +421,10 @@ export function CreateLaundryOrderModal({
       if (arrivalMethod === "COUNTER_DROP_OFF" && receiveImmediately) {
         const recvGroups = created.serviceGroups.map((cg, idx) => {
           const src = draftGroups[idx];
-          if (cg.code === "DC") {
+          if (isItemizedService(cg.code, settings)) {
             return {
               groupId: cg.groupId,
-              code: "DC",
+              code: cg.code,
               dcItems: cg.dcItems,
             };
           }
@@ -465,9 +472,9 @@ export function CreateLaundryOrderModal({
     const lines: Array<{ label: string; amount: number }> = [];
 
     for (const g of draftGroups) {
-      if (g.code === "DC") {
+      if (isItemizedService(g.code, settings)) {
         for (const item of g.dcItems) {
-          const dcItem = findDcRate(settings, item.dcVariantId);
+          const dcItem = findDcRate(settings, item.dcVariantId, g.code);
           if (dcItem) {
             const unit = dcItem.billingUnit || "PC";
             const qty = unit === "PC" ? Math.max(1, Number(item.dcPieces || 1)) : Math.max(0, Number(item.dcPieces || 0));
@@ -531,7 +538,7 @@ export function CreateLaundryOrderModal({
   const step1Done = Boolean(selectedCustomer);
   const step2Done = Boolean(promisedReturnAt) && (isWalkIn || Boolean(pickupAddress.trim()));
   const step3Done = draftGroups.every((g) =>
-    g.code === "DC"
+    isItemizedService(g.code, settings)
       ? g.dcItems.some((it) => it.dcVariantId && Number(it.dcPieces) > 0)
       : Number(g.weight) > 0 && Number(g.garmentCount) > 0
   );
@@ -1178,15 +1185,15 @@ export function CreateLaundryOrderModal({
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 flex-1">
                       {SERVICE_CODES.map((code) => {
                         const m = settings?.serviceMappings.find((x) => x.code === code);
-                        const priceHint =
-                          code === "DC"
-                            ? "By piece"
-                            : m?.ratePerUnit != null
-                            ? `₹${m.ratePerUnit}/kg`
-                            : "By kg";
+                        const isItemized = isItemizedService(code, settings);
+                        const priceHint = isItemized
+                          ? "By piece"
+                          : m?.ratePerUnit != null
+                          ? `₹${m.ratePerUnit}/kg`
+                          : "By kg";
                         const selected = g.code === code;
                         const usedElsewhere = usedCodes.has(code) && !selected;
-                        const isDc = code === "DC";
+                        const isDc = isItemized;
                         return (
                           <button
                             key={code}
@@ -1199,7 +1206,7 @@ export function CreateLaundryOrderModal({
                                     ? {
                                         ...row,
                                         code,
-                                        dcItems: row.dcItems,
+                                        dcItems: row.code === code ? row.dcItems : [],
                                         customRate: "",
                                         overrideReason: "",
                                       }
@@ -1276,10 +1283,11 @@ export function CreateLaundryOrderModal({
                     )}
                   </div>
 
-                  {g.code === "DC" ? (
+                  {isItemizedService(g.code, settings) ? (
                     <DcItemsEditor
                       items={g.dcItems}
                       settings={settings}
+                      serviceCode={g.code}
                       allowPriceOverride
                       onChange={(nextDcItems) =>
                         setDraftGroups((prev) =>
@@ -1335,17 +1343,24 @@ export function CreateLaundryOrderModal({
                                 <Minus className="h-3.5 w-3.5" />
                               </button>
                               <input
-                                type="number"
-                                step="1"
-                                min={0}
+                                type="text"
+                                inputMode="decimal"
                                 value={g.weight}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const next = sanitizeOneDecimal(e.target.value);
                                   setDraftGroups((prev) =>
-                                    prev.map((row, i) => (i === idx ? { ...row, weight: e.target.value } : row))
+                                    prev.map((row, i) => (i === idx ? { ...row, weight: next } : row))
+                                  );
+                                }}
+                                onBlur={() =>
+                                  setDraftGroups((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx ? { ...row, weight: trimTrailingDecimal(row.weight) } : row
+                                    )
                                   )
                                 }
                                 placeholder="0"
-                                className={`w-11 text-center text-sm font-bold bg-transparent focus:outline-none ${NO_SPINNER_CLASS}`}
+                                className={`w-14 text-center text-sm font-bold bg-transparent focus:outline-none ${NO_SPINNER_CLASS}`}
                               />
                               <button
                                 type="button"
@@ -1493,8 +1508,8 @@ export function CreateLaundryOrderModal({
                     </div>
                   )}
 
-                  {/* Per-order price override (KG services; DC uses per-item pricing above) */}
-                  {g.code !== "DC" && (() => {
+                  {/* Per-order price override (KG services; itemized services use per-item pricing above) */}
+                  {!isItemizedService(g.code, settings) && (() => {
                     const defaultRate =
                       settings?.serviceMappings?.find((m) => m.code === g.code)?.ratePerUnit ?? null;
                     const unitLabel = "kg";

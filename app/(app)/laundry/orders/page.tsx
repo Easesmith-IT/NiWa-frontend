@@ -83,11 +83,15 @@ import { LaundryWorkTimeline } from "../../../../features/laundry/LaundryWorkTim
 import {
   LIFECYCLE_UI,
   defaultReadyByInput,
+  sanitizeOneDecimal,
+  trimTrailingDecimal,
   formatHumanDate,
   getLocalDayRange,
+  getNextProcessingStartStage,
   getOrderDayGroup,
   getOrderFlowLabel,
   getServiceLabel,
+  isItemizedOrderGroup,
 } from "../../../../features/laundry/laundry-labels";
 import {
   DcItemsEditor,
@@ -498,9 +502,10 @@ export default function LaundryOrdersPage() {
 
   const buildCheckInServiceGroups = (targetOrder: LaundryOrder) =>
     targetOrder.serviceGroups.map((g) => {
+      const itemized = isItemizedOrderGroup(g);
       const defaultCount =
         g.garmentCount ??
-        (g.code === "DC" ? g.dcItems?.reduce((sum, item) => sum + (item.pieces || 0), 0) : null);
+        (itemized ? g.dcItems?.reduce((sum, item) => sum + (item.pieces || 0), 0) : null);
       const entry = collectGroupInputs[g.groupId] || {
         weight:
           g.collectedQuantity != null
@@ -510,13 +515,13 @@ export default function LaundryOrdersPage() {
               : "",
         count: defaultCount != null && defaultCount > 0 ? String(defaultCount) : "1",
         note: g.garmentCountNote || "",
-        dcItems: createInitialDcItems(g.dcItems, settings),
+        dcItems: createInitialDcItems(g.dcItems, settings, g.code),
       };
-      if (g.code === "DC") {
+      if (itemized) {
         return {
           groupId: g.groupId,
-          code: "DC",
-          dcItems: toDcItemPayloads(entry.dcItems, settings),
+          code: g.code,
+          dcItems: toDcItemPayloads(entry.dcItems, settings, { serviceCode: g.code }),
         };
       }
       return {
@@ -531,6 +536,7 @@ export default function LaundryOrdersPage() {
     mutationFn: () => {
       if (!detail?.order) throw new Error("No order selected");
       const groups = detail.order.serviceGroups.map((g) => {
+        const itemized = isItemizedOrderGroup(g);
         const entry = collectGroupInputs[g.groupId] || {
           weight:
             g.collectedQuantity != null
@@ -540,13 +546,13 @@ export default function LaundryOrdersPage() {
                 : "",
           count: g.garmentCount != null ? String(g.garmentCount) : "",
           note: g.garmentCountNote || "",
-          dcItems: createInitialDcItems(g.dcItems, settings),
+          dcItems: createInitialDcItems(g.dcItems, settings, g.code),
         };
-        if (g.code === "DC") {
+        if (itemized) {
           return {
             groupId: g.groupId,
-            code: "DC",
-            dcItems: toDcItemPayloads(entry.dcItems, settings),
+            code: g.code,
+            dcItems: toDcItemPayloads(entry.dcItems, settings, { serviceCode: g.code }),
           };
         }
         return {
@@ -656,17 +662,27 @@ export default function LaundryOrdersPage() {
     mutationFn: async () => {
       if (!detail) throw new Error("No order selected");
       const targets = detail.garments.filter((g) => g.processingStatus === "RECEIVED");
-      if (targets.length === 0) throw new Error("No waiting clothes to start washing");
-      const hasDcOnly = targets.every((g) => g.serviceCode === "DC");
+      if (targets.length === 0) throw new Error("No waiting clothes to start processing");
+      const stage = getNextProcessingStartStage(targets);
       return executeGarmentOperations({
         commandId: crypto.randomUUID(),
         targets: targets.map((g) => ({ garmentId: g._id, expectedRevision: g.revision })),
         action: "START",
-        stage: hasDcOnly ? "DRY_CLEANING" : "WASHING",
+        stage,
       });
     },
-    onSuccess: () => {
-      setFeedback({ text: "Moved to Washing!" });
+    onSuccess: (_res, _vars, _ctx) => {
+      const stage = getNextProcessingStartStage(
+        (detail?.garments || []).filter((g) => g.processingStatus === "RECEIVED")
+      );
+      setFeedback({
+        text:
+          stage === "DRY_CLEANING"
+            ? "Moved to Dry Cleaning!"
+            : stage === "IRONING"
+              ? "Moved to Ironing!"
+              : "Moved to Washing!",
+      });
       invalidate();
     },
     onError: (err: any) =>
@@ -713,12 +729,12 @@ export default function LaundryOrdersPage() {
       ) {
         const hasMissingWeight = currentOrder.serviceGroups.some(
           (g) =>
-            g.code !== "DC" &&
+            !isItemizedOrderGroup(g) &&
             !(g.receivedQuantity && g.receivedQuantity > 0) &&
             !(g.collectedQuantity && g.collectedQuantity > 0),
         );
         const hasMissingDc = currentOrder.serviceGroups.some(
-          (g) => g.code === "DC" && (!g.dcItems || g.dcItems.length === 0),
+          (g) => isItemizedOrderGroup(g) && (!g.dcItems || g.dcItems.length === 0),
         );
         if (hasMissingWeight || hasMissingDc) {
           throw new Error("NEEDS_WEIGHT");
@@ -731,10 +747,10 @@ export default function LaundryOrdersPage() {
               ? currentOrder.promisedReturnAt || new Date(defaultReadyByInput(24)).toISOString()
               : undefined,
           serviceGroups: currentOrder.serviceGroups.map((g) => {
-            if (g.code === "DC") {
+            if (isItemizedOrderGroup(g)) {
               return {
                 groupId: g.groupId,
-                code: "DC",
+                code: g.code,
                 dcItems: g.dcItems.map((d) => ({
                   ...(d.itemId ? { itemId: d.itemId } : { productVariantId: d.productVariantId }),
                   pieces: d.pieces,
@@ -1387,7 +1403,7 @@ export default function LaundryOrdersPage() {
                     const totalKg = (o.serviceGroups || []).reduce(
                       (sum, g) =>
                         sum +
-                        (g.code === "DC"
+                        (isItemizedOrderGroup(g)
                           ? 0
                           : (g.billableQuantity ?? g.receivedQuantity ?? g.collectedQuantity ?? 0)),
                       0,
@@ -1396,7 +1412,7 @@ export default function LaundryOrdersPage() {
                       (sum, g) =>
                         sum +
                         (g.garmentCount ??
-                          (g.code === "DC"
+                          (isItemizedOrderGroup(g)
                             ? g.dcItems?.reduce(
                                 (ds, d) =>
                                   ds + (d.tagCount ?? (d.billingUnit && d.billingUnit !== "PC" ? 1 : d.pieces)),
@@ -1896,9 +1912,10 @@ export default function LaundryOrdersPage() {
                       </div>
                     )}
                     {order.serviceGroups.map((g) => {
+                      const itemized = isItemizedOrderGroup(g);
                       const defaultCount =
                         g.garmentCount ??
-                        (g.code === "DC"
+                        (itemized
                           ? g.dcItems?.reduce((sum, item) => sum + (item.pieces || 0), 0)
                           : null);
                       const entry = collectGroupInputs[g.groupId] || {
@@ -1910,18 +1927,19 @@ export default function LaundryOrdersPage() {
                               : "",
                         count: defaultCount != null && defaultCount > 0 ? String(defaultCount) : "1",
                         note: g.garmentCountNote || "",
-                        dcItems: createInitialDcItems(g.dcItems, settings),
+                        dcItems: createInitialDcItems(g.dcItems, settings, g.code),
                       };
                       return (
                         <div key={g.groupId} className="rounded-xl border bg-card p-3 space-y-2">
                           <div className="text-xs font-bold text-foreground">
                             {getServiceLabel(g.code, settings)}
                           </div>
-                          {g.code === "DC" ? (
+                          {itemized ? (
                             <DcItemsEditor
                               compact
                               items={entry.dcItems}
                               settings={settings}
+                              serviceCode={g.code}
                               onChange={(nextDcItems) =>
                                 setCollectGroupInputs((prev) => ({
                                   ...prev,
@@ -1934,13 +1952,20 @@ export default function LaundryOrdersPage() {
                               <label className="space-y-1">
                                 <span className="font-semibold text-muted-foreground">Weight (Kg)</span>
                                 <input
-                                  type="number"
-                                  step="0.1"
+                                  type="text"
+                                  inputMode="decimal"
                                   value={entry.weight}
-                                  onChange={(e) =>
+                                  onChange={(e) => {
+                                    const next = sanitizeOneDecimal(e.target.value);
                                     setCollectGroupInputs((prev) => ({
                                       ...prev,
-                                      [g.groupId]: { ...entry, weight: e.target.value },
+                                      [g.groupId]: { ...entry, weight: next },
+                                    }));
+                                  }}
+                                  onBlur={() =>
+                                    setCollectGroupInputs((prev) => ({
+                                      ...prev,
+                                      [g.groupId]: { ...entry, weight: trimTrailingDecimal(entry.weight) },
                                     }))
                                   }
                                   placeholder="e.g. 5"
@@ -2013,6 +2038,7 @@ export default function LaundryOrdersPage() {
                       />
                     </div>
                     {order.serviceGroups.map((g) => {
+                      const itemized = isItemizedOrderGroup(g);
                       const entry = collectGroupInputs[g.groupId] || {
                         weight:
                           g.collectedQuantity != null
@@ -2022,16 +2048,17 @@ export default function LaundryOrdersPage() {
                               : "",
                         count: g.garmentCount != null ? String(g.garmentCount) : "",
                         note: g.garmentCountNote || "",
-                        dcItems: createInitialDcItems(g.dcItems, settings),
+                        dcItems: createInitialDcItems(g.dcItems, settings, g.code),
                       };
                       return (
                         <div key={g.groupId} className="rounded-xl border bg-card p-3 space-y-2">
                           <div className="text-xs font-bold">{getServiceLabel(g.code, settings)}</div>
-                          {g.code === "DC" ? (
+                          {itemized ? (
                             <DcItemsEditor
                               compact
                               items={entry.dcItems}
                               settings={settings}
+                              serviceCode={g.code}
                               onChange={(nextDcItems) =>
                                 setCollectGroupInputs((prev) => ({
                                   ...prev,
@@ -2042,13 +2069,20 @@ export default function LaundryOrdersPage() {
                           ) : (
                             <div className="grid grid-cols-2 gap-2 text-xs">
                               <input
-                                type="number"
-                                step="0.1"
+                                type="text"
+                                inputMode="decimal"
                                 value={entry.weight}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const next = sanitizeOneDecimal(e.target.value);
                                   setCollectGroupInputs((prev) => ({
                                     ...prev,
-                                    [g.groupId]: { ...entry, weight: e.target.value },
+                                    [g.groupId]: { ...entry, weight: next },
+                                  }));
+                                }}
+                                onBlur={() =>
+                                  setCollectGroupInputs((prev) => ({
+                                    ...prev,
+                                    [g.groupId]: { ...entry, weight: trimTrailingDecimal(entry.weight) },
                                   }))
                                 }
                                 placeholder="Weight (Kg)"
@@ -2081,17 +2115,27 @@ export default function LaundryOrdersPage() {
                   </div>
                 )}
 
-                {order.lifecycle === "RECEIVED" && (
-                  <button
-                    type="button"
-                    onClick={() => startWashingMutation.mutate()}
-                    disabled={startWashingMutation.isPending}
-                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#176B4D] hover:bg-[#12563E] py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    {startWashingMutation.isPending ? "Starting..." : "Start Washing Now"}
-                  </button>
-                )}
+                {order.lifecycle === "RECEIVED" && (() => {
+                  const pending = (detail?.garments || []).filter((g) => g.processingStatus === "RECEIVED");
+                  const nextStage = getNextProcessingStartStage(pending);
+                  const btnLabel =
+                    nextStage === "DRY_CLEANING"
+                      ? "Start Dry Cleaning Now"
+                      : nextStage === "IRONING"
+                        ? "Start Ironing Now"
+                        : "Start Washing Now";
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => startWashingMutation.mutate()}
+                      disabled={startWashingMutation.isPending}
+                      className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#176B4D] hover:bg-[#12563E] py-3 text-sm font-bold text-white shadow-sm disabled:opacity-50"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      {startWashingMutation.isPending ? "Starting..." : btnLabel}
+                    </button>
+                  );
+                })()}
 
                 {order.lifecycle === "PROCESSING" && (
                   <button
@@ -2287,14 +2331,14 @@ export default function LaundryOrdersPage() {
                     <span className="font-semibold text-foreground">
                       {(() => {
                         const kg = order.serviceGroups.reduce(
-                          (s, g) => s + (g.code === "DC" ? 0 : (g.receivedQuantity ?? g.collectedQuantity ?? 0)),
+                          (s, g) => s + (isItemizedOrderGroup(g) ? 0 : (g.receivedQuantity ?? g.collectedQuantity ?? 0)),
                           0,
                         );
                         const clothes = order.serviceGroups.reduce(
                           (s, g) =>
                             s +
                             (g.garmentCount ??
-                              (g.code === "DC"
+                              (isItemizedOrderGroup(g)
                                 ? g.dcItems?.reduce(
                                     (ds, d) =>
                                       ds + (d.tagCount ?? (d.billingUnit && d.billingUnit !== "PC" ? 1 : d.pieces)),
@@ -2319,7 +2363,7 @@ export default function LaundryOrdersPage() {
                   ) && (
                     <div className="pt-2 border-t space-y-1 text-xs">
                       {order.serviceGroups.map((g) => {
-                        if (g.code === "DC") {
+                        if (isItemizedOrderGroup(g)) {
                           return g.dcItems.map((d, di) => (
                             <div key={`${g.groupId}-${di}`} className="flex items-center justify-between gap-2">
                               <span className="text-muted-foreground">

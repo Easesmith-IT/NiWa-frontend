@@ -36,7 +36,7 @@ Sources were supplied from C:/Users/kunal/Downloads. Photos contain customer/bus
 
 The chart prints minimum 3 kg. Applicable services and minimum-billing versus minimum-accepted-quantity meaning are unresolved. WF/SI kg rates were not established. Price ranges need an agreed final amount. Set/pair semantics need confirmation.
 
-The user's explicit rule is DC by pieces and PL/WI/WF/SI by kg. Piece-priced ironing and other household units in the chart do not expand current operational scope automatically.
+Active operational scope prices DC and SI by itemized garment pieces (`dcItemRates` and `siItemRates`) and PL/WI/WF by kg. Other household units in the chart do not expand scope automatically unless configured as item billing units.
 
 ## Staff and guest rates discussed
 

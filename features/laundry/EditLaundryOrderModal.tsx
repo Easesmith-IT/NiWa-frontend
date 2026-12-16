@@ -9,7 +9,7 @@ import {
   type LaundryServiceCode,
   type LaundrySettings,
 } from "./laundry-api";
-import { getServiceLabel } from "./laundry-labels";
+import { getServiceLabel, isItemizedOrderGroup, isItemizedService, sanitizeOneDecimal, trimTrailingDecimal } from "./laundry-labels";
 import {
   DcItemsEditor,
   createDefaultDcItem,
@@ -102,9 +102,9 @@ export function EditLaundryOrderModal({
       garmentCount: g.garmentCount != null ? String(g.garmentCount) : "",
       garmentCountNote: g.garmentCountNote || "",
       dcItems:
-        g.code === "DC"
-          ? createInitialDcItems(g.dcItems, settings)
-          : [createDefaultDcItem(settings)],
+        isItemizedOrderGroup(g)
+          ? createInitialDcItems(g.dcItems, settings, g.code)
+          : [createDefaultDcItem(settings, undefined, g.code)],
     })),
   );
 
@@ -127,9 +127,10 @@ export function EditLaundryOrderModal({
     if (!settings) return Number(order.billTotal || 0);
     let total = 0;
     for (const r of rows) {
-      if (r.code === "DC") {
+      if (isItemizedOrderGroup(r)) {
+        const rates = r.code === "SI" ? settings.siItemRates : settings.dcItemRates;
         for (const item of r.dcItems) {
-          const cfg = settings.dcItemRates?.find(
+          const cfg = rates?.find(
             (d) => (d.itemId || d.productVariantId) === item.dcVariantId,
           );
           if (cfg) {
@@ -178,12 +179,12 @@ export function EditLaundryOrderModal({
       if (canEditServices) {
         if (rows.length === 0) throw new Error("Add at least one service");
         payload.serviceGroups = rows.map((r) => {
-          if (r.code === "DC") {
-            const dcItems = toDcItemPayloads(r.dcItems, settings);
-            if (dcItems.length === 0) throw new Error("Add at least one Dry Clean item");
+          if (isItemizedService(r.code, settings)) {
+            const dcItems = toDcItemPayloads(r.dcItems, settings, { serviceCode: r.code });
+            if (dcItems.length === 0) throw new Error(`Add at least one ${getServiceLabel(r.code, settings)} item`);
             return {
               ...(r.groupId ? { groupId: r.groupId } : {}),
-              code: "DC",
+              code: r.code,
               priority,
               dcItems,
             };
@@ -443,7 +444,9 @@ export function EditLaundryOrderModal({
                               weight: "",
                               garmentCount: "",
                               garmentCountNote: "",
-                              dcItems: [createDefaultDcItem(settings)],
+                              dcItems: isItemizedService(code, settings)
+                                ? [createDefaultDcItem(settings, undefined, code)]
+                                : [],
                             },
                           ])
                         }
@@ -478,11 +481,12 @@ export function EditLaundryOrderModal({
                       )}
                     </div>
 
-                    {row.code === "DC" ? (
+                    {isItemizedService(row.code, settings) ? (
                       <DcItemsEditor
                         compact
                         items={row.dcItems}
                         settings={settings}
+                        serviceCode={row.code}
                         onChange={(nextDc) =>
                           setRows((prev) =>
                             prev.map((r, i) => (i === idx ? { ...r, dcItems: nextDc } : r)),
@@ -494,13 +498,20 @@ export function EditLaundryOrderModal({
                         <label className="space-y-1">
                           <span className="font-semibold">Weight (Kg)</span>
                           <input
-                            type="number"
-                            step="0.1"
-                            min={0}
+                            type="text"
+                            inputMode="decimal"
                             value={row.weight}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const next = sanitizeOneDecimal(e.target.value);
                               setRows((prev) =>
-                                prev.map((r, i) => (i === idx ? { ...r, weight: e.target.value } : r)),
+                                prev.map((r, i) => (i === idx ? { ...r, weight: next } : r)),
+                              );
+                            }}
+                            onBlur={() =>
+                              setRows((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? { ...r, weight: trimTrailingDecimal(r.weight) } : r,
+                                ),
                               )
                             }
                             placeholder="e.g. 5"

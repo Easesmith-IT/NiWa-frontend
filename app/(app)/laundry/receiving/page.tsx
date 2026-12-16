@@ -23,6 +23,9 @@ import {
   defaultReadyByInput,
   formatHumanDate,
   getServiceLabel,
+  isItemizedOrderGroup,
+  sanitizeOneDecimal,
+  trimTrailingDecimal,
 } from "../../../../features/laundry/laundry-labels";
 import {
   DcItemsEditor,
@@ -173,9 +176,10 @@ export default function LaundryReceivingPage() {
     mutationFn: () => {
       if (!detail?.order) throw new Error("Select an order first");
       const serviceGroups = detail.order.serviceGroups.map((g) => {
+        const itemized = isItemizedOrderGroup(g);
         const defaultCount =
           g.garmentCount ??
-          (g.code === "DC" ? g.dcItems?.reduce((sum, item) => sum + (item.pieces || 0), 0) : null);
+          (itemized ? g.dcItems?.reduce((sum, item) => sum + (item.pieces || 0), 0) : null);
         const entry = groupInputs[g.groupId] || {
           receivedKg:
             g.collectedQuantity != null
@@ -184,14 +188,14 @@ export default function LaundryReceivingPage() {
                 ? String(g.receivedQuantity)
                 : "",
           garmentCount: defaultCount != null ? String(defaultCount) : "",
-          dcItems: createInitialDcItems(g.dcItems, settings),
+          dcItems: createInitialDcItems(g.dcItems, settings, g.code),
           discrepancyReason: "",
         };
-        if (g.code === "DC") {
+        if (itemized) {
           return {
             groupId: g.groupId,
-            code: "DC",
-            dcItems: toDcItemPayloads(entry.dcItems, settings),
+            code: g.code,
+            dcItems: toDcItemPayloads(entry.dcItems, settings, { serviceCode: g.code }),
             discrepancyReason: entry.discrepancyReason || undefined,
           };
         }
@@ -401,7 +405,7 @@ export default function LaundryReceivingPage() {
               {orders.map((o) => {
                 const ui = LIFECYCLE_UI[o.lifecycle];
                 const totalKg = o.serviceGroups.reduce(
-                  (sum, g) => sum + (g.code === "DC" ? 0 : (g.receivedQuantity ?? g.collectedQuantity ?? 0)),
+                  (sum, g) => sum + (isItemizedOrderGroup(g) ? 0 : (g.receivedQuantity ?? g.collectedQuantity ?? 0)),
                   0
                 );
                 const totalPieces = o.serviceGroups.reduce(
@@ -518,7 +522,7 @@ export default function LaundryReceivingPage() {
                       Total:{" "}
                       <span className="font-medium text-foreground">
                         {detail.order.serviceGroups.reduce(
-                          (sum, g) => sum + (g.code === "DC" ? 0 : (g.receivedQuantity ?? g.collectedQuantity ?? 0)),
+                          (sum, g) => sum + (isItemizedOrderGroup(g) ? 0 : (g.receivedQuantity ?? g.collectedQuantity ?? 0)),
                           0,
                         )}{" "}
                         Kg
@@ -529,7 +533,7 @@ export default function LaundryReceivingPage() {
                           (sum, g) =>
                             sum +
                             (g.garmentCount ??
-                              (g.code === "DC"
+                              (isItemizedOrderGroup(g)
                                 ? g.dcItems?.reduce(
                                     (s, d) =>
                                       s + (d.tagCount ?? (d.billingUnit && d.billingUnit !== "PC" ? 1 : d.pieces || 0)),
@@ -544,10 +548,11 @@ export default function LaundryReceivingPage() {
                   </div>
                   <div className="space-y-1">
                     {detail.order.serviceGroups.map((g) => {
+                      const itemized = isItemizedOrderGroup(g);
                       const kg = g.receivedQuantity ?? g.collectedQuantity;
                       const count =
                         g.garmentCount ??
-                        (g.code === "DC"
+                        (itemized
                           ? g.dcItems?.reduce(
                               (s, d) =>
                                 s + (d.tagCount ?? (d.billingUnit && d.billingUnit !== "PC" ? 1 : d.pieces || 0)),
@@ -563,7 +568,7 @@ export default function LaundryReceivingPage() {
                             {getServiceLabel(g.code, settings)}
                           </span>
                           <span className="text-muted-foreground">
-                            {g.code === "DC"
+                            {itemized
                               ? `${count ?? 0} pcs`
                               : [
                                   kg != null ? `${kg} Kg` : null,
@@ -599,9 +604,10 @@ export default function LaundryReceivingPage() {
                       </label>
                     )}
                     {detail.order.serviceGroups.map((g) => {
+                      const itemized = isItemizedOrderGroup(g);
                       const defaultCount =
                         g.garmentCount ??
-                        (g.code === "DC"
+                        (itemized
                           ? g.dcItems?.reduce((sum, item) => sum + (item.pieces || 0), 0)
                           : null);
                       const entry = groupInputs[g.groupId] || {
@@ -612,19 +618,20 @@ export default function LaundryReceivingPage() {
                               ? String(g.receivedQuantity)
                               : "",
                         garmentCount: defaultCount != null ? String(defaultCount) : "",
-                        dcItems: createInitialDcItems(g.dcItems, settings),
+                        dcItems: createInitialDcItems(g.dcItems, settings, g.code),
                         discrepancyReason: "",
                       };
                       return (
                         <div key={g.groupId} className="rounded-xl border p-3.5 space-y-2.5 bg-muted/20">
                           <div className="text-xs font-semibold">{getServiceLabel(g.code, settings)}</div>
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                            {g.code === "DC" ? (
+                            {itemized ? (
                               <div className="md:col-span-2">
                                 <DcItemsEditor
                                   compact
                                   items={entry.dcItems}
                                   settings={settings}
+                                  serviceCode={g.code}
                                   onChange={(nextDcItems) =>
                                     setGroupInputs((prev) => ({
                                       ...prev,
@@ -638,13 +645,20 @@ export default function LaundryReceivingPage() {
                                 <label className="text-[11px] text-muted-foreground">
                                   Weight (Kg)
                                   <input
-                                    type="number"
-                                    step="0.1"
+                                    type="text"
+                                    inputMode="decimal"
                                     value={entry.receivedKg}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
+                                      const next = sanitizeOneDecimal(e.target.value);
                                       setGroupInputs((prev) => ({
                                         ...prev,
-                                        [g.groupId]: { ...entry, receivedKg: e.target.value },
+                                        [g.groupId]: { ...entry, receivedKg: next },
+                                      }));
+                                    }}
+                                    onBlur={() =>
+                                      setGroupInputs((prev) => ({
+                                        ...prev,
+                                        [g.groupId]: { ...entry, receivedKg: trimTrailingDecimal(entry.receivedKg) },
                                       }))
                                     }
                                     className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs text-foreground bg-background"

@@ -13,6 +13,30 @@ export function getServiceLabel(code: LaundryServiceCode, settings?: LaundrySett
   return mapped || SERVICE_NAMES[code] || code;
 }
 
+export function isItemizedService(code: LaundryServiceCode, settings?: LaundrySettings): boolean {
+  if (code === "DC" || code === "SI") return true;
+  return settings?.serviceMappings?.find((m) => m.code === code)?.billingMode === "PIECE";
+}
+
+export function isItemizedOrderGroup(group: {
+  code: LaundryServiceCode;
+  billingMode?: "KG" | "PIECE";
+}): boolean {
+  return group.billingMode === "PIECE" || group.code === "DC";
+}
+
+export function getNextProcessingStartStage(
+  garments: Array<{ serviceCode: LaundryServiceCode }>,
+): "DRY_CLEANING" | "IRONING" | "WASHING" {
+  if (garments.length > 0 && garments.every((g) => g.serviceCode === "DC")) {
+    return "DRY_CLEANING";
+  }
+  if (garments.length > 0 && garments.every((g) => g.serviceCode === "SI")) {
+    return "IRONING";
+  }
+  return "WASHING";
+}
+
 export const LIFECYCLE_UI: Record<
   LaundryOrderLifecycle,
   { label: string; badgeClass: string; step: number }
@@ -139,4 +163,18 @@ export function defaultReadyByInput(hoursAhead = 24): string {
   d.setMinutes(0, 0, 0);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
+}
+
+export function sanitizeOneDecimal(raw: string): string {
+  const cleaned = raw.replace(/[^\d.]/g, "");
+  const dot = cleaned.indexOf(".");
+  if (dot === -1) return cleaned;
+  const intPart = cleaned.slice(0, dot);
+  const fracPart = cleaned.slice(dot + 1).replace(/\./g, "").slice(0, 1);
+  return `${intPart}.${fracPart}`;
+}
+
+export function trimTrailingDecimal(raw: string): string {
+  if (raw === ".") return "";
+  return raw.endsWith(".") ? raw.slice(0, -1) : raw;
 }
