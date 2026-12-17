@@ -21,15 +21,29 @@ test.describe("Laundry & Pickup-Delivery Workflow E2E", () => {
     expect(token).toBeTruthy();
     expect(workspaceId).toBeTruthy();
 
+    const setCookieHeader = registerRes.headers.get("set-cookie") || "";
+    const refreshMatch = /refreshToken=([^;]+)/.exec(setCookieHeader);
+    if (refreshMatch?.[1]) {
+      await page.context().addCookies([
+        {
+          name: "refreshToken",
+          value: refreshMatch[1],
+          domain: "localhost",
+          path: "/",
+          httpOnly: true,
+          sameSite: "Lax",
+        },
+      ]);
+    }
+
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
     await page.addInitScript(
-      ({ t, w }) => {
-        window.localStorage.setItem("niwa.accessToken", t);
+      ({ w }) => {
         window.localStorage.setItem("activeWorkspaceId", w);
       },
-      { t: token, w: workspaceId },
+      { w: workspaceId },
     );
 
     // 1. Onboard as Laundry workspace

@@ -162,3 +162,73 @@ export function normalizeCustomer360Response(
     },
   };
 }
+
+export const CUSTOMER_SOURCES = [
+  "Social",
+  "Instagram",
+  "Facebook",
+  "WhatsApp",
+  "Google",
+  "Website",
+  "Referral",
+  "Walk-in",
+  "Ads",
+  "Other",
+] as const;
+
+export function toDateInput(val?: string | null): string {
+  if (!val) return "";
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+}
+
+export function isDeliveryReceiptActivity(act: { description?: string } | null | undefined): boolean {
+  return /^Message status changed to (read|delivered|sent)$/i.test((act?.description || "").trim());
+}
+
+export function buildAvailableCustomerSources(peopleDirectory: Array<{ source?: string | null }>): string[] {
+  return Array.from(
+    new Set([
+      ...CUSTOMER_SOURCES.filter((s) => s !== "Other"),
+      ...peopleDirectory.map((p) => p.source?.trim()).filter((s): s is string => Boolean(s)),
+    ]),
+  );
+}
+
+export function deriveCustomerProfileSummary(normalizedData: Customer360Data) {
+  const { record, timeline } = normalizedData;
+  const displayName =
+    record?.name ||
+    record?.displayName ||
+    `${record?.firstName || ""} ${record?.lastName || ""}`.trim() ||
+    "Customer";
+
+  const primaryEmail =
+    record?.email || (Array.isArray(record?.emails) ? record.emails[0]?.email : undefined);
+
+  const primaryPhone =
+    record?.phone || (Array.isArray(record?.phones) ? record.phones[0]?.phone : undefined);
+
+  const companyName =
+    record?.companyName ||
+    (Array.isArray(normalizedData.linkedEntities?.companies)
+      ? normalizedData.linkedEntities.companies[0]?.name
+      : undefined);
+
+  const friendlySource =
+    record?.source === "contact_conversion" ? "WhatsApp" : record?.source || "";
+
+  const allActivities = Array.isArray(timeline?.activities) ? timeline.activities : [];
+  const receiptCount = allActivities.filter(isDeliveryReceiptActivity).length;
+
+  return {
+    displayName,
+    primaryEmail,
+    primaryPhone,
+    companyName,
+    friendlySource,
+    allActivities,
+    receiptCount,
+  };
+}
+

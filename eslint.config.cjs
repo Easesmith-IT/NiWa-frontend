@@ -23,6 +23,7 @@ module.exports = [
       "@typescript-eslint": tsPlugin,
     },
     rules: {
+      ...nextPlugin.configs.recommended.rules,
       "no-restricted-imports": [
         "error",
         {

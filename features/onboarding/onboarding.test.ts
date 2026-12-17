@@ -200,7 +200,7 @@ describe("Permission-aware & WhatsApp-aware navigation", () => {
     const hrefs = filtered.flatMap((g) => g.items.map((i) => i.href));
     expect(hrefs).toContain("/");
     expect(hrefs).toContain("/inbox");
-    expect(hrefs).toContain("/contacts");
+    expect(hrefs).toContain("/crm/customer-360");
     expect(hrefs).not.toContain("/ai-agent");
     expect(hrefs).not.toContain("/settings/modules");
     expect(hrefs).not.toContain("/campaigns");

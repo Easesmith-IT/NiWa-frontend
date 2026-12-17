@@ -489,7 +489,7 @@ export const financeApi = {
   },
 
   deactivateTaxConfiguration: async (id: string): Promise<{ success: boolean; data: TaxConfiguration }> => {
-    const res = await apiClient.patch(`/finance/taxes/${id}/deactivate`);
+    const res = await apiClient.post(`/finance/taxes/${id}/deactivate`);
     return res.data;
   },
 
@@ -521,7 +521,7 @@ export const financeApi = {
   },
 
   updateAccount: async (id: string, data: any): Promise<{ success: boolean; data: Account }> => {
-    const res = await apiClient.put(`/finance/accounts/${id}`, data);
+    const res = await apiClient.patch(`/finance/accounts/${id}`, data);
     return res.data;
   },
 
@@ -536,7 +536,7 @@ export const financeApi = {
   },
 
   provisionDefaults: async (): Promise<{ success: boolean; data: any }> => {
-    const res = await apiClient.post("/finance/accounts/defaults/provision");
+    const res = await apiClient.post("/finance/accounts/defaults");
     return res.data;
   },
 

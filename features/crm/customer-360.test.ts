@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { normalizeCustomer360Response } from "./customer-360.utils";
+import {
+  buildAvailableCustomerSources,
+  deriveCustomerProfileSummary,
+  isDeliveryReceiptActivity,
+  normalizeCustomer360Response,
+  toDateInput,
+} from "./customer-360.utils";
 
 describe("normalizeCustomer360Response", () => {
   it("unwraps standard backend { success: true, data: ... } envelope", () => {
@@ -85,5 +91,44 @@ describe("normalizeCustomer360Response", () => {
     const fromUndefined = normalizeCustomer360Response(undefined, "Company");
     expect(fromUndefined.communication.conversations).toEqual([]);
     expect(fromUndefined.recordType).toBe("Company");
+  });
+
+  it("derives customer profile display helpers, filters receipts, and formats dates cleanly", () => {
+    expect(toDateInput("2026-10-13T10:00:00Z")).toBe("2026-10-13");
+    expect(toDateInput("invalid")).toBe("");
+    expect(toDateInput(null)).toBe("");
+
+    expect(isDeliveryReceiptActivity({ description: "Message status changed to delivered" })).toBe(true);
+    expect(isDeliveryReceiptActivity({ description: "Called customer for pickup" })).toBe(false);
+
+    const sources = buildAvailableCustomerSources([{ source: "JustDial" }, { source: "Instagram" }]);
+    expect(sources).toContain("JustDial");
+    expect(sources).not.toContain("Other");
+
+    const normalized = normalizeCustomer360Response({
+      recordType: "Person",
+      record: {
+        firstName: "Riya",
+        lastName: "Shah",
+        emails: [{ email: "riya@example.com" }],
+        phones: [{ phone: "+919876543210" }],
+        source: "contact_conversion",
+      },
+      linkedEntities: { companies: [{ name: "Shah Textiles" }] },
+      timeline: {
+        activities: [
+          { description: "Message status changed to read" },
+          { description: "Created order #ORD-1" },
+        ],
+      },
+    });
+    const summary = deriveCustomerProfileSummary(normalized);
+    expect(summary.displayName).toBe("Riya Shah");
+    expect(summary.primaryEmail).toBe("riya@example.com");
+    expect(summary.primaryPhone).toBe("+919876543210");
+    expect(summary.companyName).toBe("Shah Textiles");
+    expect(summary.friendlySource).toBe("WhatsApp");
+    expect(summary.receiptCount).toBe(1);
+    expect(summary.allActivities).toHaveLength(2);
   });
 });

@@ -3,6 +3,7 @@ import { Page, expect } from '@playwright/test';
 export interface TestSession {
   token: string;
   workspaceId: string;
+  refreshTokenCookie?: string;
 }
 
 export async function loginViaApi(
@@ -23,8 +24,10 @@ export async function loginViaApi(
   const data = await res.json();
   const token = data.accessToken || data.token;
   const workspaceId = data.activeWorkspaceId || data.activeMembership?.workspaceId || 'ws_prod_customer_01';
+  const setCookieHeader = res.headers.get('set-cookie') || '';
+  const match = /refreshToken=([^;]+)/.exec(setCookieHeader);
 
-  return { token, workspaceId };
+  return { token, workspaceId, refreshTokenCookie: match?.[1] };
 }
 
 export async function assertNoClientErrors(page: Page): Promise<void> {
@@ -44,9 +47,21 @@ export async function setupAuthenticatedContext(
     console.error(`[Playwright Unhandled PageError on ${page.url()}]: ${err.message}\n${err.stack || ''}`);
   });
 
+  if (session.refreshTokenCookie) {
+    await page.context().addCookies([
+      {
+        name: 'refreshToken',
+        value: session.refreshTokenCookie,
+        domain: 'localhost',
+        path: '/',
+        httpOnly: true,
+        sameSite: 'Lax',
+      },
+    ]);
+  }
+
   await page.addInitScript(
-    ({ token, workspaceId }) => {
-      window.localStorage.setItem('niwa.accessToken', token);
+    ({ workspaceId }) => {
       window.localStorage.setItem('activeWorkspaceId', workspaceId);
     },
     session

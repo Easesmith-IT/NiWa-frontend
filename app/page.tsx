@@ -5,14 +5,26 @@ import { useEffect, useState } from "react";
 import { AuthGuard } from "../components/auth-guard";
 import { NiwaLandingPage } from "../components/landing/niwa-landing-page";
 import { AppShell } from "../components/layout/app-shell";
-import { getAccessToken } from "../lib/auth";
+import { ensureAccessToken, getAccessToken } from "../lib/auth";
 import TodayPage from "./(app)/today/page";
 
 export default function HomePage() {
-  const [hasSession, setHasSession] = useState(false);
+  const [hasSession, setHasSession] = useState(() => Boolean(getAccessToken()));
 
   useEffect(() => {
-    setHasSession(Boolean(getAccessToken()));
+    let active = true;
+    if (getAccessToken()) {
+      setHasSession(true);
+      return;
+    }
+    ensureAccessToken().then((token) => {
+      if (active) {
+        setHasSession(Boolean(token));
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (hasSession) {

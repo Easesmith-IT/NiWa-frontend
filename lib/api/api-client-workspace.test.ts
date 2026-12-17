@@ -1,7 +1,9 @@
 import axios, { AxiosAdapter, AxiosError, AxiosHeaders, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { apiClient } from "./api-client";
+import { clearAccessToken, ensureAccessToken, getAccessToken, setAccessToken } from "../auth";
 import { clearActiveWorkspaceId, setActiveWorkspaceId } from "../workspace/workspace-state";
+import { buildSecurityHeaders } from "../../next.config.mjs";
 
 class LocalStorageMock implements Storage {
   private store: Record<string, string> = {};
@@ -180,12 +182,15 @@ describe("API Client Token Refresh Interceptor", () => {
 
   afterEach(() => {
     apiClient.defaults.adapter = originalAdapter;
+    clearAccessToken();
     clearActiveWorkspaceId();
     globalThis.window = originalWindow;
   });
 
-  it("10. Refreshes token on 401 for /auth/profile and retries with new accessToken", async () => {
-    window.localStorage.setItem("niwa.accessToken", "expired-token");
+  it("10. Refreshes token on 401 for /auth/profile and retries with new in-memory accessToken (never localStorage)", async () => {
+    window.localStorage.setItem("niwa.accessToken", "legacy-token");
+    setAccessToken("expired-token");
+    expect(window.localStorage.getItem("niwa.accessToken")).toBeNull();
     let refreshCalls = 0;
 
     const adapter: AxiosAdapter = async (config) => {
@@ -224,11 +229,12 @@ describe("API Client Token Refresh Interceptor", () => {
     const response = await apiClient.get("/auth/profile");
     expect(response.status).toBe(200);
     expect(refreshCalls).toBe(1);
-    expect(window.localStorage.getItem("niwa.accessToken")).toBe("fresh-token");
+    expect(getAccessToken()).toBe("fresh-token");
+    expect(window.localStorage.getItem("niwa.accessToken")).toBeNull();
   });
 
   it("11. Shares a single /auth/refresh call across concurrent 401 responses", async () => {
-    window.localStorage.setItem("niwa.accessToken", "expired-token");
+    setAccessToken("expired-token");
     setActiveWorkspaceId("ws_concurrent");
     let refreshCalls = 0;
 
@@ -276,11 +282,12 @@ describe("API Client Token Refresh Interceptor", () => {
     expect(r2.status).toBe(200);
     expect(r3.status).toBe(200);
     expect(refreshCalls).toBe(1);
-    expect(window.localStorage.getItem("niwa.accessToken")).toBe("fresh-shared-token");
+    expect(getAccessToken()).toBe("fresh-shared-token");
+    expect(window.localStorage.getItem("niwa.accessToken")).toBeNull();
   });
 
   it("12. Does not trigger refresh loop on 401 for /auth/login or /auth/refresh", async () => {
-    window.localStorage.setItem("niwa.accessToken", "stale-token");
+    setAccessToken("stale-token");
     let refreshCalls = 0;
 
     const adapter: AxiosAdapter = async (config) => {
@@ -300,11 +307,12 @@ describe("API Client Token Refresh Interceptor", () => {
 
     await expect(apiClient.post("/auth/login", {})).rejects.toThrow(AxiosError);
     expect(refreshCalls).toBe(0);
+    expect(getAccessToken()).toBeNull();
     expect(window.localStorage.getItem("niwa.accessToken")).toBeNull();
   });
 
   it("13. Clears access token and redirects to login when /auth/refresh fails", async () => {
-    window.localStorage.setItem("niwa.accessToken", "expired-token");
+    setAccessToken("expired-token");
     setActiveWorkspaceId("ws_fail_refresh");
 
     const adapter: AxiosAdapter = async (config) => {
@@ -320,7 +328,46 @@ describe("API Client Token Refresh Interceptor", () => {
     apiClient.defaults.adapter = adapter;
 
     await expect(apiClient.get("/contacts")).rejects.toThrow(AxiosError);
+    expect(getAccessToken()).toBeNull();
     expect(window.localStorage.getItem("niwa.accessToken")).toBeNull();
     expect(window.location.href).toContain("/login?next=");
+  });
+
+  it("14. Hydrates in-memory access token via single-flight silent /auth/refresh bootstrap", async () => {
+    clearAccessToken();
+    let refreshCalls = 0;
+
+    apiClient.defaults.adapter = async (config) => {
+      if (config.url === "/auth/refresh") {
+        refreshCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return {
+          data: { accessToken: "bootstrapped-token" },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+      throw new Error(`Unexpected url: ${config.url}`);
+    };
+
+    const [t1, t2] = await Promise.all([ensureAccessToken(), ensureAccessToken()]);
+    expect(t1).toBe("bootstrapped-token");
+    expect(t2).toBe("bootstrapped-token");
+    expect(refreshCalls).toBe(1);
+    expect(getAccessToken()).toBe("bootstrapped-token");
+    expect(window.localStorage.getItem("niwa.accessToken")).toBeNull();
+  });
+
+  it("15. Configures restrictive production CSP and security headers in next.config.mjs", () => {
+    const prodHeaders = buildSecurityHeaders(true);
+    const csp = prodHeaders.find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain("'unsafe-eval'");
+    expect(prodHeaders.find((h) => h.key === "X-Content-Type-Options")?.value).toBe("nosniff");
+    expect(prodHeaders.find((h) => h.key === "X-Frame-Options")?.value).toBe("DENY");
   });
 });

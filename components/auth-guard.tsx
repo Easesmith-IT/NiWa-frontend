@@ -2,11 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useState } from "react";
 
 import { getProfile } from "../features/auth";
 import { useUserWorkspacesQuery } from "../features/onboarding/onboarding.queries";
-import { getAccessToken } from "../lib/auth";
+import { ensureAccessToken, getAccessToken } from "../lib/auth";
 import { queryKeys } from "../lib/api/query-keys";
 import {
   getActiveWorkspaceId,
@@ -19,8 +19,26 @@ import { useWorkspace } from "../lib/workspace/workspace-context";
 export const AuthGuard = ({ children }: { children: ReactNode }) => {
   const router = useRouter();
   const pathname = usePathname();
-  const hasToken = Boolean(getAccessToken());
+  const [sessionState, setSessionState] = useState<"checking" | "authenticated" | "unauthenticated">(
+    () => (getAccessToken() ? "authenticated" : "checking"),
+  );
+  const hasToken = sessionState === "authenticated" && Boolean(getAccessToken());
   const { setWorkspaceContext } = useWorkspace();
+
+  useEffect(() => {
+    let active = true;
+    if (getAccessToken()) {
+      setSessionState("authenticated");
+      return;
+    }
+    ensureAccessToken().then((token) => {
+      if (!active) return;
+      setSessionState(token ? "authenticated" : "unauthenticated");
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const profileQuery = useQuery({
     queryKey: queryKeys.profile,
@@ -31,7 +49,11 @@ export const AuthGuard = ({ children }: { children: ReactNode }) => {
   const workspacesQuery = useUserWorkspacesQuery(Boolean(hasToken && profileQuery.isSuccess && profileQuery.data?.user?.id));
 
   useEffect(() => {
-    if (!hasToken) {
+    if (sessionState === "checking") {
+      return;
+    }
+
+    if (sessionState === "unauthenticated" || !hasToken) {
       router.replace(`/login?next=${encodeURIComponent(pathname)}`);
       return;
     }
@@ -68,6 +90,7 @@ export const AuthGuard = ({ children }: { children: ReactNode }) => {
       });
     }
   }, [
+    sessionState,
     hasToken,
     pathname,
     profileQuery.isError,

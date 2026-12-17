@@ -1,3 +1,6 @@
+> [!WARNING]
+> **HISTORICAL SNAPSHOT — PRE-UNVERSIONED `/api` MIGRATION:** This document reflects an older `/api/v1` audit snapshot (`de4488b` / `b824217`) and is **not** current release evidence. NIWA now serves a single unversioned `/api` surface (`NiWa-backend/src/routes/index.ts`). See `NiWa-backend/audit/current-api-contract-inventory.md` for the authoritative live contract inventory.
+
 # NIWA — FINAL FRONTEND → BACKEND API MIGRATION & CONTRACT AUDIT REPORT
 
 ## Executive Verdict: PASS WITH WARNINGS

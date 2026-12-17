@@ -1,6 +1,12 @@
 import axios, { AxiosError } from "axios";
 
-import { clearAccessToken, getAccessToken, redirectToLogin, setAccessToken } from "../auth";
+import {
+  clearAccessToken,
+  getAccessToken,
+  redirectToLogin,
+  registerAccessTokenRefresher,
+  setAccessToken,
+} from "../auth";
 import { getActiveWorkspaceId } from "../workspace/workspace-state";
 import { getBaseApiUrl } from "./base-url";
 
@@ -37,7 +43,11 @@ const refreshAccessToken = async (): Promise<string | null> => {
       .post("/auth/refresh")
       .then((res) => {
         const nextToken = res.data?.accessToken;
-        return typeof nextToken === "string" && nextToken.length > 0 ? nextToken : null;
+        if (typeof nextToken === "string" && nextToken.length > 0) {
+          setAccessToken(nextToken);
+          return nextToken;
+        }
+        return null;
       })
       .finally(() => {
         refreshPromise = null;
@@ -46,6 +56,8 @@ const refreshAccessToken = async (): Promise<string | null> => {
 
   return refreshPromise;
 };
+
+registerAccessTokenRefresher(refreshAccessToken);
 
 apiClient.interceptors.request.use((config) => {
   if (typeof window !== "undefined" && typeof window.location !== "undefined") {

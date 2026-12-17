@@ -1,3 +1,6 @@
+> [!WARNING]
+> **HISTORICAL SNAPSHOT:** This document reflects an older `/api/v1` snapshot and is superseded by `NiWa-backend/audit/current-api-contract-inventory.md` (unversioned `/api`).
+
 # NIWA BACKEND — COMPLETE ROUTE INVENTORY
 
 ## Backend Architecture Summary
