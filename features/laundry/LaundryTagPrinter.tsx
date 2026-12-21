@@ -7,17 +7,32 @@ import { Printer, Tag, X } from "lucide-react";
 export interface LaundryTagPrintItem {
   garmentId: string;
   orderNumber: string;
+  orderCreatedAt?: string | null;
+  businessName?: string | null;
   customerName: string;
   serviceCode: string;
   sequenceLabel: string;
   description?: string | null;
   barcodeToken: string;
+  showBarcode?: boolean;
   promisedReturnAt?: string | null;
   timezone?: string;
   returnMethodLabel: string;
   isUrgent?: boolean;
   paperWidthMm: number;
   paperHeightMm: number;
+}
+
+function formatFullTagDate(value?: string | null, timezone?: string) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("en-GB", {
+    timeZone: timezone || undefined,
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
 }
 
 export interface LaundryTagPrintJob {
@@ -55,73 +70,102 @@ export function LaundryTagPreviewGrid({
 }) {
   return (
     <div ref={previewRef} className="flex flex-wrap gap-3">
-      {tags.map((t) => (
-        <svg
-          key={t.garmentId}
-          width={`${t.paperWidthMm}mm`}
-          height={`${t.paperHeightMm}mm`}
-          viewBox={t.paperHeightMm > t.paperWidthMm ? "0 0 110 200" : "0 0 200 110"}
-          preserveAspectRatio="none"
-          className="outline outline-1 outline-gray-300 bg-white rounded-sm"
-          aria-label={t.barcodeToken}
-        >
-          <g
-            transform={t.paperHeightMm > t.paperWidthMm ? "translate(110 0) rotate(90)" : undefined}
-            fontFamily="Arial, sans-serif"
-            fontSize="11"
-            fill="black"
+      {tags.map((t) => {
+        const showBarcode = t.showBarcode !== false;
+        const createdDate = formatFullTagDate(t.orderCreatedAt, t.timezone);
+        return (
+          <svg
+            key={t.garmentId}
+            width={`${t.paperWidthMm}mm`}
+            height={`${t.paperHeightMm}mm`}
+            viewBox={t.paperHeightMm > t.paperWidthMm ? "0 0 110 200" : "0 0 200 110"}
+            preserveAspectRatio="none"
+            className="outline outline-1 outline-gray-300 bg-white rounded-sm"
+            aria-label={t.barcodeToken}
           >
-            <text x="6" y="14" fontWeight="bold">
-              {t.orderNumber}
-            </text>
-            <text x="194" y="14" textAnchor="end" fontWeight="bold">
-              {t.sequenceLabel}
-            </text>
-            <text x="6" y="29">
-              {t.customerName}
-            </text>
-            <text x="6" y="43">
-              Due:{" "}
-              {t.promisedReturnAt
-                ? new Date(t.promisedReturnAt).toLocaleString("en-IN", {
-                    timeZone: t.timezone,
-                    day: "numeric",
-                    month: "short",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })
-                : "—"}
-            </text>
-            <text x="6" y="57" fontWeight="bold">
-              {t.returnMethodLabel}
-              {t.isUrgent && "   URGENT"}
-            </text>
-            <svg y="61" width="200" height="31" viewBox="0 0 200 31">
-              <svg
-                ref={(node) => {
-                  if (node) {
-                    JsBarcode(node, t.barcodeToken, {
-                      format: "CODE128",
-                      displayValue: false,
-                      width: 1,
-                      height: 31,
-                      margin: 0,
-                      marginLeft: 10,
-                      marginRight: 10,
-                    });
-                    node.setAttribute("width", "100%");
-                    node.setAttribute("height", "100%");
-                    node.setAttribute("preserveAspectRatio", "none");
-                  }
-                }}
-              />
-            </svg>
-            <text x="100" y="104" textAnchor="middle">
-              {t.barcodeToken}
-            </text>
-          </g>
-        </svg>
-      ))}
+            <g
+              transform={t.paperHeightMm > t.paperWidthMm ? "translate(110 0) rotate(90)" : undefined}
+              fontFamily="Arial, sans-serif"
+              fill="black"
+            >
+              {showBarcode ? (
+                <>
+                  {t.businessName ? (
+                    <text x="100" y="12" textAnchor="middle" fontSize="9.5" fontWeight="bold">
+                      {t.businessName}
+                    </text>
+                  ) : null}
+                  <text x="6" y="26" fontSize="10" fontWeight="bold">
+                    ID: {t.orderNumber}
+                  </text>
+                  <text x="194" y="26" textAnchor="end" fontSize="10" fontWeight="bold">
+                    {t.sequenceLabel}
+                  </text>
+                  <text x="6" y="40" fontSize="10">
+                    {t.customerName}
+                  </text>
+                  <text x="6" y="53" fontSize="9.5">
+                    {createdDate}
+                  </text>
+                  {t.isUrgent ? (
+                    <text x="194" y="53" textAnchor="end" fontSize="9.5" fontWeight="bold">
+                      URGENT
+                    </text>
+                  ) : null}
+                  <svg y="59" width="200" height="31" viewBox="0 0 200 31">
+                    <svg
+                      ref={(node) => {
+                        if (node) {
+                          JsBarcode(node, t.barcodeToken, {
+                            format: "CODE128",
+                            displayValue: false,
+                            width: 1,
+                            height: 31,
+                            margin: 0,
+                            marginLeft: 10,
+                            marginRight: 10,
+                          });
+                          node.setAttribute("width", "100%");
+                          node.setAttribute("height", "100%");
+                          node.setAttribute("preserveAspectRatio", "none");
+                        }
+                      }}
+                    />
+                  </svg>
+                  <text x="100" y="103" textAnchor="middle" fontSize="9">
+                    {t.barcodeToken}
+                  </text>
+                </>
+              ) : (
+                <>
+                  {t.businessName ? (
+                    <text x="100" y="19" textAnchor="middle" fontSize="11" fontWeight="bold">
+                      {t.businessName}
+                    </text>
+                  ) : null}
+                  <text x="6" y="41" fontSize="12.5" fontWeight="bold">
+                    ID: {t.orderNumber}
+                  </text>
+                  <text x="194" y="41" textAnchor="end" fontSize="12.5" fontWeight="bold">
+                    {t.sequenceLabel}
+                  </text>
+                  <text x="6" y="64" fontSize="12.5" fontWeight="bold">
+                    {t.customerName}
+                  </text>
+                  <text x="6" y="86" fontSize="11.5">
+                    {createdDate}
+                  </text>
+                  {t.isUrgent ? (
+                    <text x="194" y="86" textAnchor="end" fontSize="11.5" fontWeight="bold">
+                      URGENT
+                    </text>
+                  ) : null}
+                </>
+              )}
+            </g>
+          </svg>
+        );
+      })}
     </div>
   );
 }

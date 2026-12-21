@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import JsBarcode from "jsbarcode";
 import { Save, Loader2, Plus, Trash2, Printer, ShieldAlert, Search } from "lucide-react";
+import { LaundryTagPreviewGrid } from "./LaundryTagPrinter";
 import { Card } from "../../components/ui/card";
 import { useLaundrySettings } from "./laundry.queries";
 import { LaundryStageNav } from "./LaundryStageNav";
@@ -361,6 +361,8 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
   const [printTemplateVersion, setPrintTemplateVersion] = useState("1");
   const [tagWidth, setTagWidth] = useState("50");
   const [tagHeight, setTagHeight] = useState("30");
+  const [showBarcodeOnTag, setShowBarcodeOnTag] = useState(true);
+  const [useOrderNumberAsPrimaryBillId, setUseOrderNumberAsPrimaryBillId] = useState(true);
   const [showTagTest, setShowTagTest] = useState(false);
   const testPrintFrame = useRef<HTMLIFrameElement>(null);
   const testTagPreview = useRef<HTMLDivElement>(null);
@@ -382,6 +384,8 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
     setPrintTemplateVersion(String(settings.policies?.printTemplateVersion ?? 1));
     setTagWidth(String(settings.policies?.tagPaperWidthMm ?? 50));
     setTagHeight(String(settings.policies?.tagPaperHeightMm ?? 30));
+    setShowBarcodeOnTag(settings.policies?.showBarcodeOnTag !== false);
+    setUseOrderNumberAsPrimaryBillId(settings.policies?.useOrderNumberAsPrimaryBillId !== false);
   }, [settings]);
 
   const saveMutation = useMutation({
@@ -407,6 +411,8 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
           printTemplateVersion: Number(printTemplateVersion || 1),
           tagPaperWidthMm: Number(tagWidth || 50),
           tagPaperHeightMm: Number(tagHeight || 30),
+          showBarcodeOnTag,
+          useOrderNumberAsPrimaryBillId,
         },
       }),
     onSuccess: () => {
@@ -789,6 +795,22 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
                 />
                 Allow skipping minimum weight when needed
               </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={showBarcodeOnTag}
+                  onChange={(e) => setShowBarcodeOnTag(e.target.checked)}
+                />
+                Show barcode on clothes tags
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={useOrderNumberAsPrimaryBillId}
+                  onChange={(e) => setUseOrderNumberAsPrimaryBillId(e.target.checked)}
+                />
+                Use Order # (LAU-...) as the main number on bills
+              </label>
             </div>
             <div className="pt-2 border-t flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-muted-foreground">
@@ -814,50 +836,26 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
             {showTagTest && (
               <div className="rounded-xl border bg-white text-black p-4 space-y-2">
                 <iframe ref={testPrintFrame} title="Sample laundry tag printer" className="absolute h-0 w-0 border-0" />
-                <div ref={testTagPreview}>
-                  <svg
-                    width={`${Number(tagWidth || 50)}mm`}
-                    height={`${Number(tagHeight || 30)}mm`}
-                    viewBox={Number(tagHeight || 30) > Number(tagWidth || 50) ? "0 0 110 200" : "0 0 200 110"}
-                    preserveAspectRatio="none"
-                    className="outline outline-1 outline-gray-300"
-                    aria-label="LW-SAMPLE-001"
-                  >
-                    <g
-                      transform={Number(tagHeight || 30) > Number(tagWidth || 50) ? "translate(110 0) rotate(90)" : undefined}
-                      fontFamily="Arial, sans-serif"
-                      fontSize="11"
-                      fill="black"
-                    >
-                      <text x="6" y="14" fontWeight="bold">LAU-SAMPLE</text>
-                      <text x="194" y="14" textAnchor="end" fontWeight="bold">WI 1/4</text>
-                      <text x="6" y="29">Sample Customer</text>
-                      <text x="6" y="43">Due: Tomorrow, 6:00 PM</text>
-                      <text x="6" y="57" fontWeight="bold">Home   URGENT</text>
-                      <svg y="61" width="200" height="31" viewBox="0 0 200 31">
-                        <svg
-                          ref={(node) => {
-                            if (node) {
-                              JsBarcode(node, "LW-SAMPLE-001", {
-                                format: "CODE128",
-                                displayValue: false,
-                                width: 1,
-                                height: 31,
-                                margin: 0,
-                                marginLeft: 10,
-                                marginRight: 10,
-                              });
-                              node.setAttribute("width", "100%");
-                              node.setAttribute("height", "100%");
-                              node.setAttribute("preserveAspectRatio", "none");
-                            }
-                          }}
-                        />
-                      </svg>
-                      <text x="100" y="104" textAnchor="middle">LW-SAMPLE-001</text>
-                    </g>
-                  </svg>
-                </div>
+                <LaundryTagPreviewGrid
+                  previewRef={testTagPreview}
+                  tags={[
+                    {
+                      garmentId: "sample",
+                      orderNumber: "LAU-SAMPLE",
+                      orderCreatedAt: new Date().toISOString(),
+                      businessName: "Sample Laundry",
+                      customerName: "Sample Customer",
+                      serviceCode: "WI",
+                      sequenceLabel: "WI 1/5",
+                      barcodeToken: "LW-SAMPLE-001",
+                      showBarcode: showBarcodeOnTag,
+                      timezone,
+                      returnMethodLabel: "Home",
+                      paperWidthMm: Number(tagWidth || 50),
+                      paperHeightMm: Number(tagHeight || 30),
+                    },
+                  ]}
+                />
               </div>
             )}
           </div>

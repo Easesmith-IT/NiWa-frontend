@@ -54,6 +54,7 @@ export interface LaundryOrderVerticalContext {
   kind: "laundry";
   laundryOrderId: string;
   laundryOrderNumber: string;
+  useOrderNumberAsPrimaryBillId?: boolean;
   lifecycle:
     | "REQUESTED"
     | "COLLECTED"
@@ -239,6 +240,20 @@ export interface InvoiceTaxBreakdownItem {
   amount: number;
 }
 
+export function getInvoicePrimaryId(
+  invoice: Pick<InvoiceItem, "invoiceId" | "referenceNumber" | "useOrderNumberAsPrimaryBillId">
+): string {
+  const ref = invoice.referenceNumber?.trim();
+  return invoice.useOrderNumberAsPrimaryBillId && ref ? ref : invoice.invoiceId;
+}
+
+export function getInvoiceSecondaryId(
+  invoice: Pick<InvoiceItem, "invoiceId" | "referenceNumber" | "useOrderNumberAsPrimaryBillId">
+): string | null {
+  const primary = getInvoicePrimaryId(invoice);
+  return primary !== invoice.invoiceId ? invoice.invoiceId : null;
+}
+
 export interface BillDiscountInput {
   type: "PERCENT" | "FIXED";
   value: number;
@@ -248,6 +263,8 @@ export interface InvoiceItem {
   _id: string;
   invoiceId: string;
   salesOrderId?: string | { _id: string; orderId: string } | null;
+  referenceNumber?: string | null;
+  useOrderNumberAsPrimaryBillId?: boolean;
   customer: CustomerSnapshot;
   lines: SalesOrderLineItem[];
   currency: string;

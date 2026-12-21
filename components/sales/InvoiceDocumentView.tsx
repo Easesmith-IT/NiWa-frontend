@@ -27,7 +27,12 @@
 
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { InvoiceDesignConfig, InvoiceItem } from "lib/api/sales-api";
+import {
+  InvoiceDesignConfig,
+  InvoiceItem,
+  getInvoicePrimaryId,
+  getInvoiceSecondaryId,
+} from "lib/api/sales-api";
 import { formatCurrency } from "lib/utils/format-currency";
 import { Building2, User } from "lucide-react";
 
@@ -140,6 +145,8 @@ export function InvoiceDocumentView({
   const isPaid = invoice.paymentStatus === "PAID";
   const isVoid = invoice.status === "VOID";
   const isDraft = invoice.status === "DRAFT";
+  const primaryId = getInvoicePrimaryId(invoice);
+  const secondaryInvoiceId = getInvoiceSecondaryId(invoice);
 
   const accentColor = /^#[0-9A-Fa-f]{6}$/.test(design?.accentColor || "")
     ? design!.accentColor!
@@ -180,7 +187,7 @@ export function InvoiceDocumentView({
       pn: (businessInfo?.name || "Merchant").slice(0, 50),
       am: invoice.balanceDue.toFixed(2),
       cu: invoice.currency || "INR",
-      tn: `Invoice ${invoice.invoiceId}`,
+      tn: `Invoice ${primaryId}`,
     });
     const upiUri = `upi://pay?${params.toString()}`;
     let active = true;
@@ -194,7 +201,7 @@ export function InvoiceDocumentView({
     return () => {
       active = false;
     };
-  }, [shouldRenderUpiQr, paymentInstructions?.upiId, businessInfo?.name, invoice.balanceDue, invoice.currency, invoice.invoiceId]);
+  }, [shouldRenderUpiQr, paymentInstructions?.upiId, businessInfo?.name, invoice.balanceDue, invoice.currency, primaryId]);
 
   const documentTitle = isVoid
     ? "Void Invoice"
@@ -285,8 +292,13 @@ export function InvoiceDocumentView({
             {documentTitle}
           </div>
           <div style={{ color: accentColor }} className="font-mono text-base font-bold">
-            {invoice.invoiceId}
+            {primaryId}
           </div>
+          {secondaryInvoiceId && (
+            <div className="font-mono text-[11px] text-neutral-500">
+              Invoice No: {secondaryInvoiceId}
+            </div>
+          )}
 
           <div className="pt-2 flex flex-wrap sm:justify-end gap-1.5">
             {/* Status Badge */}
@@ -531,7 +543,10 @@ export function InvoiceDocumentView({
             </div>
           ) : (
             <div className="text-neutral-500 py-1 text-xs">
-              Please reference <span className="font-mono font-semibold">{invoice.invoiceId}</span> when making payment.
+              Please reference <span className="font-mono font-semibold">{primaryId}</span> when making payment.
+              {secondaryInvoiceId && (
+                <span className="ml-1 text-neutral-400">(Invoice No: {secondaryInvoiceId})</span>
+              )}
             </div>
           )}
         </div>

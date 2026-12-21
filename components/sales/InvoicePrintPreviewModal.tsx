@@ -23,6 +23,7 @@ import {
   BillDiscountInput,
   InvoiceDesignConfig,
   InvoiceItem,
+  getInvoicePrimaryId,
   reviseInvoiceDiscount,
   updateInvoice,
 } from "lib/api/sales-api";
@@ -146,7 +147,7 @@ export function InvoicePrintPreviewModal({
   const handlePrint = () => {
     if (typeof window !== "undefined") {
       const previousTitle = document.title;
-      document.title = activeInv.invoiceId;
+      document.title = getInvoicePrimaryId(activeInv);
       window.addEventListener(
         "afterprint",
         () => {
@@ -178,7 +179,7 @@ export function InvoicePrintPreviewModal({
       const blobUrl = window.URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
       const link = document.createElement("a");
       link.href = blobUrl;
-      link.download = `${activeInv.invoiceId}.pdf`;
+      link.download = `${getInvoicePrimaryId(activeInv)}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -192,7 +193,7 @@ export function InvoicePrintPreviewModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Invoice Preview ${activeInv.invoiceId}`}
+      aria-label={`Invoice Preview ${getInvoicePrimaryId(activeInv)}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();

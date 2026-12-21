@@ -24,6 +24,8 @@ import {
 import {
   getInvoices,
   getInvoice,
+  getInvoicePrimaryId,
+  getInvoiceSecondaryId,
   createInvoice,
   createInvoiceFromSalesOrder,
   issueInvoice,
@@ -568,7 +570,7 @@ export default function InvoicesPage() {
           <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search by invoice ID or customer name..."
+            placeholder="Search by order #, invoice ID, or customer name..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-9 pr-4 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -646,12 +648,19 @@ export default function InvoicesPage() {
                     onClick={() => setSelectedInvoiceId(inv._id)}
                     className="hover:bg-neutral-50 dark:hover:bg-neutral-800/50 cursor-pointer transition"
                   >
-                    <td className="px-6 py-4 font-mono font-medium text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
-                      {inv.invoiceId}
-                      {inv.salesOrderId && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400 font-sans">
-                          Order
-                        </span>
+                    <td className="px-6 py-4 font-mono font-medium text-neutral-900 dark:text-neutral-100">
+                      <div className="flex items-center gap-2">
+                        <span>{getInvoicePrimaryId(inv)}</span>
+                        {inv.salesOrderId && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400 font-sans">
+                            Order
+                          </span>
+                        )}
+                      </div>
+                      {getInvoiceSecondaryId(inv) && (
+                        <div className="text-[11px] font-normal text-neutral-500">
+                          Invoice No: {getInvoiceSecondaryId(inv)}
+                        </div>
                       )}
                     </td>
                     <td className="px-6 py-4">
@@ -810,9 +819,16 @@ export default function InvoicesPage() {
                   <div className="flex justify-between items-start pb-4 border-b border-neutral-200 dark:border-neutral-800">
                     <div>
                       <div className="flex items-center gap-3">
-                        <h2 className="text-xl font-bold font-mono text-neutral-900 dark:text-neutral-100">
-                          {activeInvoice.invoiceId}
-                        </h2>
+                        <div>
+                          <h2 className="text-xl font-bold font-mono text-neutral-900 dark:text-neutral-100">
+                            {getInvoicePrimaryId(activeInvoice)}
+                          </h2>
+                          {getInvoiceSecondaryId(activeInvoice) && (
+                            <p className="text-xs font-mono text-neutral-500">
+                              Invoice No: {getInvoiceSecondaryId(activeInvoice)}
+                            </p>
+                          )}
+                        </div>
                         {renderStatusBadge(activeInvoice.status)}
                         {renderPaymentStatusBadge(activeInvoice.paymentStatus)}
                       </div>
@@ -1580,7 +1596,7 @@ export default function InvoicesPage() {
                   Record Payment
                 </h3>
                 <p className="text-xs text-neutral-500 mt-0.5 font-mono">
-                  Invoice: {paymentTargetInvoice.invoiceId} • Customer: {paymentTargetInvoice.customer.displayName}
+                  Bill: {getInvoicePrimaryId(paymentTargetInvoice)} • Customer: {paymentTargetInvoice.customer.displayName}
                 </p>
               </div>
               <button

@@ -109,9 +109,11 @@ export function LaundrySalesOrdersTable({ orders }: { orders: SalesOrderItem[] }
                     ) : null}
 
                     {order.orderId ? (
-                      <span className="font-mono text-xs font-semibold text-primary">
-                        {order.orderId}
-                      </span>
+                      !(vc?.laundryOrderNumber && vc?.useOrderNumberAsPrimaryBillId !== false) && (
+                        <span className="font-mono text-xs font-semibold text-primary">
+                          {order.orderId}
+                        </span>
+                      )
                     ) : (
                       <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
                         Pending bill

@@ -66,6 +66,8 @@ export interface LaundrySettings {
     printTemplateVersion: number;
     tagPaperWidthMm: number;
     tagPaperHeightMm: number;
+    showBarcodeOnTag?: boolean;
+    useOrderNumberAsPrimaryBillId?: boolean;
   };
 }
 
