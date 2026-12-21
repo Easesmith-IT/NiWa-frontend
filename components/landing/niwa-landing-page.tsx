@@ -43,21 +43,18 @@ import "./landing.css";
 
 const redHatDisplay = Red_Hat_Display({
   subsets: ["latin"],
-  weight: ["700", "800", "900"],
   variable: "--font-niwa-display",
   display: "swap",
 });
 
 const commissioner = Commissioner({
   subsets: ["latin"],
-  weight: ["400", "500", "700"],
   variable: "--font-niwa-body",
   display: "swap",
 });
 
 const redHatMono = Red_Hat_Mono({
   subsets: ["latin"],
-  weight: ["500", "600"],
   variable: "--font-niwa-mono",
   display: "swap",
 });
