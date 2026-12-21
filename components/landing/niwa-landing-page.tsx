@@ -1,658 +1,1276 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
+import { Commissioner, Red_Hat_Display, Red_Hat_Mono } from "next/font/google";
 import {
   ArrowRight,
-  Check,
+  BadgeCheck,
+  Banknote,
+  BatteryFull,
+  BellRing,
+  BookOpen,
+  Calendar,
+  CalendarCheck,
+  CheckCircle2,
+  CircleDollarSign,
+  Contact,
+  Eye,
+  FileSpreadsheet,
+  Hand,
+  Handshake,
+  Headset,
+  Home,
+  ListChecks,
   Menu,
+  MessageSquare,
+  PartyPopper,
+  Phone,
+  PhoneCall,
+  Quote,
+  ReceiptText,
+  ShoppingBag,
+  Signal,
+  Smartphone,
+  Sparkles,
+  ThumbsUp,
+  Users,
+  Wallet,
   X,
 } from "lucide-react";
 
-import { HeroWorkflowDiagram } from "./workflow-diagram";
+import "./landing.css";
+
+const redHatDisplay = Red_Hat_Display({
+  subsets: ["latin"],
+  weight: ["700", "800", "900"],
+  variable: "--font-niwa-display",
+  display: "swap",
+});
+
+const commissioner = Commissioner({
+  subsets: ["latin"],
+  weight: ["400", "500", "700"],
+  variable: "--font-niwa-body",
+  display: "swap",
+});
+
+const redHatMono = Red_Hat_Mono({
+  subsets: ["latin"],
+  weight: ["500", "600"],
+  variable: "--font-niwa-mono",
+  display: "swap",
+});
+
+const PLAY_STORE_URL =
+  "https://play.google.com/store/apps/details?id=com.easesmith.niwa.app&pcampaignid=web_share";
 
 const NAV_LINKS = [
-  { href: "#problem", label: "The Problem" },
-  { href: "#flow", label: "Connected Flow" },
-  { href: "#outcomes", label: "Outcomes" },
-  { href: "#use-cases", label: "Use Cases" },
+  { href: "#benefits", label: "Why NiWa" },
+  { href: "#showcase", label: "See it in action" },
+  { href: "#offerings", label: "What you get" },
+  { href: "#ask-niwa", label: "Helpful AI" },
 ];
 
-const SCATTERED_BREAKDOWNS = [
-  {
-    area: "Enquiries",
-    reality: "Inbound messages arrive on WhatsApp, Meta Lead forms, and phone calls with no shared queue.",
-  },
-  {
-    area: "Follow-ups",
-    reality: "Promises to call back or send a quote live in notebooks, sticky notes, or the owner's memory.",
-  },
-  {
-    area: "Calls",
-    reality: "Staff answer or miss calls without knowing what was promised in chat or what order is open.",
-  },
-  {
-    area: "Orders",
-    reality: "Confirmed requests are re-typed into separate billing sheets, creating delays and stock mismatches.",
-  },
-  {
-    area: "Invoices & Payments",
-    reality: "Bills go out late and owners spend evenings chasing who paid, who owes, and what was delivered.",
-  },
-];
+type StoryTabId = "1" | "2" | "3";
+type AiPromptId = "calls" | "remind" | "bill";
 
-const BEFORE_STEPS = [
-  "Customer enquires on WhatsApp; owner screenshots it to a colleague.",
-  "Follow-up is remembered two days later—or missed during a busy afternoon.",
-  "Phone call happens with no transcript, summary, or link to the chat.",
-  "Order details are copied manually into a spreadsheet or billing tool.",
-  "Invoice is sent separately; payment status is checked in bank statements.",
-  "Owner asks staff every evening: 'What is pending today?'",
-];
-
-const AFTER_STEPS = [
-  { stage: "Enquiry", detail: "WhatsApp and Meta Leads land in one shared Inbox with contact history." },
-  { stage: "Follow-up", detail: "Tasks, CRM pipeline stages, and scheduled messages keep the next step assigned." },
-  { stage: "Call", detail: "AI Calling and voice logs attach transcripts, recordings, and dispositions to the thread." },
-  { stage: "Order", detail: "Quotes convert to sales orders linked directly to products and inventory." },
-  { stage: "Invoice", detail: "Invoices generate from the order with clear receivable balances." },
-  { stage: "Payment", detail: "Payments reconcile against open invoices inside Sales & Finance." },
-  { stage: "Insight", detail: "Today's attention queue and Voice Control surface what needs action now." },
-];
-
-const OUTCOME_STORIES = [
+const STORY_TABS: {
+  id: StoryTabId;
+  label: string;
+  Icon: typeof Hand;
+  heading: string;
+  body: string;
+  cardTag: string;
+  cardTitle: string;
+  badge: string;
+  badgeClass: string;
+  cardBody: string;
+  statusIcon: typeof CheckCircle2;
+  statusText: string;
+  statusClass: string;
+}[] = [
   {
-    index: "01",
-    outcome: "Keep customer work moving",
-    summary:
-      "Stop letting enquiries cool down between channels. NiWa brings WhatsApp conversations, Meta Leads, CRM contacts, deals, and follow-up tasks into one operational queue—so nothing waits on someone remembering to check another app.",
-    capabilities: [
-      "Shared Inbox with Meta WhatsApp Business Cloud API and Meta Leads ingestion",
-      "Contacts, Companies, Deals, Pipelines, Notes, and due-date Tasks",
-      "AI Agents for routine replies with instant human takeover (AI Paused / Human Only)",
-      "Campaigns, Quick Replies, and approved Templates when outreach is needed",
-    ],
-    diagramSteps: [
-      { node: "WhatsApp / Meta Lead", note: "Enquiry captured" },
-      { node: "AI Agent or Staff", note: "Qualified & replied" },
-      { node: "CRM & Task", note: "Follow-up assigned" },
-    ],
+    id: "1",
+    label: "1. Follow up on time",
+    Icon: Hand,
+    heading: "Remember every promise",
+    body: 'When a customer says "call me back on Friday," NiWa sets the reminder for you and puts their last conversation right in front of you.',
+    cardTag: "CUSTOMER CARD",
+    cardTitle: "Maya Patel · Sunnyvale Bakery",
+    badge: "Due Today · 2:00 PM",
+    badgeClass: "bg-[#B2F746] text-[#1A1B25]",
+    cardBody:
+      '"Hey Maya! Checking in on your Friday pastry box order—want to lock in the same 40 boxes as last week?"',
+    statusIcon: CheckCircle2,
+    statusText: "Reminder sent to Marcus automatically",
+    statusClass: "text-[#0002D6]",
   },
   {
-    index: "02",
-    outcome: "Turn routine work into repeatable operations",
-    summary:
-      "When an enquiry turns into a commitment, the rest of the business shouldn't have to re-type it. NiWa connects quotes, sales orders, inventory, purchasing, invoices, and payments into a single structured chain.",
-    capabilities: [
-      "Quotes, Sales Orders, Invoices, Returns, and Payment tracking in one ledger",
-      "Product catalog with Categories, Brands, Units, Stock Locations, and Movements",
-      "Purchasing Orders & Suppliers so stock replenishment stays tied to demand",
-      "Rule-based Automations and Scheduled Messages for consistent execution",
-    ],
-    diagramSteps: [
-      { node: "Quote -> Order", note: "Stock checked" },
-      { node: "Invoice Issued", note: "Receivable tracked" },
-      { node: "Payment Recorded", note: "Finance reconciled" },
-    ],
+    id: "2",
+    label: "2. Send the order",
+    Icon: ShoppingBag,
+    heading: 'Turn a "yes" into an order',
+    body: "No re-typing numbers into another program. One click turns Maya's approved quote into a clean order and branded bill.",
+    cardTag: "ORDER & BILL",
+    cardTitle: "Friday Pastry Order (#842)",
+    badge: "₹14,250.00",
+    badgeClass: "bg-[#2B34F0] text-white",
+    cardBody:
+      "Sent straight to Maya's WhatsApp and Email with a one-tap pay button.",
+    statusIcon: Eye,
+    statusText: "Opened by Maya 1 hour ago",
+    statusClass: "text-[#454556]",
   },
   {
-    index: "03",
-    outcome: "Ask, act, and understand faster",
-    summary:
-      "AI in NiWa is not a decorative chatbot—it is a practical way to handle calls and query live operations. Use AI Calling for structured inbound and outbound calls, and Voice Control to check orders, messages, and summaries hands-free.",
-    capabilities: [
-      "AI Calling with inbound/outbound call logs, recordings, transcripts, and dispositions",
-      "Voice Control fast-path lookups for customer follow-ups, orders, and message queries",
-      "Spoken daily summaries and instant WhatsApp reply drafting",
-      "Today attention view showing awaiting replies, overdue tasks, and pending orders",
-    ],
-    diagramSteps: [
-      { node: "Voice / AI Call", note: "Ask or qualify" },
-      { node: "Transcript & Lookup", note: "Verified against records" },
-      { node: "Next Action", note: "Draft, task, or summary" },
-    ],
+    id: "3",
+    label: "3. Get paid",
+    Icon: CircleDollarSign,
+    heading: "Get paid, stress-free",
+    body: "See who has paid and who still owes at a single glance. Receipts go out automatically the moment money lands.",
+    cardTag: "PAYMENT RECEIVED",
+    cardTitle: "Paid in full by Sunnyvale Bakery",
+    badge: "Paid",
+    badgeClass: "bg-[#B2F746] text-[#1A1B25]",
+    cardBody:
+      "Receipt emailed to Maya and your books are updated—zero manual data entry.",
+    statusIcon: BadgeCheck,
+    statusText: "All caught up!",
+    statusClass: "text-[#2C4600]",
   },
 ];
 
-const USE_CASES = [
+const AI_PROMPTS: Record<
+  AiPromptId,
   {
-    sector: "Clinics & Patient Operations",
-    problem: "Appointment enquiries, missed callbacks, and follow-up instructions get lost between reception desks.",
-    workflow: "Enquiries arrive in Inbox, AI Calling confirms bookings, tasks track follow-ups, and billing stays linked to the patient record.",
+    tabLabel: string;
+    mobileTabLabel: string;
+    title: string;
+    intro: string;
+    cards: { name: string; meta: string }[];
+    footer: string;
+    cta: string;
+    ctaIsCall?: boolean;
+  }
+> = {
+  calls: {
+    tabLabel: "Who do I call today?",
+    mobileTabLabel: "Who do I call?",
+    title: "Who do I call today?",
+    intro: "Here are the 2 people waiting to hear from you today:",
+    cards: [
+      {
+        name: "Maya Patel · Sunnyvale Bakery",
+        meta: "2:00 PM · Friday pastry order",
+      },
+      {
+        name: "Rajesh Nair · Apex Supply",
+        meta: "4:00 PM · Quick renewal chat",
+      },
+    ],
+    footer: "Want me to dial Maya first or send a quick text?",
+    cta: "Call Maya now",
+    ctaIsCall: true,
   },
-  {
-    sector: "Distribution, Wholesale & Retail",
-    problem: "Order confirmations happen in chat while stock counts, purchase orders, and overdue invoices live elsewhere.",
-    workflow: "Orders pull directly from the product catalog and stock locations, generate invoices, and track payments in Finance.",
+  remind: {
+    tabLabel: "Remind unpaid customers",
+    mobileTabLabel: "Remind unpaid",
+    title: "Remind unpaid customers",
+    intro:
+      "2 customers have bills a few days past due—ready to send a polite nudge:",
+    cards: [
+      { name: "Apex Supply Co.", meta: "₹4,120 · Polite WhatsApp reminder" },
+      { name: "Northstar Retail", meta: "₹2,890 · Friendly email nudge" },
+    ],
+    footer: "Includes a one-tap pay link so they can settle in seconds.",
+    cta: "Send friendly nudges",
   },
-  {
-    sector: "Service & Field Businesses",
-    problem: "Owners spend evenings calling back leads, checking quote status, and asking staff which jobs were paid.",
-    workflow: "Meta Leads feed into CRM pipelines, Voice Control answers order and message queries, and Today surfaces overdue work.",
+  bill: {
+    tabLabel: "Send Maya her bill",
+    mobileTabLabel: "Send Maya's bill",
+    title: "Send Maya her bill",
+    intro: "Ready to send Invoice #842 for Friday’s 40 pastry boxes:",
+    cards: [
+      { name: "Sunnyvale Bakery", meta: "Total: ₹14,250.00" },
+      { name: "Delivery", meta: "WhatsApp + Email with pay link" },
+    ],
+    footer: "We will send her a receipt automatically once she pays.",
+    cta: "Send bill now",
   },
-];
+};
 
-const INTEGRATIONS = [
-  { name: "Meta WhatsApp Business Cloud API", role: "Verified messaging channel, templates, media, and delivery receipts" },
-  { name: "Meta Leads", role: "Direct lead capture into CRM contacts and follow-up queues" },
-  { name: "AI Calling & Telephony", role: "Inbound and outbound calls with transcripts, recordings, and summaries" },
-  { name: "Voice Assistant", role: "Fast-path voice queries for orders, messages, summaries, and drafts" },
-  { name: "Webhooks & API Logs", role: "Auditable event delivery and developer visibility across workflows" },
-  { name: "Modular Workspace & Roles", role: "Enable only the modules your business uses with role-based permissions" },
-];
+function GooglePlayBadge({
+  compact = false,
+  size = "md",
+}: {
+  compact?: boolean;
+  size?: "sm" | "md" | "lg";
+}) {
+  const iconClass =
+    size === "lg"
+      ? "h-8 w-8 shrink-0"
+      : size === "sm"
+        ? "h-5 w-5 shrink-0"
+        : compact
+          ? "h-6 w-6 shrink-0"
+          : "h-7 w-7 shrink-0";
+  const padClass =
+    size === "lg"
+      ? "px-8 py-3 gap-2"
+      : size === "sm"
+        ? "px-3 py-2.5 gap-2"
+        : compact
+          ? "px-4 py-2 gap-2"
+          : "px-6 py-2.5 gap-2";
+  const titleClass =
+    size === "lg"
+      ? "text-[20px] leading-[26px] font-bold"
+      : size === "sm"
+        ? "text-[14px] leading-[20px] font-bold"
+        : "text-[16px] leading-[22px] font-bold";
+
+  return (
+    <a
+      href={PLAY_STORE_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Get it on Google Play"
+      className={`inline-flex items-center justify-center rounded-[12px] border-2 border-[#1A1B25] bg-[#1A1B25] text-white transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 ${
+        size === "sm" || compact ? "neo-shadow-sm" : "neo-shadow"
+      } ${padClass}`}
+    >
+      <svg className={iconClass} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M3.6 2.3C3.2 2.7 3 3.3 3 4.1V19.9C3 20.7 3.2 21.3 3.6 21.7L3.7 21.8L12.6 12.9V12.7V12.5L3.7 3.6L3.6 2.3Z"
+          fill="#B2F746"
+        />
+        <path
+          d="M15.6 15.9L12.6 12.9V12.7V12.5L15.6 9.5L15.7 9.6L19.2 11.6C20.2 12.2 20.2 13.1 19.2 13.7L15.7 15.7L15.6 15.9Z"
+          fill="#FD5835"
+        />
+        <path
+          d="M15.7 15.7L12.6 12.7L3.6 21.7C3.9 22 4.5 22.1 5.2 21.7L15.7 15.7Z"
+          fill="#2B34F0"
+        />
+        <path
+          d="M15.7 9.6L5.2 3.6C4.5 3.2 3.9 3.3 3.6 3.6L12.6 12.6L15.7 9.6Z"
+          fill="#BEC2FF"
+        />
+      </svg>
+      <span className="flex flex-col text-left leading-tight">
+        <span className="font-nw-mono text-[11px] font-semibold uppercase tracking-[0.4px] text-[#B2F746] sm:text-[12px]">
+          GET IT ON
+        </span>
+        <span className={`font-nw-display text-white ${titleClass}`}>
+          Google Play
+        </span>
+      </span>
+    </a>
+  );
+}
 
 export function NiwaLandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [demoName, setDemoName] = useState("");
-  const [demoEmail, setDemoEmail] = useState("");
-  const [demoFocus, setDemoFocus] = useState("Enquiry to payment workflow");
-  const [demoSubmitted, setDemoSubmitted] = useState(false);
+  const [activeStoryTab, setActiveStoryTab] = useState<StoryTabId>("1");
+  const [activeAiPrompt, setActiveAiPrompt] = useState<AiPromptId>("calls");
 
-  const handleDemoSubmit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!demoName.trim() || !demoEmail.trim()) {
-      return;
-    }
-    setDemoSubmitted(true);
-  };
+  const currentAi = AI_PROMPTS[activeAiPrompt];
 
   return (
-    <div className="min-h-screen bg-[#F6F5F1] text-[#141413] antialiased selection:bg-[#0F5257] selection:text-white">
+    <div
+      className={`niwa-landing ${redHatDisplay.variable} ${commissioner.variable} ${redHatMono.variable} flex min-h-screen flex-col antialiased`}
+    >
       {/* Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-[#DEDCD4] bg-[#F6F5F1]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
-          <Link className="flex items-center gap-2.5" href="/">
-            <span className="flex h-7 w-7 items-center justify-center rounded-[4px] border border-[#141413] bg-[#141413] font-mono text-xs font-semibold tracking-tight text-white">
-              N
-            </span>
-            <span className="text-base font-semibold tracking-tight text-[#141413]">
-              NiWa
+      <header className="sticky top-0 z-40 border-b-2 border-[#1A1B25] bg-[#FBF8FF]">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:gap-6 lg:py-4">
+          <Link
+            href="/"
+            className="flex items-center gap-2 rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2B34F0]"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/niwa-logo.png"
+              alt="NiWa"
+              className="h-7 w-auto object-contain sm:h-8"
+            />
+            <span className="hidden border-l border-[#C6C5D9] pl-2 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#454556] sm:inline">
+              by Easesmith
             </span>
           </Link>
 
-          <nav aria-label="Primary" className="hidden items-center gap-7 md:flex">
+          <nav aria-label="Primary" className="hidden items-center gap-6 lg:flex">
             {NAV_LINKS.map((item) => (
               <a
-                className="text-sm text-[#4B4A45] transition-colors hover:text-[#141413]"
-                href={item.href}
                 key={item.href}
+                href={item.href}
+                className="text-[14px] font-bold leading-[20px] tracking-[0.2px] text-[#1A1B25] transition-colors duration-150 hover:text-[#0002D6]"
               >
                 {item.label}
               </a>
             ))}
           </nav>
 
-          <div className="hidden items-center gap-3 md:flex">
+          <div className="flex items-center gap-2">
             <Link
-              className="rounded-[6px] border border-[#DEDCD4] bg-white px-3.5 py-2 text-sm font-medium text-[#141413] transition-colors hover:border-[#B8B5AA]"
               href="/login"
+              className="neo-shadow-sm hidden items-center justify-center rounded-full border-2 border-[#1A1B25] bg-white px-4 py-2.5 text-[14px] font-bold leading-[20px] tracking-[0.2px] text-[#1A1B25] transition-colors duration-150 hover:bg-[#B2F746] sm:inline-flex"
             >
               Sign in
             </Link>
             <Link
-              className="rounded-[6px] bg-[#0F5257] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#0B3E42]"
               href="/register"
+              className="neo-shadow-sm sm:neo-shadow inline-flex items-center justify-center gap-1 rounded-full border-2 border-[#1A1B25] bg-[#0002D6] px-3.5 py-2 text-[14px] font-bold leading-[20px] tracking-[0.2px] text-white transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 sm:px-6 sm:py-2.5"
             >
-              Get started
+              <span className="sm:hidden">Book demo</span>
+              <span className="hidden sm:inline">Book a friendly demo</span>
+              <ArrowRight className="hidden h-4 w-4 sm:inline" aria-hidden="true" />
             </Link>
+            <button
+              type="button"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav"
+              aria-label={
+                mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"
+              }
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              className="neo-shadow-sm inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#1A1B25] bg-white text-[#1A1B25] lg:hidden"
+            >
+              {mobileMenuOpen ? (
+                <X className="h-5 w-5" aria-hidden="true" />
+              ) : (
+                <Menu className="h-5 w-5" aria-hidden="true" />
+              )}
+            </button>
           </div>
-
-          <button
-            aria-expanded={mobileMenuOpen}
-            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
-            className="rounded-[6px] border border-[#DEDCD4] bg-white p-2 text-[#141413] md:hidden"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            type="button"
-          >
-            {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-          </button>
         </div>
 
-        {mobileMenuOpen ? (
-          <div className="border-t border-[#DEDCD4] bg-[#F6F5F1] px-5 py-4 md:hidden">
-            <nav aria-label="Mobile" className="flex flex-col gap-3">
-              {NAV_LINKS.map((item) => (
-                <a
-                  className="py-1 text-sm font-medium text-[#141413]"
-                  href={item.href}
-                  key={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  {item.label}
-                </a>
-              ))}
-              <div className="mt-2 flex flex-col gap-2 border-t border-[#DEDCD4] pt-3">
-                <Link
-                  className="rounded-[6px] border border-[#DEDCD4] bg-white px-4 py-2.5 text-center text-sm font-medium text-[#141413]"
-                  href="/login"
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  Sign in
-                </Link>
-                <Link
-                  className="rounded-[6px] bg-[#0F5257] px-4 py-2.5 text-center text-sm font-medium text-white"
-                  href="/register"
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  Get started
-                </Link>
-              </div>
-            </nav>
-          </div>
-        ) : null}
+        {/* Expandable Mobile Nav */}
+        {mobileMenuOpen && (
+          <nav
+            id="mobile-nav"
+            aria-label="Mobile"
+            className="flex flex-col gap-1 border-t border-[#C6C5D9] bg-[#F5F2FF] px-4 pb-4 pt-2 lg:hidden"
+          >
+            {NAV_LINKS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-[12px] px-3 py-2 text-[14px] font-bold text-[#1A1B25] hover:bg-[#B2F746]"
+              >
+                {item.label}
+              </a>
+            ))}
+            <a
+              href={PLAY_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setMobileMenuOpen(false)}
+              className="rounded-[12px] px-3 py-2 text-[14px] font-bold text-[#1A1B25] hover:bg-[#B2F746]"
+            >
+              Get Android App
+            </a>
+            <Link
+              href="/login"
+              onClick={() => setMobileMenuOpen(false)}
+              className="rounded-[12px] px-3 py-2 text-[14px] font-bold text-[#0002D6] hover:bg-[#B2F746] sm:hidden"
+            >
+              Sign in
+            </Link>
+          </nav>
+        )}
       </header>
 
-      <main>
-        {/* 1) Restrained Hero with Single Workflow Visual */}
-        <section className="border-b border-[#DEDCD4] py-14 sm:py-20">
-          <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div className="max-w-3xl">
-              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#0F5257]">
-                Business Operations System
-              </p>
-              <h1 className="mt-4 text-4xl font-semibold tracking-[-0.03em] text-[#141413] sm:text-5xl lg:text-[56px] lg:leading-[1.06]">
-                Run the work.
-                <br />
-                Not after the work.
+      <main className="flex-1">
+        {/* Section 1: Hero */}
+        <section className="mx-auto max-w-7xl px-4 pb-12 pt-8 sm:px-6 md:pb-16 md:pt-12 lg:pb-20 lg:pt-16">
+          <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-8">
+            {/* Left Sales Copy */}
+            <div className="flex flex-col items-start gap-5 lg:col-span-7 lg:gap-6">
+              <Link
+                href="/register"
+                className="neo-shadow-sm inline-flex items-center gap-2 rounded-full border-2 border-[#1A1B25] bg-white px-3 py-2 transition-transform duration-150 hover:-translate-y-0.5 sm:px-4"
+              >
+                <span
+                  role="status"
+                  aria-label="Live weekly walkthrough"
+                  className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-[#1A1B25] bg-[#FD5835] sm:h-3 sm:w-3"
+                />
+                <span className="font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25] sm:hidden">
+                  Live Thursday · Save 6+ hrs/wk
+                </span>
+                <span className="hidden font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25] sm:inline">
+                  Live walkthrough every Thursday · Save 6+ hrs a week
+                </span>
+                <span className="hidden items-center gap-1 text-[14px] font-bold text-[#0002D6] sm:inline-flex">
+                  Save my seat
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </Link>
+
+              <h1 className="font-nw-display text-balance text-[32px] font-black leading-[36px] tracking-[-0.75px] text-[#1A1B25] md:text-[64px] md:leading-[68px] md:tracking-[-1.5px]">
+                Your whole business, finally in{" "}
+                <span className="neo-shadow-sm mt-1 inline-block rounded-[6px] border-2 border-[#1A1B25] bg-[#B2F746] px-2.5 py-0.5 md:mt-0 md:px-3">
+                  one happy place.
+                </span>
               </h1>
-              <p className="mt-5 max-w-2xl text-base leading-relaxed text-[#4B4A45] sm:text-lg">
-                Scattered enquiries, forgotten follow-ups, unlogged calls, manual orders, late
-                invoices, and uncollected payments turn business owners into the reminder system.
-                NiWa connects the entire operational chain in one workspace.
+
+              <p className="max-w-prose text-pretty text-[15px] leading-[24px] text-[#454556] md:text-[18px] md:leading-[28px]">
+                Keep track of customers, follow-ups, phone calls, orders, and
+                getting paid—without juggling five different apps or messy
+                spreadsheets.
               </p>
-              <div className="mt-8 flex flex-wrap items-center gap-3">
+
+              {/* Desktop Hero CTAs */}
+              <div className="hidden flex-wrap items-center gap-4 pt-2 sm:flex">
+                <GooglePlayBadge size="md" />
                 <Link
-                  className="inline-flex items-center gap-2 rounded-[6px] bg-[#0F5257] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#0B3E42]"
                   href="/register"
+                  className="neo-shadow inline-flex items-center justify-center gap-2 rounded-full border-2 border-[#1A1B25] bg-[#0002D6] px-8 py-3.5 text-[14px] font-bold leading-[20px] tracking-[0.2px] text-white transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5"
                 >
-                  Create free workspace
-                  <ArrowRight className="h-4 w-4" />
+                  <Calendar className="h-5 w-5" aria-hidden="true" />
+                  <span>Get a 15-min walkthrough</span>
                 </Link>
+                <a
+                  href="#showcase"
+                  className="neo-shadow-sm inline-flex items-center justify-center gap-2 rounded-full border-2 border-[#1A1B25] bg-white px-8 py-3.5 text-[14px] font-bold leading-[20px] tracking-[0.2px] text-[#1A1B25] transition-colors duration-150 hover:bg-[#B2F746]"
+                >
+                  See how it works
+                </a>
+              </div>
+
+              {/* Mobile Hero CTAs */}
+              <div className="flex w-full flex-col gap-2 sm:hidden">
                 <Link
-                  className="inline-flex items-center rounded-[6px] border border-[#DEDCD4] bg-white px-5 py-2.5 text-sm font-medium text-[#141413] transition-colors hover:border-[#B8B5AA]"
-                  href="/login"
+                  href="/register"
+                  className="neo-shadow inline-flex w-full items-center justify-center gap-2 rounded-full border-2 border-[#1A1B25] bg-[#0002D6] px-6 py-3.5 text-[14px] font-bold leading-[20px] text-white"
                 >
-                  Sign in to workspace
+                  <Calendar className="h-5 w-5" aria-hidden="true" />
+                  <span>Get a 15-min walkthrough</span>
                 </Link>
-              </div>
-            </div>
-
-            <div className="mt-12">
-              <HeroWorkflowDiagram />
-            </div>
-          </div>
-        </section>
-
-        {/* 2) Editorial Problem Section */}
-        <section className="border-b border-[#DEDCD4] bg-white py-16 sm:py-24" id="problem">
-          <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
-              <div className="lg:col-span-5">
-                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#6E6C65]">
-                  01 / The Operational Problem
-                </p>
-                <h2 className="mt-3 text-2xl font-semibold tracking-[-0.02em] text-[#141413] sm:text-3xl">
-                  When tools don&apos;t connect, the owner becomes the glue.
-                </h2>
-                <p className="mt-4 text-sm leading-relaxed text-[#4B4A45] sm:text-base">
-                  Most growing teams already have chat apps, spreadsheets, call logs, and billing
-                  software. The breakdown happens in the spaces between them—where every handoff
-                  depends on someone remembering to follow through.
-                </p>
-              </div>
-
-              <div className="lg:col-span-7">
-                <div className="divide-y divide-[#E8E6DF] rounded-[8px] border border-[#DEDCD4] bg-[#FAF9F6]">
-                  {SCATTERED_BREAKDOWNS.map((item) => (
-                    <div
-                      className="grid grid-cols-1 gap-2 px-5 py-4 sm:grid-cols-12 sm:gap-4"
-                      key={item.area}
-                    >
-                      <div className="sm:col-span-4">
-                        <span className="text-sm font-semibold text-[#141413]">
-                          {item.area}
-                        </span>
-                      </div>
-                      <div className="sm:col-span-8">
-                        <p className="text-sm leading-relaxed text-[#4B4A45]">
-                          {item.reality}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
+                <div className="grid grid-cols-2 gap-2">
+                  <GooglePlayBadge size="sm" />
+                  <a
+                    href="#showcase"
+                    className="neo-shadow-sm inline-flex items-center justify-center rounded-full border-2 border-[#1A1B25] bg-white px-3 py-2.5 text-[14px] font-bold leading-[20px] text-[#1A1B25]"
+                  >
+                    See how it works
+                  </a>
                 </div>
               </div>
-            </div>
-          </div>
-        </section>
 
-        {/* 3) Before / After Connected Work Flow */}
-        <section className="border-b border-[#DEDCD4] py-16 sm:py-24" id="flow">
-          <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div className="max-w-2xl">
-              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#6E6C65]">
-                02 / Before &amp; After
+              <p className="font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#454556]">
+                Free Android app included · No messy setup · Built for real
+                teams, not IT
               </p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-[-0.02em] text-[#141413] sm:text-3xl">
-                From manual chasing to one connected operational flow.
-              </h2>
             </div>
 
-            <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-2">
-              {/* Before */}
-              <div className="rounded-[8px] border border-[#DEDCD4] bg-white p-6 sm:p-8">
-                <div className="flex items-center justify-between border-b border-[#E8E6DF] pb-4">
-                  <span className="font-mono text-xs uppercase tracking-[0.1em] text-[#6E6C65]">
-                    Before NiWa
-                  </span>
-                  <span className="rounded-[4px] border border-[#DEDCD4] bg-[#FAF9F6] px-2.5 py-1 font-mono text-[11px] text-[#4B4A45]">
-                    Owner-driven reminders
-                  </span>
+            {/* Right Showcase Card */}
+            <div className="lg:col-span-5">
+              <div className="neo-shadow lg:neo-shadow-lg rounded-[28px] border-2 border-[#1A1B25] bg-white p-3 sm:p-4">
+                <div className="relative overflow-hidden rounded-[20px] border-2 border-[#1A1B25] bg-[#F5F2FF]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/landing/hero-illustration.jpg"
+                    alt="Colorful 3D illustration of NiWa connecting customers, calls, and payments"
+                    className="h-52 w-full object-cover sm:h-80"
+                  />
+                  <div className="neo-shadow-sm absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full border-2 border-[#1A1B25] bg-[#B2F746] px-2.5 py-1 text-[#1A1B25] sm:left-3 sm:top-3 sm:gap-1.5 sm:px-3">
+                    <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="font-nw-mono text-[12px] font-semibold tracking-[0.4px]">
+                      ZERO STICKY NOTES
+                    </span>
+                  </div>
                 </div>
-                <ol className="mt-6 space-y-4">
-                  {BEFORE_STEPS.map((step, idx) => (
-                    <li className="flex items-start gap-3" key={step}>
-                      <span className="mt-0.5 font-mono text-xs text-[#6E6C65]">
-                        0{idx + 1}
-                      </span>
-                      <span className="text-sm leading-relaxed text-[#4B4A45]">{step}</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
 
-              {/* After */}
-              <div className="rounded-[8px] border border-[#0F5257] bg-white p-6 sm:p-8">
-                <div className="flex items-center justify-between border-b border-[#E8E6DF] pb-4">
-                  <span className="font-mono text-xs uppercase tracking-[0.1em] text-[#0F5257]">
-                    With NiWa
-                  </span>
-                  <span className="rounded-[4px] border border-[#C6DCDD] bg-[#EDF4F4] px-2.5 py-1 font-mono text-[11px] text-[#0F5257]">
-                    Enquiry to insight
-                  </span>
-                </div>
-                <ol className="mt-6 space-y-3.5">
-                  {AFTER_STEPS.map((item, idx) => (
-                    <li className="flex items-start gap-3" key={item.stage}>
-                      <span className="mt-0.5 font-mono text-xs font-medium text-[#0F5257]">
-                        0{idx + 1}
-                      </span>
-                      <div className="text-sm leading-relaxed">
-                        <span className="font-semibold text-[#141413]">{item.stage}: </span>
-                        <span className="text-[#4B4A45]">{item.detail}</span>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 4) Three Large Outcome-Led Stories */}
-        <section className="border-b border-[#DEDCD4] bg-white py-16 sm:py-24" id="outcomes">
-          <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div className="max-w-2xl">
-              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#6E6C65]">
-                03 / Core Outcomes
-              </p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-[-0.02em] text-[#141413] sm:text-3xl">
-                Built around the work that keeps a business running.
-              </h2>
-            </div>
-
-            <div className="mt-12 space-y-8">
-              {OUTCOME_STORIES.map((story) => (
-                <article
-                  className="rounded-[8px] border border-[#DEDCD4] bg-[#FAF9F6] p-6 sm:p-8 lg:p-10"
-                  key={story.index}
-                >
-                  <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-                    <div className="lg:col-span-7">
-                      <span className="font-mono text-xs text-[#0F5257]">
-                        OUTCOME {story.index}
-                      </span>
-                      <h3 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-[#141413]">
-                        {story.outcome}
-                      </h3>
-                      <p className="mt-3 text-sm leading-relaxed text-[#4B4A45] sm:text-base">
-                        {story.summary}
+                <div className="mt-3 flex items-center justify-between gap-2 rounded-[16px] border-2 border-[#1A1B25] bg-[#F5F2FF] p-3 sm:mt-4 sm:gap-4 sm:p-4">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-[#1A1B25] bg-[#FD5835] text-[#1A1B25] sm:h-10 sm:w-10">
+                      <PartyPopper className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <p className="font-nw-display text-[16px] font-bold leading-[22px] text-[#1A1B25]">
+                        Today&apos;s team wins
                       </p>
-
-                      <ul className="mt-6 space-y-2.5">
-                        {story.capabilities.map((cap) => (
-                          <li className="flex items-start gap-2.5 text-sm text-[#141413]" key={cap}>
-                            <Check
-                              aria-hidden="true"
-                              className="mt-0.5 h-4 w-4 shrink-0 text-[#0F5257]"
-                            />
-                            <span>{cap}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    {/* Conceptual workflow schematic */}
-                    <div className="flex flex-col justify-center lg:col-span-5">
-                      <div className="rounded-[8px] border border-[#DEDCD4] bg-white p-5">
-                        <p className="font-mono text-[11px] uppercase tracking-[0.1em] text-[#6E6C65]">
-                          Operational Sequence
-                        </p>
-                        <div className="mt-4 space-y-3">
-                          {story.diagramSteps.map((step, stepIdx) => (
-                            <div key={step.node}>
-                              <div className="flex items-center justify-between rounded-[6px] border border-[#E8E6DF] bg-[#FAF9F6] px-4 py-3">
-                                <span className="text-sm font-medium text-[#141413]">
-                                  {step.node}
-                                </span>
-                                <span className="font-mono text-[11px] text-[#0F5257]">
-                                  {step.note}
-                                </span>
-                              </div>
-                              {stepIdx < story.diagramSteps.length - 1 ? (
-                                <div className="flex justify-center py-1">
-                                  <span className="h-3 w-px bg-[#DEDCD4]" />
-                                </div>
-                              ) : null}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+                      <p className="text-[12px] leading-[16px] text-[#454556] sm:text-[15px] sm:leading-[24px]">
+                        12 follow-ups sent · 4 bills paid
+                      </p>
                     </div>
                   </div>
+                  <span className="shrink-0 rounded-full border border-[#1A1B25] bg-[#B2F746] px-2.5 py-1 font-nw-mono text-[12px] font-semibold tabular-nums tracking-[0.4px] text-[#1A1B25] sm:px-3">
+                    +₹14,250
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 2: 3 Everyday Benefits */}
+        <section
+          id="benefits"
+          className="border-y-2 border-[#1A1B25] bg-[#B2F746] py-12 lg:py-20"
+        >
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="mb-6 flex max-w-2xl flex-col gap-2 lg:mb-8">
+              <span className="inline-flex w-fit items-center rounded-full border-2 border-[#1A1B25] bg-white px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+                WHY TEAMS LOVE NIWA
+              </span>
+              <h2 className="font-nw-display text-balance text-[30px] font-extrabold leading-[36px] tracking-[-0.5px] text-[#1A1B25] md:text-[48px] md:leading-[54px] md:tracking-[-1px]">
+                Less busywork. More happy customers.
+              </h2>
+              <p className="text-pretty text-[15px] leading-[24px] text-[#1A1B25] md:text-[18px] md:leading-[28px]">
+                You shouldn&apos;t have to dig through three inboxes just to
+                answer one customer question. Here is what changes on day one.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-3 lg:gap-6">
+              <article className="neo-shadow flex flex-col justify-between gap-3 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:gap-4 lg:p-8">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] border-2 border-[#1A1B25] bg-[#FD5835] text-[#1A1B25] lg:h-12 lg:w-12">
+                  <BellRing className="h-5 w-5 lg:h-6 lg:w-6" aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 className="font-nw-display mb-2 text-[20px] font-bold leading-[26px] text-[#1A1B25] lg:text-[24px] lg:leading-[30px]">
+                    Never forget a callback
+                  </h3>
+                  <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                    Every promise, reminder, and quick note sits right next to
+                    your customer&apos;s name—so warm leads never go cold.
+                  </p>
+                </div>
+              </article>
+
+              <article className="neo-shadow flex flex-col justify-between gap-3 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:gap-4 lg:p-8">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] border-2 border-[#1A1B25] bg-[#2B34F0] text-white lg:h-12 lg:w-12">
+                  <Banknote className="h-5 w-5 lg:h-6 lg:w-6" aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 className="font-nw-display mb-2 text-[20px] font-bold leading-[26px] text-[#1A1B25] lg:text-[24px] lg:leading-[30px]">
+                    Get paid without awkward chasing
+                  </h3>
+                  <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                    Send clean bills in two clicks and let polite, automatic
+                    reminders nudge late payers for you.
+                  </p>
+                </div>
+              </article>
+
+              <article className="neo-shadow flex flex-col justify-between gap-3 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:gap-4 lg:p-8">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] border-2 border-[#1A1B25] bg-[#B2F746] text-[#1A1B25] lg:h-12 lg:w-12">
+                  <Users className="h-5 w-5 lg:h-6 lg:w-6" aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 className="font-nw-display mb-2 text-[20px] font-bold leading-[26px] text-[#1A1B25] lg:text-[24px] lg:leading-[30px]">
+                    Everyone stays on the same page
+                  </h3>
+                  <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                    No more &quot;did anyone reply to them?&quot; messages. Your
+                    whole team sees the same simple story in seconds.
+                  </p>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 3: Clear, Simple Product Showcase */}
+        <section
+          id="showcase"
+          className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-20"
+        >
+          <div className="mb-6 flex max-w-2xl flex-col gap-2 lg:mb-8">
+            <span className="inline-flex w-fit items-center rounded-full border-2 border-[#1A1B25] bg-[#FD5835] px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+              SEE IT IN ACTION
+            </span>
+            <h2 className="font-nw-display text-balance text-[30px] font-extrabold leading-[36px] tracking-[-0.5px] text-[#1A1B25] md:text-[48px] md:leading-[54px] md:tracking-[-1px]">
+              How a normal day flows with NiWa.
+            </h2>
+            <p className="text-pretty text-[15px] leading-[24px] text-[#454556] md:text-[18px] md:leading-[28px]">
+              Click through the three steps below to see how one customer goes
+              from a quick hello to a paid order.
+            </p>
+          </div>
+
+          <div className="neo-shadow-lg rounded-[28px] border-2 border-[#1A1B25] bg-[#F5F2FF] p-5 sm:p-6 lg:p-8">
+            <div
+              role="tablist"
+              aria-label="How NiWa works"
+              className="flex flex-wrap items-center gap-2 border-b-2 border-[#1A1B25] pb-4 lg:pb-6"
+            >
+              {STORY_TABS.map((tab) => {
+                const isActive = activeStoryTab === tab.id;
+                const Icon = tab.Icon;
+                return (
+                  <button
+                    key={tab.id}
+                    role="tab"
+                    type="button"
+                    id={`story-tab-${tab.id}`}
+                    aria-selected={isActive}
+                    aria-controls={`story-panel-${tab.id}`}
+                    tabIndex={isActive ? 0 : -1}
+                    onClick={() => setActiveStoryTab(tab.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border-2 border-[#1A1B25] px-4 py-2 text-[14px] font-bold leading-[20px] tracking-[0.2px] transition-colors duration-150 sm:px-6 sm:py-2.5 ${
+                      isActive
+                        ? "bg-[#1A1B25] text-white"
+                        : "bg-white text-[#1A1B25] hover:bg-[#B2F746]"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {STORY_TABS.map((tab) => {
+              const StatusIcon = tab.statusIcon;
+              const isActive = activeStoryTab === tab.id;
+              return (
+                <div
+                  key={tab.id}
+                  role="tabpanel"
+                  id={`story-panel-${tab.id}`}
+                  aria-labelledby={`story-tab-${tab.id}`}
+                  hidden={!isActive}
+                  className="grid grid-cols-1 items-center gap-5 pt-5 lg:grid-cols-12 lg:gap-6 lg:pt-6"
+                >
+                  <div className="flex flex-col gap-2 lg:col-span-5">
+                    <h3 className="font-nw-display text-[22px] font-bold leading-[28px] tracking-[-0.25px] text-[#1A1B25] lg:text-[24px] lg:leading-[30px]">
+                      {tab.heading}
+                    </h3>
+                    <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                      {tab.body}
+                    </p>
+                  </div>
+
+                  <div className="neo-shadow flex flex-col gap-4 rounded-[20px] border-2 border-[#1A1B25] bg-white p-5 lg:col-span-7 lg:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <span className="font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#454556]">
+                          {tab.cardTag}
+                        </span>
+                        <h4 className="font-nw-display text-[18px] font-bold leading-[24px] text-[#1A1B25] sm:text-[20px] sm:leading-[26px]">
+                          {tab.cardTitle}
+                        </h4>
+                      </div>
+                      <span
+                        className={`rounded-full border border-[#1A1B25] px-3 py-1 font-nw-mono text-[12px] font-semibold tabular-nums tracking-[0.4px] ${tab.badgeClass}`}
+                      >
+                        {tab.badge}
+                      </span>
+                    </div>
+                    <p className="text-[15px] leading-[24px] text-[#454556]">
+                      {tab.cardBody}
+                    </p>
+                    <div
+                      className={`flex items-center gap-2 border-t border-[#C6C5D9] pt-2 text-[14px] font-bold ${tab.statusClass}`}
+                    >
+                      <StatusIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{tab.statusText}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Section 4: Core Offerings */}
+        <section
+          id="offerings"
+          className="border-y-2 border-[#1A1B25] bg-[#F5F2FF] py-12 lg:py-20"
+        >
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="mb-6 flex max-w-2xl flex-col gap-2 lg:mb-8">
+              <span className="inline-flex w-fit items-center rounded-full border-2 border-[#1A1B25] bg-white px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+                CORE OFFERINGS
+              </span>
+              <h2 className="font-nw-display text-balance text-[30px] font-extrabold leading-[36px] tracking-[-0.5px] text-[#1A1B25] md:text-[48px] md:leading-[54px] md:tracking-[-1px]">
+                Four simple tools. One calm workspace.
+              </h2>
+              <p className="text-pretty text-[15px] leading-[24px] text-[#454556] md:text-[18px] md:leading-[28px]">
+                Everything you need to look after customers and bring money
+                in—without paying for ten separate subscriptions.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:gap-6">
+              <article className="neo-shadow flex flex-col justify-between gap-4 rounded-[28px] border-2 border-[#1A1B25] bg-[#2B34F0] p-6 text-white lg:p-8">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-[12px] border-2 border-[#1A1B25] bg-[#B2F746] text-[#1A1B25]">
+                    <Contact className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <span className="rounded-full border border-[#1A1B25] bg-white px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+                    Customers
+                  </span>
+                </div>
+                <div>
+                  <h3 className="font-nw-display mb-2 text-[22px] font-bold leading-[28px] text-white lg:text-[24px] lg:leading-[30px]">
+                    Happy Customers
+                  </h3>
+                  <p className="text-pretty text-[15px] leading-[24px] text-[#C4C7FF] lg:text-[18px] lg:leading-[28px]">
+                    Keep every phone number, note, and past order in one tidy
+                    place anyone on your team can search in seconds.
+                  </p>
+                </div>
+              </article>
+
+              <article className="neo-shadow flex flex-col justify-between gap-4 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:p-8">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-[12px] border-2 border-[#1A1B25] bg-[#FD5835] text-[#1A1B25]">
+                    <CalendarCheck className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <span className="rounded-full border border-[#1A1B25] bg-[#EEECFB] px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+                    Follow-ups
+                  </span>
+                </div>
+                <div>
+                  <h3 className="font-nw-display mb-2 text-[22px] font-bold leading-[28px] text-[#1A1B25] lg:text-[24px] lg:leading-[30px]">
+                    Friendly Follow-ups
+                  </h3>
+                  <p className="text-pretty text-[15px] leading-[24px] text-[#454556] lg:text-[18px] lg:leading-[28px]">
+                    Get a simple morning list of who to call or text today, so
+                    great opportunities never slip through the cracks.
+                  </p>
+                </div>
+              </article>
+
+              <article className="neo-shadow flex flex-col justify-between gap-4 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:p-8">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-[12px] border-2 border-[#1A1B25] bg-[#B2F746] text-[#1A1B25]">
+                    <PhoneCall className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <span className="rounded-full border border-[#1A1B25] bg-[#EEECFB] px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+                    Phone Helper
+                  </span>
+                </div>
+                <div>
+                  <h3 className="font-nw-display mb-2 text-[22px] font-bold leading-[28px] text-[#1A1B25] lg:text-[24px] lg:leading-[30px]">
+                    Smart Phone Helper
+                  </h3>
+                  <p className="text-pretty text-[15px] leading-[24px] text-[#454556] lg:text-[18px] lg:leading-[28px]">
+                    Let NiWa handle routine check-in calls, order confirmations,
+                    and polite payment reminders—and save the notes for you.
+                  </p>
+                </div>
+              </article>
+
+              <article className="neo-shadow flex flex-col justify-between gap-4 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:p-8">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-[12px] border-2 border-[#1A1B25] bg-[#EEECFB] text-[#1A1B25]">
+                    <ReceiptText className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <span className="rounded-full border border-[#1A1B25] bg-[#EEECFB] px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+                    Orders &amp; Bills
+                  </span>
+                </div>
+                <div>
+                  <h3 className="font-nw-display mb-2 text-[22px] font-bold leading-[28px] text-[#1A1B25] lg:text-[24px] lg:leading-[30px]">
+                    Easy Orders &amp; Bills
+                  </h3>
+                  <p className="text-pretty text-[15px] leading-[24px] text-[#454556] lg:text-[18px] lg:leading-[28px]">
+                    Send crisp, branded bills by text or email and see at a
+                    glance what&apos;s paid, pending, or due this week.
+                  </p>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 5: User Outcomes */}
+        <section
+          id="outcomes"
+          className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-20"
+        >
+          <div className="mb-6 flex max-w-2xl flex-col gap-2 lg:mb-8">
+            <span className="inline-flex w-fit items-center rounded-full border-2 border-[#1A1B25] bg-[#B2F746] px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+              REAL RESULTS
+            </span>
+            <h2 className="font-nw-display text-balance text-[30px] font-extrabold leading-[36px] tracking-[-0.5px] text-[#1A1B25] md:text-[48px] md:leading-[54px] md:tracking-[-1px]">
+              Results you can feel by Friday.
+            </h2>
+            <p className="text-pretty text-[15px] leading-[24px] text-[#454556] md:text-[18px] md:leading-[28px]">
+              Here is what everyday business owners tell us changes in their
+              very first week with NiWa.
+            </p>
+          </div>
+
+          <div className="mb-6 grid grid-cols-1 items-stretch gap-4 md:grid-cols-3 lg:mb-8 lg:gap-6">
+            <article className="neo-shadow flex flex-col justify-between gap-4 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:p-8">
+              <span className="font-nw-display text-[40px] font-extrabold tabular-nums leading-[46px] tracking-[-1px] text-[#2B34F0] lg:text-[48px] lg:leading-[54px]">
+                6+ hrs
+              </span>
+              <div>
+                <h3 className="font-nw-display mb-1.5 text-[20px] font-bold leading-[26px] text-[#1A1B25]">
+                  Saved every single week
+                </h3>
+                <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                  Stop copying phone numbers, order notes, and bill totals
+                  between WhatsApp, spreadsheets, and email.
+                </p>
+              </div>
+            </article>
+
+            <article className="neo-shadow flex flex-col justify-between gap-4 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:p-8">
+              <span className="font-nw-display text-[40px] font-extrabold tabular-nums leading-[46px] tracking-[-1px] text-[#FD5835] lg:text-[48px] lg:leading-[54px]">
+                2x faster
+              </span>
+              <div>
+                <h3 className="font-nw-display mb-1.5 text-[20px] font-bold leading-[26px] text-[#1A1B25]">
+                  Replies to every customer
+                </h3>
+                <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                  Every past order and promise sits in one spot, so anyone on
+                  your team can jump in and answer right away.
+                </p>
+              </div>
+            </article>
+
+            <article className="neo-shadow flex flex-col justify-between gap-4 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:p-8">
+              <span className="font-nw-display text-[40px] font-extrabold tabular-nums leading-[46px] tracking-[-1px] text-[#2C4600] lg:text-[48px] lg:leading-[54px]">
+                9 days
+              </span>
+              <div>
+                <h3 className="font-nw-display mb-1.5 text-[20px] font-bold leading-[26px] text-[#1A1B25]">
+                  Faster payments on average
+                </h3>
+                <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                  Friendly automatic reminders nudge customers on time, so you
+                  get paid without making awkward phone calls.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <div className="neo-shadow flex flex-col items-start justify-between gap-4 rounded-[28px] border-2 border-[#1A1B25] bg-[#F5F2FF] p-6 md:flex-row md:items-center lg:gap-6 lg:p-8">
+            <div className="flex items-start gap-4">
+              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-[#1A1B25] bg-[#B2F746] text-[#1A1B25] lg:h-12 lg:w-12">
+                <Quote className="h-5 w-5 lg:h-6 lg:w-6" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="font-nw-display text-pretty text-[18px] font-bold leading-[24px] text-[#1A1B25] lg:text-[20px] lg:leading-[26px]">
+                  &quot;We used to lose track of three orders a week in group
+                  chats. Now our whole morning check-in takes five
+                  minutes.&quot;
+                </p>
+                <p className="mt-2 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#454556]">
+                  Priya Sharma · Owner, FreshBake Distributors
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 6: Conversational AI Helper */}
+        <section
+          id="ask-niwa"
+          className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 lg:py-20"
+        >
+          <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-8">
+            <div className="flex flex-col gap-4 lg:col-span-5">
+              <span className="inline-flex w-fit items-center gap-1.5 rounded-full border-2 border-[#1A1B25] bg-[#2B34F0] px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-white">
+                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                ASK IN PLAIN ENGLISH
+              </span>
+              <h2 className="font-nw-display text-balance text-[30px] font-extrabold leading-[36px] tracking-[-0.5px] text-[#1A1B25] md:text-[48px] md:leading-[54px] md:tracking-[-1px]">
+                Like having a super-organized assistant.
+              </h2>
+              <p className="text-pretty text-[15px] leading-[24px] text-[#454556] md:text-[18px] md:leading-[28px]">
+                No complicated menus to learn. Just click or type what you need,
+                and NiWa gets it ready for you.
+              </p>
+
+              <div
+                className="flex flex-wrap gap-2 pt-1"
+                role="tablist"
+                aria-label="Everyday assistant examples"
+              >
+                {(Object.keys(AI_PROMPTS) as AiPromptId[]).map((id) => {
+                  const isSelected = activeAiPrompt === id;
+                  const item = AI_PROMPTS[id];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      onClick={() => setActiveAiPrompt(id)}
+                      className={`rounded-full border-2 border-[#1A1B25] px-3 py-1.5 text-[14px] font-bold leading-[20px] tracking-[0.2px] transition-colors duration-150 sm:px-4 sm:py-2 ${
+                        isSelected
+                          ? "neo-shadow-sm bg-[#B2F746] text-[#1A1B25]"
+                          : "bg-white text-[#1A1B25] hover:bg-[#EEECFB]"
+                      }`}
+                    >
+                      <span className="sm:hidden">{item.mobileTabLabel}</span>
+                      <span className="hidden sm:inline">{item.tabLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="lg:col-span-7">
+              <div className="neo-shadow-lg rounded-[28px] border-2 border-[#1A1B25] bg-[#2F2F3A] p-5 text-[#F1EFFE] sm:p-6 lg:p-8">
+                <div className="flex items-center justify-between gap-4 border-b border-[#454556] pb-4">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#B2F746] text-[#1A1B25]">
+                      <Sparkles className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span className="font-nw-mono text-[13px] font-medium text-[#B2F746] sm:text-[14px]">
+                      {currentAi.title}
+                    </span>
+                  </div>
+                  <span className="rounded-full bg-[#2B34F0] px-2.5 py-0.5 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-white">
+                    Ready
+                  </span>
+                </div>
+
+                <div className="mt-5 flex flex-col gap-4 lg:mt-6">
+                  <p className="text-[15px] leading-[24px] text-[#F1EFFE]">
+                    {currentAi.intro}
+                  </p>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+                    {currentAi.cards.map((card) => (
+                      <div
+                        key={card.name}
+                        className="rounded-[20px] border border-[#454556] bg-[#292934] p-4"
+                      >
+                        <p className="font-nw-display text-[16px] font-bold leading-[22px] text-[#F1EFFE]">
+                          {card.name}
+                        </p>
+                        <p className="mt-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#B2F746]">
+                          {card.meta}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                    <span className="font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#C6C5D9]">
+                      {currentAi.footer}
+                    </span>
+                    <Link
+                      href="/register"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#1A1B25] bg-[#B2F746] px-4 py-2 text-[14px] font-bold leading-[20px] text-[#1A1B25] transition-transform duration-150 hover:-translate-y-0.5"
+                    >
+                      {currentAi.ctaIsCall ? (
+                        <Phone className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      <span>{currentAi.cta}</span>
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 7: Everything Included */}
+        <section
+          id="all-features"
+          className="border-y-2 border-[#1A1B25] bg-[#F5F2FF] py-12 lg:py-20"
+        >
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="mb-6 flex max-w-2xl flex-col gap-2 lg:mb-8">
+              <span className="inline-flex w-fit items-center rounded-full border-2 border-[#1A1B25] bg-[#FD5835] px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+                EVERYTHING INCLUDED
+              </span>
+              <h2 className="font-nw-display text-balance text-[30px] font-extrabold leading-[36px] tracking-[-0.5px] text-[#1A1B25] md:text-[48px] md:leading-[54px] md:tracking-[-1px]">
+                Everything inside NiWa, explained simply.
+              </h2>
+              <p className="text-pretty text-[15px] leading-[24px] text-[#454556] md:text-[18px] md:leading-[28px]">
+                No confusing add-ons or tech speak. Just the everyday tools that
+                keep your customers happy and your cash flowing.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-6">
+              {[
+                {
+                  title: "Shared Customer Notebook",
+                  body: "See who called, what they ordered, and what they prefer—all on one clean page your whole team can read.",
+                  Icon: BookOpen,
+                  iconBg: "bg-[#2B34F0] text-white",
+                },
+                {
+                  title: "Morning To-Do List",
+                  body: "Start your day with a clear list of who to call or text back, with gentle reminders so nothing is forgotten.",
+                  Icon: ListChecks,
+                  iconBg: "bg-[#B2F746] text-[#1A1B25]",
+                },
+                {
+                  title: "Polite Phone Helper",
+                  body: "Let NiWa handle routine check-in calls and payment nudges, then save a short, readable note of what was said.",
+                  Icon: Headset,
+                  iconBg: "bg-[#FD5835] text-[#1A1B25]",
+                },
+                {
+                  title: "One-Tap Orders & Bills",
+                  body: "Turn a customer's \"yes\" into a neat order and send a crisp, branded bill by WhatsApp or email in seconds.",
+                  Icon: FileSpreadsheet,
+                  iconBg: "bg-[#EEECFB] text-[#1A1B25]",
+                },
+                {
+                  title: "Easy Payment Tracking",
+                  body: "See who has paid and who still owes at a glance, and send automatic thank-you receipts when money lands.",
+                  Icon: Wallet,
+                  iconBg: "bg-[#B2F746] text-[#1A1B25]",
+                },
+                {
+                  title: "Simple Team Handoffs",
+                  body: "Pass a customer to a teammate with one click—they get the full story right away with zero long explanations.",
+                  Icon: Handshake,
+                  iconBg: "bg-[#2B34F0] text-white",
+                },
+              ].map(({ title, body, Icon, iconBg }) => (
+                <article
+                  key={title}
+                  className="neo-shadow flex flex-col gap-4 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] border-2 border-[#1A1B25] ${iconBg}`}
+                    >
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <h3 className="font-nw-display text-[20px] font-bold leading-[26px] text-[#1A1B25]">
+                      {title}
+                    </h3>
+                  </div>
+                  <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                    {body}
+                  </p>
                 </article>
               ))}
             </div>
           </div>
         </section>
 
-        {/* 5) Industry / Use-Case & Integration Proof */}
-        <section className="border-b border-[#DEDCD4] py-16 sm:py-24" id="use-cases">
-          <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div className="max-w-2xl">
-              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#6E6C65]">
-                04 / Use Cases &amp; Integrations
+        {/* Section 8: Quick Answers FAQ */}
+        <section
+          id="faq"
+          className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-20"
+        >
+          <div className="mb-6 flex max-w-2xl flex-col gap-2 lg:mb-8">
+            <span className="inline-flex w-fit items-center rounded-full border-2 border-[#1A1B25] bg-[#EEECFB] px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+              QUICK ANSWERS
+            </span>
+            <h2 className="font-nw-display text-balance text-[30px] font-extrabold leading-[36px] tracking-[-0.5px] text-[#1A1B25] md:text-[48px] md:leading-[54px] md:tracking-[-1px]">
+              Common questions, answered plainly.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-3 lg:gap-6">
+            <article className="neo-shadow flex flex-col gap-2 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:p-8">
+              <h3 className="font-nw-display text-[20px] font-bold leading-[26px] text-[#1A1B25]">
+                Do I have to ditch my spreadsheets?
+              </h3>
+              <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                Nope! Keep using Excel, WhatsApp, and your accounting app—NiWa
+                connects right to them so you don&apos;t have to start over.
               </p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-[-0.02em] text-[#141413] sm:text-3xl">
-                Modular operations adapted to how your team works.
+            </article>
+
+            <article className="neo-shadow flex flex-col gap-2 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:p-8">
+              <h3 className="font-nw-display text-[20px] font-bold leading-[26px] text-[#1A1B25]">
+                How long does setup take?
+              </h3>
+              <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                Most teams are up and running in one afternoon. We&apos;ll even
+                help bring your existing customer list over for free.
+              </p>
+            </article>
+
+            <article className="neo-shadow flex flex-col gap-2 rounded-[28px] border-2 border-[#1A1B25] bg-white p-6 lg:p-8">
+              <h3 className="font-nw-display text-[20px] font-bold leading-[26px] text-[#1A1B25]">
+                Is it hard for my team to learn?
+              </h3>
+              <p className="text-pretty text-[15px] leading-[24px] text-[#454556]">
+                If your team can send a text message, they already know how to
+                use NiWa. Everything is written in plain everyday English.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        {/* Section 9: Warm Sales CTA */}
+        <section
+          id="book-chat"
+          className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 lg:pb-20"
+        >
+          <div className="neo-shadow-lg flex flex-col items-start justify-between gap-6 rounded-[28px] border-2 border-[#1A1B25] bg-[#2B34F0] p-6 text-white sm:p-8 lg:flex-row lg:items-center lg:gap-8 lg:p-14">
+            <div className="flex max-w-2xl flex-col gap-2">
+              <span className="inline-flex w-fit items-center rounded-full border border-[#1A1B25] bg-[#B2F746] px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+                WORKS WITH WHATSAPP, EMAIL &amp; EXCEL
+              </span>
+              <h2 className="font-nw-display text-balance text-[30px] font-extrabold leading-[36px] tracking-[-0.5px] text-white md:text-[48px] md:leading-[54px] md:tracking-[-1px]">
+                Ready to ditch the sticky notes?
               </h2>
+              <p className="text-pretty text-[15px] leading-[24px] text-[#C4C7FF] md:text-[18px] md:leading-[28px]">
+                Let&apos;s spend 15 minutes looking at how NiWa fits your
+                team&apos;s daily routine—friendly, simple, and zero pushy sales
+                talk.
+              </p>
             </div>
-
-            <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
-              {USE_CASES.map((item) => (
-                <div
-                  className="flex flex-col justify-between rounded-[8px] border border-[#DEDCD4] bg-white p-6"
-                  key={item.sector}
-                >
-                  <div>
-                    <h3 className="text-base font-semibold text-[#141413]">{item.sector}</h3>
-                    <p className="mt-3 text-sm leading-relaxed text-[#6E6C65]">
-                      {item.problem}
-                    </p>
-                  </div>
-                  <div className="mt-5 border-t border-[#E8E6DF] pt-4">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#0F5257]">
-                      In NiWa
-                    </p>
-                    <p className="mt-1.5 text-sm leading-relaxed text-[#141413]">
-                      {item.workflow}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Integration proof */}
-            <div className="mt-12 rounded-[8px] border border-[#DEDCD4] bg-white">
-              <div className="border-b border-[#E8E6DF] px-6 py-4">
-                <span className="font-mono text-xs uppercase tracking-[0.1em] text-[#6E6C65]">
-                  Verified Platform Capabilities &amp; Channels
-                </span>
-              </div>
-              <div className="grid grid-cols-1 divide-y divide-[#E8E6DF] sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-3">
-                {INTEGRATIONS.map((integration, idx) => (
-                  <div
-                    className={`p-5 ${idx >= 3 ? "sm:border-t sm:border-[#E8E6DF]" : ""}`}
-                    key={integration.name}
-                  >
-                    <p className="text-sm font-semibold text-[#141413]">{integration.name}</p>
-                    <p className="mt-1.5 text-sm leading-relaxed text-[#4B4A45]">
-                      {integration.role}
-                    </p>
-                  </div>
-                ))}
-              </div>
+            <div className="flex shrink-0 flex-col items-start gap-2 sm:flex-row sm:items-center lg:flex-col lg:items-end">
+              <Link
+                href="/register"
+                className="neo-shadow inline-flex items-center justify-center gap-2 rounded-full border-2 border-[#1A1B25] bg-[#B2F746] px-8 py-4 text-[14px] font-bold leading-[20px] tracking-[0.2px] text-[#1A1B25] transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5"
+              >
+                <span>Book a friendly 15-min chat</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <a
+                href="mailto:info@easesmith.com"
+                className="font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#C4C7FF] hover:text-white"
+              >
+                Or email info@easesmith.com
+              </a>
             </div>
           </div>
         </section>
 
-        {/* 6) Focused Demo CTA */}
-        <section className="py-16 sm:py-24" id="demo">
-          <div className="mx-auto max-w-4xl px-5 sm:px-8">
-            <div className="rounded-[8px] border border-[#DEDCD4] bg-white p-6 sm:p-10">
-              <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
-                <div className="md:col-span-6">
-                  <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#0F5257]">
-                    Walkthrough
-                  </p>
-                  <h2 className="mt-3 text-2xl font-semibold tracking-[-0.02em] text-[#141413] sm:text-3xl">
-                    See your own workflow inside NiWa.
-                  </h2>
-                  <p className="mt-3 text-sm leading-relaxed text-[#4B4A45]">
-                    Share where enquiries and follow-ups currently slip. We&apos;ll walk through
-                    how Inbox, CRM, AI Calling, Sales, and Voice Control fit your actual operation.
-                  </p>
-                  <div className="mt-6 border-t border-[#E8E6DF] pt-5">
-                    <p className="text-xs text-[#6E6C65]">Already have an account?</p>
-                    <Link
-                      className="mt-1.5 inline-flex items-center gap-1.5 text-sm font-medium text-[#0F5257] hover:underline"
-                      href="/login"
-                    >
-                      Sign in to your NiWa workspace
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
+        {/* Section 10: Mobile App Download + Phone Mockup */}
+        <section
+          id="download-app"
+          className="border-t-2 border-[#1A1B25] bg-[#B2F746] py-12 lg:py-20"
+        >
+          <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 px-4 sm:px-6 lg:grid-cols-12">
+            {/* Left Download Copy */}
+            <div className="flex flex-col items-start gap-5 lg:col-span-6 lg:gap-6">
+              <span className="inline-flex w-fit items-center gap-1.5 rounded-full border-2 border-[#1A1B25] bg-white px-3 py-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#1A1B25]">
+                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                NIWA ON ANDROID
+              </span>
+              <h2 className="font-nw-display text-balance text-[30px] font-extrabold leading-[36px] tracking-[-0.5px] text-[#1A1B25] md:text-[48px] md:leading-[54px] md:tracking-[-1px]">
+                Run your day from your pocket.
+              </h2>
+              <p className="max-w-prose text-pretty text-[15px] leading-[24px] text-[#1A1B25] md:text-[18px] md:leading-[28px]">
+                Reply to customers, check who paid, and send clean bills in
+                seconds—whether you&apos;re at your desk, in the warehouse, or
+                on the road.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-4">
+                <GooglePlayBadge size="lg" />
+                <span className="rounded-full border-2 border-[#1A1B25] bg-white px-4 py-2 font-nw-mono text-[12px] font-semibold tabular-nums tracking-[0.4px] text-[#1A1B25]">
+                  4.9 ★ · Free with NiWa
+                </span>
+              </div>
+            </div>
+
+            {/* Right Phone Interface Mockup */}
+            <div className="flex justify-center lg:col-span-6">
+              <div className="neo-shadow-lg w-full max-w-sm overflow-hidden rounded-[28px] border-4 border-[#1A1B25] bg-white">
+                {/* Status Bar */}
+                <div className="flex items-center justify-between bg-[#1A1B25] px-6 py-2.5 text-white">
+                  <span className="font-nw-mono text-[12px] font-semibold tabular-nums">
+                    9:41
+                  </span>
+                  <div className="h-3 w-20 rounded-full bg-[#292934]" />
+                  <div className="flex items-center gap-1.5">
+                    <Signal className="h-3.5 w-3.5" aria-hidden="true" />
+                    <BatteryFull className="h-4 w-4" aria-hidden="true" />
                   </div>
                 </div>
 
-                <div className="md:col-span-6">
-                  {demoSubmitted ? (
-                    <div className="flex h-full flex-col justify-center rounded-[8px] border border-[#C6DCDD] bg-[#EDF4F4] p-6">
-                      <p className="font-mono text-xs uppercase tracking-[0.1em] text-[#0F5257]">
-                        Request noted
+                {/* App Header */}
+                <div className="flex items-center justify-between border-b-2 border-[#1A1B25] bg-[#F5F2FF] p-5 sm:p-6">
+                  <div>
+                    <span className="font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#454556]">
+                      MORNING CHECK-IN
+                    </span>
+                    <p className="font-nw-display text-[20px] font-bold leading-[26px] text-[#1A1B25]">
+                      Good morning, Elena!
+                    </p>
+                  </div>
+                  <span className="rounded-full border border-[#1A1B25] bg-[#FD5835] px-2.5 py-1 font-nw-mono text-[12px] font-semibold text-[#1A1B25]">
+                    3 due
+                  </span>
+                </div>
+
+                {/* App Body */}
+                <div className="flex flex-col gap-4 bg-[#FBF8FF] p-5 sm:p-6">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-[20px] border-2 border-[#1A1B25] bg-[#B2F746] p-4">
+                      <span className="font-nw-mono text-[12px] font-semibold text-[#1A1B25]">
+                        PAID TODAY
+                      </span>
+                      <p className="font-nw-display mt-0.5 text-[20px] font-bold tabular-nums leading-[26px] text-[#1A1B25]">
+                        ₹14,250
                       </p>
-                      <h3 className="mt-2 text-lg font-semibold text-[#141413]">
-                        Thank you, {demoName}.
-                      </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-[#4B4A45]">
-                        We&apos;ve recorded your walkthrough interest for{" "}
-                        <span className="font-medium text-[#141413]">{demoFocus}</span> ({demoEmail}).
-                      </p>
-                      <button
-                        className="mt-5 self-start rounded-[6px] border border-[#DEDCD4] bg-white px-4 py-2 text-xs font-medium text-[#141413] hover:border-[#B8B5AA]"
-                        onClick={() => {
-                          setDemoSubmitted(false);
-                          setDemoName("");
-                          setDemoEmail("");
-                        }}
-                        type="button"
-                      >
-                        Submit another request
-                      </button>
                     </div>
-                  ) : (
-                    <form className="space-y-4" onSubmit={handleDemoSubmit}>
-                      <div>
-                        <label
-                          className="block text-xs font-medium text-[#141413]"
-                          htmlFor="demo-name"
-                        >
-                          Your name
-                        </label>
-                        <input
-                          className="mt-1.5 w-full rounded-[6px] border border-[#DEDCD4] bg-[#FAF9F6] px-3.5 py-2 text-sm text-[#141413] placeholder:text-[#8A877E] focus:border-[#0F5257] focus:outline-none"
-                          id="demo-name"
-                          onChange={(e) => setDemoName(e.target.value)}
-                          placeholder="Aarav Mehta"
-                          required
-                          type="text"
-                          value={demoName}
-                        />
-                      </div>
+                    <div className="rounded-[20px] border-2 border-[#1A1B25] bg-[#2B34F0] p-4 text-white">
+                      <span className="font-nw-mono text-[12px] font-semibold text-[#C4C7FF]">
+                        AI CALLS
+                      </span>
+                      <p className="font-nw-display mt-0.5 text-[20px] font-bold tabular-nums leading-[26px] text-white">
+                        4 done
+                      </p>
+                    </div>
+                  </div>
 
-                      <div>
-                        <label
-                          className="block text-xs font-medium text-[#141413]"
-                          htmlFor="demo-email"
-                        >
-                          Work email
-                        </label>
-                        <input
-                          className="mt-1.5 w-full rounded-[6px] border border-[#DEDCD4] bg-[#FAF9F6] px-3.5 py-2 text-sm text-[#141413] placeholder:text-[#8A877E] focus:border-[#0F5257] focus:outline-none"
-                          id="demo-email"
-                          onChange={(e) => setDemoEmail(e.target.value)}
-                          placeholder="name@company.com"
-                          required
-                          type="email"
-                          value={demoEmail}
-                        />
-                      </div>
+                  <div className="neo-shadow-sm flex flex-col gap-2 rounded-[20px] border-2 border-[#1A1B25] bg-white p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-nw-mono text-[12px] font-semibold text-[#0002D6]">
+                        NEXT CALL · 2:00 PM
+                      </span>
+                      <span className="rounded-full border border-[#1A1B25] bg-[#EEECFB] px-2 py-0.5 font-nw-mono text-[12px] font-semibold text-[#1A1B25]">
+                        Order #842
+                      </span>
+                    </div>
+                    <div>
+                      <p className="font-nw-display text-[16px] font-bold leading-[22px] text-[#1A1B25]">
+                        Maya Patel · Sunnyvale Bakery
+                      </p>
+                      <p className="text-[15px] leading-[24px] text-[#454556]">
+                        Confirm Friday&apos;s 40 pastry boxes
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#1A1B25] bg-[#0002D6] px-3 py-1.5 text-[14px] font-bold text-white">
+                        <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Call Maya</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#1A1B25] bg-[#EEECFB] px-3 py-1.5 text-[14px] font-bold text-[#1A1B25]">
+                        Send bill
+                      </span>
+                    </div>
+                  </div>
+                </div>
 
-                      <div>
-                        <label
-                          className="block text-xs font-medium text-[#141413]"
-                          htmlFor="demo-focus"
-                        >
-                          Primary workflow focus
-                        </label>
-                        <select
-                          className="mt-1.5 w-full rounded-[6px] border border-[#DEDCD4] bg-[#FAF9F6] px-3.5 py-2 text-sm text-[#141413] focus:border-[#0F5257] focus:outline-none"
-                          id="demo-focus"
-                          onChange={(e) => setDemoFocus(e.target.value)}
-                          value={demoFocus}
-                        >
-                          <option value="Enquiry to payment workflow">
-                            Enquiry to payment workflow
-                          </option>
-                          <option value="Inbox, WhatsApp & AI Agents">
-                            Inbox, WhatsApp &amp; AI Agents
-                          </option>
-                          <option value="AI Calling & Voice Control">
-                            AI Calling &amp; Voice Control
-                          </option>
-                          <option value="Orders, Inventory & Finance">
-                            Orders, Inventory &amp; Finance
-                          </option>
-                        </select>
-                      </div>
-
-                      <button
-                        className="w-full rounded-[6px] bg-[#0F5257] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#0B3E42]"
-                        type="submit"
-                      >
-                        Request walkthrough
-                      </button>
-                    </form>
-                  )}
+                {/* App Bottom Nav */}
+                <div className="grid grid-cols-4 gap-1 border-t-2 border-[#1A1B25] bg-white px-6 py-3 text-center">
+                  <div className="flex flex-col items-center text-[#0002D6]">
+                    <Home className="h-4 w-4" aria-hidden="true" />
+                    <span className="mt-0.5 font-nw-mono text-[12px] font-semibold">
+                      Today
+                    </span>
+                  </div>
+                  <div className="flex flex-col items-center text-[#454556]">
+                    <Users className="h-4 w-4" aria-hidden="true" />
+                    <span className="mt-0.5 font-nw-mono text-[12px] font-semibold">
+                      People
+                    </span>
+                  </div>
+                  <div className="flex flex-col items-center text-[#454556]">
+                    <ReceiptText className="h-4 w-4" aria-hidden="true" />
+                    <span className="mt-0.5 font-nw-mono text-[12px] font-semibold">
+                      Bills
+                    </span>
+                  </div>
+                  <div className="flex flex-col items-center text-[#454556]">
+                    <Phone className="h-4 w-4" aria-hidden="true" />
+                    <span className="mt-0.5 font-nw-mono text-[12px] font-semibold">
+                      Calls
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -660,31 +1278,45 @@ export function NiwaLandingPage() {
         </section>
       </main>
 
-      {/* Restrained Footer */}
-      <footer className="border-t border-[#DEDCD4] bg-white py-10">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-5 sm:flex-row sm:items-center sm:px-8">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-[4px] border border-[#141413] bg-[#141413] font-mono text-[11px] font-semibold text-white">
-                N
-              </span>
-              <span className="text-sm font-semibold text-[#141413]">NiWa</span>
-            </div>
-            <p className="mt-1.5 text-xs text-[#6E6C65]">
-              Run the work. Not after the work.
+      {/* Footer */}
+      <footer className="border-t-2 border-[#1A1B25] bg-white py-8 lg:py-12">
+        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-4 sm:px-6 lg:flex-row lg:items-center lg:gap-8">
+          <div className="flex flex-col items-start gap-1">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/niwa-logo.png"
+              alt="NiWa"
+              className="mb-1 h-7 w-auto object-contain"
+            />
+            <p className="text-[15px] leading-[24px] text-[#454556]">
+              All-in-one business operations system by Easesmith.
+            </p>
+            <p className="mt-1 font-nw-mono text-[12px] font-semibold tracking-[0.4px] text-[#454556]">
+              info@easesmith.com · +91 89256 87688
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 text-xs text-[#4B4A45]">
-            <Link className="hover:text-[#141413]" href="/login">
-              Sign in
-            </Link>
-            <Link className="hover:text-[#141413]" href="/data-deletion">
-              Data Deletion
-            </Link>
-            <Link className="hover:text-[#141413]" href="/data-deletion-instructions">
-              Deletion Instructions
-            </Link>
+          <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center lg:gap-6">
+            <GooglePlayBadge compact />
+
+            <div className="flex flex-wrap items-center gap-5 text-[14px] font-bold text-[#454556] lg:gap-6">
+              <span>© 2026 NiWa Inc. All rights reserved.</span>
+              <Link href="/data-deletion" className="hover:text-[#1A1B25]">
+                Privacy
+              </Link>
+              <Link
+                href="/data-deletion-instructions"
+                className="hover:text-[#1A1B25]"
+              >
+                Terms
+              </Link>
+              <a
+                href="mailto:info@easesmith.com"
+                className="hover:text-[#1A1B25]"
+              >
+                Contact
+              </a>
+            </div>
           </div>
         </div>
       </footer>

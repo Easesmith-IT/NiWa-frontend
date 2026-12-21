@@ -1,0 +1,58 @@
+.niwa-landing {
+  --nw-bg: #fbf8ff;
+  --nw-surface-lowest: #ffffff;
+  --nw-surface-low: #f5f2ff;
+  --nw-surface-container: #eeecfb;
+  --nw-ink: #1a1b25;
+  --nw-ink-muted: #454556;
+  --nw-outline-variant: #c6c5d9;
+  --nw-cobalt: #2b34f0;
+  --nw-primary: #0002d6;
+  --nw-primary-container-text: #c4c7ff;
+  --nw-tangerine: #fd5835;
+  --nw-lime: #b2f746;
+  --nw-tertiary: #2c4600;
+  --nw-inverse-surface: #2f2f3a;
+  --nw-inverse-card: #292934;
+  --nw-inverse-text: #f1effe;
+  --nw-inverse-muted: #c6c5d9;
+
+  background-color: var(--nw-bg);
+  color: var(--nw-ink);
+  font-family: var(--font-niwa-body), system-ui, sans-serif;
+}
+
+.niwa-landing .font-nw-display {
+  font-family: var(--font-niwa-display), system-ui, sans-serif;
+}
+
+.niwa-landing .font-nw-body {
+  font-family: var(--font-niwa-body), system-ui, sans-serif;
+}
+
+.niwa-landing .font-nw-mono {
+  font-family: var(--font-niwa-mono), ui-monospace, monospace;
+}
+
+.niwa-landing .neo-shadow-sm {
+  box-shadow: 2px 2px 0px #1a1b25;
+}
+
+.niwa-landing .neo-shadow {
+  box-shadow: 4px 4px 0px #1a1b25;
+}
+
+.niwa-landing .neo-shadow-lg {
+  box-shadow: 5px 5px 0px #1a1b25;
+}
+
+@media (min-width: 768px) {
+  .niwa-landing .neo-shadow-lg {
+    box-shadow: 6px 6px 0px #1a1b25;
+  }
+}
+
+.niwa-landing ::selection {
+  background: #b2f746;
+  color: #1a1b25;
+}
