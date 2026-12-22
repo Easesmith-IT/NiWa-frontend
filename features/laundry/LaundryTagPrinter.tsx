@@ -95,23 +95,16 @@ export function LaundryTagPreviewGrid({
                       {t.businessName}
                     </text>
                   ) : null}
-                  <text x="6" y="26" fontSize="10" fontWeight="bold">
-                    ID: {t.orderNumber}
+                  <text x="100" y="25" textAnchor="middle" fontSize="9.5" fontWeight="bold">
+                    ID: {t.orderNumber} · {t.sequenceLabel}
                   </text>
-                  <text x="194" y="26" textAnchor="end" fontSize="10" fontWeight="bold">
-                    {t.sequenceLabel}
-                  </text>
-                  <text x="6" y="40" fontSize="10">
+                  <text x="100" y="40" textAnchor="middle" fontSize="11.5" fontWeight="bold">
                     {t.customerName}
                   </text>
-                  <text x="6" y="53" fontSize="9.5">
+                  <text x="100" y="53" textAnchor="middle" fontSize="9">
                     {createdDate}
+                    {t.isUrgent ? <tspan fontWeight="bold"> · URGENT</tspan> : null}
                   </text>
-                  {t.isUrgent ? (
-                    <text x="194" y="53" textAnchor="end" fontSize="9.5" fontWeight="bold">
-                      URGENT
-                    </text>
-                  ) : null}
                   <svg y="59" width="200" height="31" viewBox="0 0 200 31">
                     <svg
                       ref={(node) => {
@@ -143,23 +136,16 @@ export function LaundryTagPreviewGrid({
                       {t.businessName}
                     </text>
                   ) : null}
-                  <text x="6" y="41" fontSize="12.5" fontWeight="bold">
-                    ID: {t.orderNumber}
+                  <text x="100" y="39" textAnchor="middle" fontSize="11.5" fontWeight="bold">
+                    ID: {t.orderNumber} · {t.sequenceLabel}
                   </text>
-                  <text x="194" y="41" textAnchor="end" fontSize="12.5" fontWeight="bold">
-                    {t.sequenceLabel}
-                  </text>
-                  <text x="6" y="64" fontSize="12.5" fontWeight="bold">
+                  <text x="100" y="64" textAnchor="middle" fontSize="15" fontWeight="bold">
                     {t.customerName}
                   </text>
-                  <text x="6" y="86" fontSize="11.5">
+                  <text x="100" y="86" textAnchor="middle" fontSize="11">
                     {createdDate}
+                    {t.isUrgent ? <tspan fontWeight="bold"> · URGENT</tspan> : null}
                   </text>
-                  {t.isUrgent ? (
-                    <text x="194" y="86" textAnchor="end" fontSize="11.5" fontWeight="bold">
-                      URGENT
-                    </text>
-                  ) : null}
                 </>
               )}
             </g>
