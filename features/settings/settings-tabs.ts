@@ -2,6 +2,7 @@ export type SettingsTabId =
   | "account"
   | "business"
   | "whatsapp"
+  | "whatsapp-notifications"
   | "team"
   | "billing"
   | "attendance"
@@ -43,6 +44,11 @@ export function getVisibleSettingsTabs(options: {
       label: "WhatsApp",
       hint: "Connect and check your WhatsApp number",
     },
+    ...(enabled.has("laundry") ? [{
+      id: "whatsapp-notifications" as const,
+      label: "WhatsApp notifications",
+      hint: "Choose automatic laundry updates for customers",
+    }] : []),
     {
       id: "team",
       label: "Team & Access",

@@ -56,6 +56,7 @@ export interface LaundrySettings {
     productVariantId?: string | null;
     allowPartialUrgency: boolean;
   };
+  whatsappNotifications?: Record<string, boolean>;
   policies: {
     allowPartialHandover: boolean;
     allowUnpaidHandover: boolean;

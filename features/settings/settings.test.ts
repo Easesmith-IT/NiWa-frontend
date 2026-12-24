@@ -35,6 +35,7 @@ describe("settings hub tabs, validation, and guardrails", () => {
       "account",
       "business",
       "whatsapp",
+      "whatsapp-notifications",
       "team",
       "billing",
       "attendance",
@@ -49,6 +50,7 @@ describe("settings hub tabs, validation, and guardrails", () => {
       canManage: true,
       enabledModuleKeys: ["attendance"],
     });
+    expect(attendanceOnly.map((t) => t.id)).not.toContain("whatsapp-notifications");
     expect(attendanceOnly.map((t) => t.id)).not.toContain("laundry");
     expect(attendanceOnly.map((t) => t.id)).not.toContain("finance");
     expect(resolveActiveSettingsTab("laundry", attendanceOnly, true)).toBe("business");

@@ -30,6 +30,7 @@ import { LaundrySettingsView } from "../../laundry/LaundrySettingsView";
 import { BusinessSettingsCard } from "../../onboarding/components/BusinessSettingsCard";
 import { ModuleManagementView } from "../../onboarding/components/ModuleManagementView";
 import { WhatsAppSettingsModule } from "../../whatsapp-connections/WhatsAppSettingsModule";
+import { WhatsAppNotifications } from "./WhatsAppNotifications";
 import { WorkspaceMembersCard } from "../../workspace-members";
 import { useSettingsOrchestration } from "../hooks/useSettingsOrchestration";
 import {
@@ -52,6 +53,7 @@ const TAB_ICONS: Record<SettingsTabId, typeof User> = {
   account: User,
   business: Boxes,
   whatsapp: Smartphone,
+  "whatsapp-notifications": MessageSquare,
   team: Users,
   billing: FileText,
   attendance: Clock,
@@ -179,6 +181,7 @@ export const SettingsHubShell: React.FC = () => {
             </div>
           ) : null}
 
+          {canManage && activeTab === "whatsapp-notifications" ? <WhatsAppNotifications /> : null}
           {canManage && activeTab === "team" ? <WorkspaceMembersCard /> : null}
 
           {canManage && activeTab === "billing" ? <InvoiceSettingsCard /> : null}
