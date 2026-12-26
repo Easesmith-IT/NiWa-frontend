@@ -259,12 +259,64 @@ export interface BillDiscountInput {
   value: number;
 }
 
+export interface LaundryServiceClothSummary {
+  code: string;
+  label: string;
+  billingMode: "KG" | "PIECE";
+  weightKg: number | null;
+  clothCount: number;
+}
+
+export interface LaundryClothSummary {
+  totalCloths: number;
+  byService: LaundryServiceClothSummary[];
+  itemClothCounts?: Record<string, number>;
+}
+
+export function getLaundryLineClothCount(
+  line: Pick<SalesOrderLineItem, "productName" | "unitCode" | "quantity">,
+  summary?: LaundryClothSummary | null
+): number | null {
+  if (!summary || !summary.byService?.length) return null;
+  const desc = String(line.productName || "").trim();
+  const unit = String(line.unitCode || "").trim().toUpperCase();
+  if (!desc || unit === "SVC") return null;
+
+  if (unit === "KG") {
+    const match = summary.byService.find(
+      (s) => s.billingMode === "KG" && s.label.trim().toLowerCase() === desc.toLowerCase()
+    );
+    return match && match.clothCount > 0 ? match.clothCount : null;
+  }
+
+  const exactKey = `${desc}::${unit}`;
+  if (summary.itemClothCounts && exactKey in summary.itemClothCounts) {
+    const c = summary.itemClothCounts[exactKey];
+    return c > 0 ? c : null;
+  }
+
+  if (unit === "PCS") {
+    const lowerDesc = desc.toLowerCase();
+    const isPieceService = summary.byService.some(
+      (s) =>
+        s.billingMode === "PIECE" &&
+        (lowerDesc === s.label.trim().toLowerCase() || lowerDesc.startsWith(`${s.label.trim().toLowerCase()} — `))
+    );
+    if (isPieceService && typeof line.quantity === "number" && line.quantity > 0) {
+      return Math.round(line.quantity);
+    }
+  }
+
+  return null;
+}
+
 export interface InvoiceItem {
   _id: string;
   invoiceId: string;
   salesOrderId?: string | { _id: string; orderId: string } | null;
   referenceNumber?: string | null;
   useOrderNumberAsPrimaryBillId?: boolean;
+  laundryClothSummary?: LaundryClothSummary | null;
   customer: CustomerSnapshot;
   lines: SalesOrderLineItem[];
   currency: string;

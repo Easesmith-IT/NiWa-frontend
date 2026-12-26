@@ -32,6 +32,7 @@ import {
   InvoiceItem,
   getInvoicePrimaryId,
   getInvoiceSecondaryId,
+  getLaundryLineClothCount,
 } from "lib/api/sales-api";
 import { formatCurrency } from "lib/utils/format-currency";
 import { Building2, User } from "lucide-react";
@@ -213,6 +214,10 @@ export function InvoiceDocumentView({
   const signatoryLabel = businessInfo?.signatoryLabel?.trim() || "Authorized Signatory";
 
   const amountInWords = formatAmountInWords(invoice.grandTotal, invoice.currency);
+  const clothSummary =
+    invoice.laundryClothSummary && invoice.laundryClothSummary.totalCloths > 0
+      ? invoice.laundryClothSummary
+      : null;
 
   return (
     <div
@@ -410,6 +415,9 @@ export function InvoiceDocumentView({
               <th className="py-2.5 px-2 w-8 text-center">#</th>
               <th className="py-2.5 px-3">Item Description</th>
               <th className="py-2.5 px-2 text-right w-16">Qty</th>
+              {clothSummary && (
+                <th className="py-2.5 px-2 text-right w-24">Clothes (Pcs)</th>
+              )}
               <th className="py-2.5 px-3 text-right w-24">Unit Price</th>
               <th className="py-2.5 px-2 text-right w-20">Discount</th>
               <th className="py-2.5 px-2 text-right w-16">Tax</th>
@@ -434,6 +442,14 @@ export function InvoiceDocumentView({
                 <td className="py-3 px-2 text-right font-medium text-neutral-800 tabular-nums">
                   {line.quantity} {line.unitCode || ""}
                 </td>
+                {clothSummary && (
+                  <td className="py-3 px-2 text-right font-medium text-neutral-800 tabular-nums">
+                    {(() => {
+                      const count = getLaundryLineClothCount(line, clothSummary);
+                      return count !== null ? `${count} pcs` : <span className="text-neutral-400">—</span>;
+                    })()}
+                  </td>
+                )}
                 <td className="py-3 px-3 text-right font-mono text-neutral-700 tabular-nums">
                   {formatCurrency(line.unitPrice, invoice.currency)}
                 </td>
@@ -468,6 +484,26 @@ export function InvoiceDocumentView({
           </tbody>
         </table>
       </div>
+
+      {clothSummary && (
+        <div className="mb-4 px-4 py-3 rounded-lg border border-neutral-200 bg-neutral-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs break-inside-avoid print:bg-white print:border-neutral-300">
+          <div className="space-y-0.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+              Clothes Summary
+            </div>
+            <div className="text-neutral-700 flex flex-wrap gap-x-4 gap-y-1">
+              {clothSummary.byService.map((svc) => (
+                <span key={svc.code}>
+                  {svc.label}: <span className="font-semibold text-neutral-900">{svc.clothCount} pcs</span>
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="text-sm font-bold text-neutral-900 whitespace-nowrap tabular-nums">
+            Total Clothes: {clothSummary.totalCloths} pcs
+          </div>
+        </div>
+      )}
 
       {/* Financial Breakdown & Summary (Adapted from FinancialInfo.tsx) */}
       <div className="border-t-2 border-neutral-200 pt-4 flex flex-col sm:flex-row justify-between items-start gap-6 break-inside-avoid">

@@ -26,6 +26,7 @@ import {
   getInvoice,
   getInvoicePrimaryId,
   getInvoiceSecondaryId,
+  getLaundryLineClothCount,
   createInvoice,
   createInvoiceFromSalesOrder,
   issueInvoice,
@@ -889,6 +890,9 @@ export default function InvoicesPage() {
                           <tr>
                             <th className="p-2.5">Item</th>
                             <th className="p-2.5 text-right">Qty</th>
+                            {activeInvoice.laundryClothSummary && activeInvoice.laundryClothSummary.totalCloths > 0 && (
+                              <th className="p-2.5 text-right">Clothes (Pcs)</th>
+                            )}
                             <th className="p-2.5 text-right">Unit Price</th>
                             <th className="p-2.5 text-right">Discount</th>
                             <th className="p-2.5 text-right">Tax</th>
@@ -903,6 +907,14 @@ export default function InvoicesPage() {
                                 {line.sku && <div className="text-[10px] text-neutral-400 font-mono">{line.sku}</div>}
                               </td>
                               <td className="p-2.5 text-right">{line.quantity}</td>
+                              {activeInvoice.laundryClothSummary && activeInvoice.laundryClothSummary.totalCloths > 0 && (
+                                <td className="p-2.5 text-right tabular-nums">
+                                  {(() => {
+                                    const count = getLaundryLineClothCount(line, activeInvoice.laundryClothSummary);
+                                    return count !== null ? `${count} pcs` : <span className="text-neutral-400">—</span>;
+                                  })()}
+                                </td>
+                              )}
                               <td className="p-2.5 text-right">{formatCurrency(line.unitPrice, activeInvoice.currency)}</td>
                               <td className="p-2.5 text-right">
                                 {line.discountValue ? `${line.discountValue}%` : "—"}
@@ -919,6 +931,27 @@ export default function InvoicesPage() {
                       </table>
                     </div>
                   </div>
+
+                  {/* Clothes Summary (Laundry Only) */}
+                  {activeInvoice.laundryClothSummary && activeInvoice.laundryClothSummary.totalCloths > 0 && (
+                    <div className="bg-neutral-50 dark:bg-neutral-800/40 px-4 py-3 rounded-xl border border-neutral-200/80 dark:border-neutral-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+                      <div className="space-y-0.5">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                          Clothes Summary
+                        </div>
+                        <div className="text-neutral-700 dark:text-neutral-300 flex flex-wrap gap-x-3 gap-y-1">
+                          {activeInvoice.laundryClothSummary.byService.map((svc) => (
+                            <span key={svc.code}>
+                              {svc.label}: <span className="font-semibold text-neutral-900 dark:text-neutral-100">{svc.clothCount} pcs</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100 whitespace-nowrap tabular-nums">
+                        Total Clothes: {activeInvoice.laundryClothSummary.totalCloths} pcs
+                      </div>
+                    </div>
+                  )}
 
                   {/* Financial Breakdown */}
                   <div className="bg-neutral-50 dark:bg-neutral-800/40 p-4 rounded-xl border border-neutral-200/80 dark:border-neutral-800 space-y-2">

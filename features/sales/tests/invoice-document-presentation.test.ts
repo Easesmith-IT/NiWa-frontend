@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { getDueDateStatus } from "../utils/due-date-helper";
-import { InvoiceStatus, PaymentStatus, type CreateOrderLineInput, type ReturnableLineQuantity } from "lib/api/sales-api";
+import { InvoiceStatus, PaymentStatus, getLaundryLineClothCount, type CreateOrderLineInput, type LaundryClothSummary, type ReturnableLineQuantity } from "lib/api/sales-api";
 
 describe("Invoice Document Presentation & Due Date Tests", () => {
   describe("getDueDateStatus", () => {
@@ -310,6 +310,36 @@ describe("Invoice Document Presentation & Due Date Tests", () => {
         l.sourceLineId || l.productVariantId || "";
       expect(getReturnKey({ sourceLineId: "line_1", productVariantId: null })).toBe("line_1");
       expect(getReturnKey({ sourceLineId: undefined, productVariantId: "var_1" })).toBe("var_1");
+    });
+  });
+
+  describe("getLaundryLineClothCount", () => {
+    const summary: LaundryClothSummary = {
+      totalCloths: 19,
+      byService: [
+        { code: "WF", label: "Wash & Fold", billingMode: "KG", weightKg: 4.5, clothCount: 12 },
+        { code: "DC", label: "Dry Clean", billingMode: "PIECE", weightKg: null, clothCount: 7 },
+      ],
+      itemClothCounts: {
+        "Dry Clean — Carpet::SQFT": 1,
+      },
+    };
+
+    it("returns cloth count for KG service lines matching service label", () => {
+      expect(getLaundryLineClothCount({ productName: "Wash & Fold", unitCode: "KG", quantity: 4.5 }, summary)).toBe(12);
+    });
+
+    it("returns tag count for SQFT/SEAT items instead of raw billing units", () => {
+      expect(getLaundryLineClothCount({ productName: "Dry Clean — Carpet", unitCode: "SQFT", quantity: 50 }, summary)).toBe(1);
+    });
+
+    it("returns quantity for PCS piece-based service lines", () => {
+      expect(getLaundryLineClothCount({ productName: "Dry Clean — Shirt", unitCode: "PCS", quantity: 6 }, summary)).toBe(6);
+    });
+
+    it("returns null for urgent surcharge, add-ons, or non-laundry invoices without summary", () => {
+      expect(getLaundryLineClothCount({ productName: "Urgent / Express Surcharge", unitCode: "SVC", quantity: 1 }, summary)).toBeNull();
+      expect(getLaundryLineClothCount({ productName: "Wash & Fold", unitCode: "KG", quantity: 4.5 }, null)).toBeNull();
     });
   });
 });
