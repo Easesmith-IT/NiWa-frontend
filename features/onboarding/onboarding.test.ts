@@ -234,6 +234,11 @@ describe("Business type third destination & primary action mapping", () => {
     expect(realEstate.thirdDestination?.href).toBe("/leads");
     expect(realEstate.primaryActionHref).toBe("/leads?action=create");
     expect(realEstate.unsupportedWorkflow).toBeNull();
+    const rentals = { businessTypeId: "vehicle_rentals" as const, enabledModuleKeys: ["vehicle_rentals"], isConfirmed: true, copy };
+    expect(resolveBusinessExperience(rentals).thirdDestination?.href).toBe("/vehicle-rentals");
+    for (const invalid of [{ enabledModuleKeys: [] }, { isConfirmed: false }, { businessTypeId: "retail" as const }]) {
+      expect(resolveBusinessExperience({ ...rentals, ...invalid }).thirdDestination?.href).not.toBe("/vehicle-rentals");
+    }
     const laundryRes = resolveBusinessExperience({
       businessTypeId: "laundry",
       enabledModuleKeys: ["crm", "sales", "laundry"],

@@ -59,6 +59,7 @@ const extractErrorMessage = (error: unknown, fallback: string): string => {
 
 export default function RegisterPage() {
   const router = useRouter();
+  const [rental, setRental] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -85,7 +86,7 @@ export default function RegisterPage() {
       setActiveWorkspaceId(serverWorkspaceId);
     }
 
-    router.push("/onboarding");
+    router.push(rental ? "/vehicle-rentals" : "/onboarding");
   };
 
   const onSubmit = async (values: RegisterValues) => {
@@ -95,6 +96,7 @@ export default function RegisterPage() {
         name: values.name.trim(),
         email: values.email.trim().toLowerCase(),
         password: values.password,
+        businessTypeId: rental ? "vehicle_rentals" : undefined,
       });
       completeSession(data);
     } catch (error) {
@@ -233,6 +235,10 @@ export default function RegisterPage() {
               ) : null}
             </label>
 
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" checked={rental} onChange={(event) => setRental(event.target.checked)} />
+              Vehicle Rentals (cannot be changed later)
+            </label>
             <button className={primaryButtonClassName} disabled={isSubmitting} type="submit">
               {isSubmitting ? "Creating account..." : "Create account"}
             </button>

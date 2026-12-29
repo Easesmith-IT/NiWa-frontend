@@ -4,6 +4,7 @@ export type BusinessTypeId =
   | "retail"
   | "wholesale_distribution"
   | "services_bookings"
+  | "vehicle_rentals"
   | "laundry"
   | "real_estate"
   | "travel_agents"
@@ -80,6 +81,7 @@ export interface WorkspaceOnboardingResponse {
   catalog: OnboardingCatalog;
   modules: WorkspaceModuleView[];
   canManage: boolean;
+  canBook?: boolean;
 }
 
 export interface ApplyOnboardingPayload {

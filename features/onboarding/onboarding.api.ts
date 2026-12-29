@@ -73,8 +73,9 @@ export interface CreateWorkspaceResponse {
   };
 }
 
-export async function createWorkspace(businessName?: string): Promise<CreateWorkspaceResponse> {
+export async function createWorkspace({ businessName, businessTypeId }: { businessName?: string; businessTypeId?: "vehicle_rentals" }): Promise<CreateWorkspaceResponse> {
   const res = await apiClient.post<CreateWorkspaceResponse>("/auth/workspaces", {
+    businessTypeId,
     ...(businessName?.trim() ? { businessName: businessName.trim() } : {}),
   });
   return res.data;

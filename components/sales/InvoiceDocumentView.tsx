@@ -379,12 +379,27 @@ export function InvoiceDocumentView({
               {formatInvoiceDate(invoice.issuedAt || invoice.createdAt)}
             </dd>
 
-            <dt className="font-semibold uppercase tracking-wider text-neutral-400 text-[11px]">
-              Due Date
-            </dt>
-            <dd className="font-medium text-neutral-800">
-              {formatInvoiceDate(invoice.dueDate)}
-            </dd>
+            {invoice.promisedReturnAt && (
+              <>
+                <dt className="font-semibold uppercase tracking-wider text-neutral-400 text-[11px]">
+                  Return Date
+                </dt>
+                <dd className="font-medium text-neutral-800">
+                  {formatInvoiceDate(invoice.promisedReturnAt)}
+                </dd>
+              </>
+            )}
+
+            {(!invoice.promisedReturnAt || invoice.dueDate) && (
+              <>
+                <dt className="font-semibold uppercase tracking-wider text-neutral-400 text-[11px]">
+                  Due Date
+                </dt>
+                <dd className="font-medium text-neutral-800">
+                  {formatInvoiceDate(invoice.dueDate)}
+                </dd>
+              </>
+            )}
 
             {invoice.salesOrderId && (
               <>

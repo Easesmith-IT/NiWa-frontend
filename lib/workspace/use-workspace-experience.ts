@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { Briefcase, ShoppingBag, Target, UserPlus } from "lucide-react";
+import { Car, Briefcase, ShoppingBag, Target, UserPlus } from "lucide-react";
 import {
   useUserWorkspacesQuery,
   useWorkspaceOnboardingQuery,
@@ -84,6 +84,15 @@ export function resolveBusinessExperience(params: {
       },
       primaryActionLabel: copy.actions.addLead,
       primaryActionHref: "/leads?action=create",
+      unsupportedWorkflow: null,
+    };
+  }
+
+  if (businessTypeId === "vehicle_rentals" && enabledSet.has("vehicle_rentals")) {
+    const action = { primaryActionLabel: "Check availability", primaryActionHref: "/vehicle-rentals" };
+    return {
+      thirdDestination: { href: "/vehicle-rentals", label: "Vehicles", icon: Car, ...action },
+      ...action,
       unsupportedWorkflow: null,
     };
   }
@@ -245,6 +254,7 @@ export function useWorkspaceExperience() {
     onboarding,
     catalog,
     canManage,
+    canBook: onboardingQuery.data?.canBook === true,
     interfaceLanguage,
     copy,
     modules,

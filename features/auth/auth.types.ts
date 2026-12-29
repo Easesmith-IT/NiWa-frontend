@@ -4,6 +4,7 @@ export interface LoginPayload {
 }
 
 export interface RegisterPayload {
+  businessTypeId?: "vehicle_rentals";
   name: string;
   email: string;
   password: string;

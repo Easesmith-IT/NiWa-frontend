@@ -67,7 +67,7 @@ export function useCreateWorkspaceMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (businessName?: string) => createWorkspace(businessName),
+    mutationFn: createWorkspace,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: onboardingKeys.workspaces });
     },

@@ -317,6 +317,7 @@ export interface InvoiceItem {
   referenceNumber?: string | null;
   useOrderNumberAsPrimaryBillId?: boolean;
   laundryClothSummary?: LaundryClothSummary | null;
+  promisedReturnAt?: string | null;
   customer: CustomerSnapshot;
   lines: SalesOrderLineItem[];
   currency: string;

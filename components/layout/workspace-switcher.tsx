@@ -21,6 +21,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   const { workspaces, activeBusinessName, copy } = useWorkspaceExperience();
   const createWorkspaceMutation = useCreateWorkspaceMutation();
   const [creating, setCreating] = useState(false);
+  const [rental, setRental] = useState(false);
   const [newBusinessName, setNewBusinessName] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -52,7 +53,11 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     event.preventDefault();
     setCreateError(null);
     try {
-      const created = await createWorkspaceMutation.mutateAsync(newBusinessName.trim() || undefined);
+      const created = await createWorkspaceMutation.mutateAsync({
+        businessName: newBusinessName.trim() || undefined,
+        businessTypeId: rental ? "vehicle_rentals" : undefined,
+      });
+      setRental(false);
       setCreating(false);
       setNewBusinessName("");
       setActiveWorkspace(created.activeWorkspaceId, {
@@ -70,7 +75,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         },
         manageAttendance: created.activeMembership.manageAttendance,
       }, user);
-      router.push("/onboarding");
+      router.push(rental ? "/vehicle-rentals" : "/onboarding");
     } catch {
       setCreateError("Could not create workspace. Try again.");
     }
@@ -153,11 +158,16 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               placeholder="New business name"
               value={newBusinessName}
             />
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" checked={rental} onChange={(event) => setRental(event.target.checked)} />
+              Vehicle Rentals (cannot be changed later)
+            </label>
             {createError ? <p className="text-[11px] text-red-600">{createError}</p> : null}
             <div className="flex items-center justify-end gap-1.5">
               <button
                 className="rounded px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
                 onClick={() => {
+                  setRental(false);
                   setCreating(false);
                   setCreateError(null);
                 }}
