@@ -133,6 +133,7 @@ export default function InvoicesPage() {
   const [invoiceCurrency, setInvoiceCurrency] = useState<string>("INR");
   const [invoiceNotes, setInvoiceNotes] = useState<string>("");
   const [invoiceShowPreviousDue, setInvoiceShowPreviousDue] = useState<boolean>(false);
+  const [isTogglingPrevDue, setIsTogglingPrevDue] = useState<boolean>(false);
   const [invoiceLines, setInvoiceLines] = useState<
     Array<{
       lineType?: "CATALOG" | "SERVICE";
@@ -845,6 +846,11 @@ export default function InvoicesPage() {
                             </p>
                           )}
                         </div>
+                        {activeInvoice.invoiceKind === "OPENING_BALANCE" && (
+                          <span className="text-[11px] px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-sans font-semibold">
+                            Old Due
+                          </span>
+                        )}
                         {renderStatusBadge(activeInvoice.status)}
                         {renderPaymentStatusBadge(activeInvoice.paymentStatus)}
                       </div>
@@ -1072,16 +1078,23 @@ export default function InvoicesPage() {
                       <input
                         type="checkbox"
                         checked={Boolean(activeInvoice.showPreviousDue)}
+                        disabled={isTogglingPrevDue}
                         onChange={async (e) => {
+                          const next = e.target.checked;
+                          setIsTogglingPrevDue(true);
                           try {
-                            await updateInvoiceShowPreviousDue(activeInvoice._id, e.target.checked);
-                            queryClient.invalidateQueries({ queryKey: ["invoices", activeInvoice._id] });
-                            queryClient.invalidateQueries({ queryKey: ["invoices"] });
+                            await updateInvoiceShowPreviousDue(activeInvoice._id, next);
+                            await Promise.all([
+                              queryClient.invalidateQueries({ queryKey: ["invoices", activeInvoice._id] }),
+                              queryClient.invalidateQueries({ queryKey: ["invoices"] }),
+                            ]);
                           } catch (err: any) {
                             setActionError(err?.response?.data?.error?.message || "Failed to update option");
+                          } finally {
+                            setIsTogglingPrevDue(false);
                           }
                         }}
-                        className="h-4 w-4 accent-emerald-600 rounded"
+                        className="h-4 w-4 accent-emerald-600 rounded disabled:opacity-50"
                       />
                     </label>
                   )}

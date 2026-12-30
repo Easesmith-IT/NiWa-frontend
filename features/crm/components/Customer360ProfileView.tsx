@@ -518,15 +518,20 @@ export function Customer360ProfileView({
                     ) : (
                       sales.invoices.map((inv: any) => {
                         const due = Number(inv.balanceDue) || 0;
+                        const isVoided = inv.status === "VOID" || inv.status === "CANCELLED";
                         return (
                           <div
                             key={inv._id}
                             onClick={() => onNavigate(`/sales/invoices?invoiceId=${inv._id}`)}
-                            className="cursor-pointer flex items-center justify-between rounded-lg border border-[#E4E4E7] p-3 hover:bg-[#FAFAFA] dark:border-[#282B2E] dark:hover:bg-[#1D2022]"
+                            className={`cursor-pointer flex items-center justify-between rounded-lg border border-[#E4E4E7] p-3 hover:bg-[#FAFAFA] dark:border-[#282B2E] dark:hover:bg-[#1D2022] ${
+                              isVoided ? "opacity-60" : ""
+                            }`}
                           >
                             <div>
                               <div className="flex items-center gap-2">
-                                <span className="text-xs font-semibold text-foreground">{inv.invoiceId}</span>
+                                <span className={`text-xs font-semibold text-foreground ${isVoided ? "line-through" : ""}`}>
+                                  {inv.invoiceId}
+                                </span>
                                 {inv.invoiceKind === "OPENING_BALANCE" && (
                                   <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                                     Old Due
@@ -534,12 +539,20 @@ export function Customer360ProfileView({
                                 )}
                                 <span
                                   className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                                    due > 0
-                                      ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
-                                      : "bg-[#EDF8F3] text-[#176B4D] dark:bg-[#15271F] dark:text-[#63B592]"
+                                    isVoided
+                                      ? "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
+                                      : due > 0
+                                        ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                                        : "bg-[#EDF8F3] text-[#176B4D] dark:bg-[#15271F] dark:text-[#63B592]"
                                   }`}
                                 >
-                                  {due > 0 ? `₹${due.toLocaleString("en-IN")} Due` : "Paid"}
+                                  {isVoided
+                                    ? inv.invoiceKind === "OPENING_BALANCE"
+                                      ? "Removed"
+                                      : "Void"
+                                    : due > 0
+                                      ? `₹${due.toLocaleString("en-IN")} Due`
+                                      : "Paid"}
                                 </span>
                               </div>
                               <p className="mt-0.5 text-[11px] text-muted-foreground">
