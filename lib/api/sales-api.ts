@@ -335,6 +335,10 @@ export interface InvoiceItem {
   balanceDue: number;
   status: InvoiceStatus;
   paymentStatus: PaymentStatus;
+  invoiceKind?: "STANDARD" | "SUBSCRIPTION" | "ORDER_OVERAGE" | "OPENING_BALANCE";
+  showPreviousDue?: boolean;
+  previousDueAmount?: number;
+  previousDueAsOf?: string;
   dueDate?: string | null;
   notes?: string | null;
   issuedAt?: string | null;
@@ -360,6 +364,7 @@ export interface CreateInvoiceInput {
   currency?: string;
   dueDate?: string | null;
   notes?: string | null;
+  showPreviousDue?: boolean;
 }
 
 export interface InvoiceFilterParams {
@@ -525,6 +530,65 @@ export async function getPayments(params?: PaymentFilterParams): Promise<Paginat
 
 export async function getPayment(id: string): Promise<PaymentItem> {
   const res = await apiClient.get<{ success: boolean; data: PaymentItem }>(`/api/sales/payments/${id}`);
+  return res.data.data;
+}
+
+export interface AddCustomerPastDueInput {
+  customerType: "PERSON" | "COMPANY";
+  customerId: string;
+  amount: number;
+  reason?: string | null;
+  dueDate?: string | null;
+  currency?: string | null;
+  idempotencyKey?: string | null;
+}
+
+export async function addCustomerPastDue(data: AddCustomerPastDueInput): Promise<InvoiceItem> {
+  const res = await apiClient.post<{ success: boolean; data: InvoiceItem }>(
+    "/api/sales/invoices/past-due",
+    data
+  );
+  return res.data.data;
+}
+
+export async function updateInvoiceShowPreviousDue(
+  id: string,
+  showPreviousDue: boolean
+): Promise<InvoiceItem> {
+  const res = await apiClient.patch<{ success: boolean; data: InvoiceItem }>(
+    `/api/sales/invoices/${id}/show-previous-due`,
+    { showPreviousDue }
+  );
+  return res.data.data;
+}
+
+export interface CollectCustomerMoneyInput {
+  customerType: "PERSON" | "COMPANY";
+  customerId: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  currency?: string;
+  paymentDate?: string | null;
+  transactionReference?: string | null;
+  idempotencyKey?: string | null;
+  notes?: string | null;
+}
+
+export async function collectCustomerMoney(data: CollectCustomerMoneyInput): Promise<{
+  totalCollected: number;
+  currency: string;
+  allocations: PaymentItem[];
+  remainingBalance: number;
+}> {
+  const res = await apiClient.post<{
+    success: boolean;
+    data: {
+      totalCollected: number;
+      currency: string;
+      allocations: PaymentItem[];
+      remainingBalance: number;
+    };
+  }>("/api/sales/payments/collect-customer", data);
   return res.data.data;
 }
 

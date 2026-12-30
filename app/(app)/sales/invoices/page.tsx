@@ -31,6 +31,7 @@ import {
   createInvoiceFromSalesOrder,
   issueInvoice,
   cancelInvoice,
+  updateInvoiceShowPreviousDue,
   recordPayment,
   getInvoicePayments,
   getInvoiceSettings,
@@ -652,6 +653,11 @@ export default function InvoicesPage() {
                     <td className="px-6 py-4 font-mono font-medium text-neutral-900 dark:text-neutral-100">
                       <div className="flex items-center gap-2">
                         <span>{getInvoicePrimaryId(inv)}</span>
+                        {inv.invoiceKind === "OPENING_BALANCE" && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-sans font-semibold">
+                            Old Due
+                          </span>
+                        )}
                         {inv.salesOrderId && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400 font-sans">
                             Order
@@ -1048,6 +1054,29 @@ export default function InvoicesPage() {
                     )}
                   </div>
 
+                  {/* Show Old Due toggle (non-VOID standard/regular bills) */}
+                  {activeInvoice.status !== "VOID" && activeInvoice.invoiceKind !== "OPENING_BALANCE" && (
+                    <label className="flex items-center justify-between p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800/40 cursor-pointer text-xs">
+                      <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                        Show old due on this bill
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(activeInvoice.showPreviousDue)}
+                        onChange={async (e) => {
+                          try {
+                            await updateInvoiceShowPreviousDue(activeInvoice._id, e.target.checked);
+                            queryClient.invalidateQueries({ queryKey: ["invoice", activeInvoice._id] });
+                            queryClient.invalidateQueries({ queryKey: ["invoices"] });
+                          } catch (err: any) {
+                            setActionError(err?.response?.data?.error?.message || "Failed to update option");
+                          }
+                        }}
+                        className="h-4 w-4 accent-emerald-600 rounded"
+                      />
+                    </label>
+                  )}
+
                   {/* Void details if applicable */}
                   {activeInvoice.status === "VOID" && (
                     <div className="p-4 rounded-xl bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-xs text-neutral-700 dark:text-neutral-300 space-y-1">
@@ -1072,7 +1101,7 @@ export default function InvoicesPage() {
                         }}
                         className="px-4 py-2 text-sm font-medium rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 transition"
                       >
-                        Void Invoice
+                        {activeInvoice.invoiceKind === "OPENING_BALANCE" ? "Remove" : "Void Invoice"}
                       </button>
                     )}
                   </div>

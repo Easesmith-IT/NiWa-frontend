@@ -1,6 +1,8 @@
 "use client";
 
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { AddPastDueModal, CollectMoneyModal } from "components/sales/PastDueActionsModal";
 import {
   ArrowLeft,
   Building2,
@@ -74,6 +76,15 @@ export function Customer360ProfileView({
   onNavigate,
 }: Customer360ProfileViewProps) {
   const { record, deals, leads, tasks, communication, sales } = normalizedData;
+  const queryClient = useQueryClient();
+  const [showPastDueModal, setShowPastDueModal] = useState(false);
+  const [showCollectModal, setShowCollectModal] = useState(false);
+  const customerTypeUpper = recordTypeParam === "Company" ? "COMPANY" : "PERSON";
+  const refreshCustomerData = () => {
+    queryClient.invalidateQueries({ queryKey: ["customer-360"] });
+    queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    queryClient.invalidateQueries({ queryKey: ["payments"] });
+  };
 
   return (
     <div className="space-y-5">
@@ -473,14 +484,33 @@ export function Customer360ProfileView({
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       Bills &amp; Invoices ({sales?.invoices?.length || 0})
                     </h3>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => onNavigate("/sales/invoices")}
-                      className="h-7 text-xs"
-                    >
-                      Open Invoices <ExternalLink className="ml-1 h-3 w-3" />
-                    </Button>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setShowPastDueModal(true)}
+                        className="h-7 text-xs"
+                      >
+                        + Add Past Due
+                      </Button>
+                      {(sales?.summary?.balanceDue || 0) > 0 && (
+                        <Button
+                          size="sm"
+                          onClick={() => setShowCollectModal(true)}
+                          className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                        >
+                          Collect Money
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onNavigate("/sales/invoices")}
+                        className="h-7 text-xs"
+                      >
+                        Open Invoices <ExternalLink className="ml-1 h-3 w-3" />
+                      </Button>
+                    </div>
                   </div>
                   <div className="space-y-2">
                     {(sales?.invoices || []).length === 0 ? (
@@ -497,6 +527,11 @@ export function Customer360ProfileView({
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="text-xs font-semibold text-foreground">{inv.invoiceId}</span>
+                                {inv.invoiceKind === "OPENING_BALANCE" && (
+                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                    Old Due
+                                  </span>
+                                )}
                                 <span
                                   className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                                     due > 0
@@ -696,6 +731,29 @@ export function Customer360ProfileView({
           </div>
         </div>
       </div>
+
+      {showPastDueModal && record?._id && (
+        <AddPastDueModal
+          open={showPastDueModal}
+          onClose={() => setShowPastDueModal(false)}
+          onSuccess={refreshCustomerData}
+          customerType={customerTypeUpper}
+          customerId={String(record._id)}
+          customerName={displayName}
+        />
+      )}
+
+      {showCollectModal && record?._id && (
+        <CollectMoneyModal
+          open={showCollectModal}
+          onClose={() => setShowCollectModal(false)}
+          onSuccess={refreshCustomerData}
+          customerType={customerTypeUpper}
+          customerId={String(record._id)}
+          customerName={displayName}
+          totalPending={Number(sales?.summary?.balanceDue || 0)}
+        />
+      )}
     </div>
   );
 }

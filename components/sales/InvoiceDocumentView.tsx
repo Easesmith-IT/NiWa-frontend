@@ -171,11 +171,21 @@ export function InvoiceDocumentView({
       paymentInstructions?.notes
   );
 
+  const showPrevDue =
+    Boolean(invoice.showPreviousDue) &&
+    !isVoid &&
+    typeof invoice.previousDueAmount === "number" &&
+    invoice.previousDueAmount > 0;
+  const prevDueAmount = showPrevDue ? Number(invoice.previousDueAmount!.toFixed(2)) : 0;
+  const combinedPayable = showPrevDue
+    ? Number((invoice.balanceDue + prevDueAmount).toFixed(2))
+    : invoice.balanceDue;
+
   const [upiQrDataUrl, setUpiQrDataUrl] = useState<string | null>(null);
   const shouldRenderUpiQr =
     showUpiQr &&
     !isVoid &&
-    invoice.balanceDue > 0 &&
+    combinedPayable > 0 &&
     Boolean(paymentInstructions?.upiId?.trim());
 
   useEffect(() => {
@@ -186,7 +196,7 @@ export function InvoiceDocumentView({
     const params = new URLSearchParams({
       pa: paymentInstructions.upiId.trim(),
       pn: (businessInfo?.name || "Merchant").slice(0, 50),
-      am: invoice.balanceDue.toFixed(2),
+      am: combinedPayable.toFixed(2),
       cu: invoice.currency || "INR",
       tn: `Invoice ${primaryId}`,
     });
@@ -202,7 +212,7 @@ export function InvoiceDocumentView({
     return () => {
       active = false;
     };
-  }, [shouldRenderUpiQr, paymentInstructions?.upiId, businessInfo?.name, invoice.balanceDue, invoice.currency, primaryId]);
+  }, [shouldRenderUpiQr, paymentInstructions?.upiId, businessInfo?.name, combinedPayable, invoice.currency, primaryId]);
 
   const documentTitle = isVoid
     ? "Void Invoice"
@@ -674,6 +684,25 @@ export function InvoiceDocumentView({
             <span>Balance Due:</span>
             <span className="font-mono text-base">{formatCurrency(invoice.balanceDue, invoice.currency)}</span>
           </div>
+
+          {showPrevDue && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 space-y-1.5 print:bg-white print:border-neutral-300 print:text-black">
+              <div className="flex justify-between">
+                <span>
+                  Old Due
+                  {invoice.previousDueAsOf
+                    ? ` (as of ${new Date(invoice.previousDueAsOf).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })})`
+                    : ""}
+                  :
+                </span>
+                <span className="font-mono font-medium">{formatCurrency(prevDueAmount, invoice.currency)}</span>
+              </div>
+              <div className="flex justify-between pt-1 border-t border-amber-200 font-bold text-sm text-amber-950 print:text-black">
+                <span>Total to Pay:</span>
+                <span className="font-mono text-base">{formatCurrency(combinedPayable, invoice.currency)}</span>
+              </div>
+            </div>
+          )}
 
           {showAmountInWords && amountInWords && (
             <div className="pt-1.5 text-[11px] text-neutral-600 text-right">
