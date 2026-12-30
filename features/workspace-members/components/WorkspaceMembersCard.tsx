@@ -34,7 +34,11 @@ export const WorkspaceMembersCard: React.FC = () => {
 
   // Modals / Dialog States
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [addBy, setAddBy] = useState<"phone" | "email">("phone");
+  const [addPhone, setAddPhone] = useState("");
   const [addEmail, setAddEmail] = useState("");
+  const [addJobTitle, setAddJobTitle] = useState("");
+  const [addPresetId, setAddPresetId] = useState("");
   const [addRole, setAddRole] = useState<WorkspaceRole>("member");
   const [addError, setAddError] = useState<string | null>(null);
 
@@ -75,33 +79,56 @@ export const WorkspaceMembersCard: React.FC = () => {
   const canAddMembers = currentUserRole === "owner" || currentUserRole === "admin";
 
   const handleOpenAddModal = () => {
+    setAddBy("phone");
+    setAddPhone("");
     setAddEmail("");
+    setAddJobTitle("");
+    setAddPresetId("");
     setAddRole("member");
     setAddError(null);
     setIsAddModalOpen(true);
+  };
+
+  const handleApplyAddPreset = (slug: string) => {
+    setAddPresetId(slug);
+    const preset = accessOptions?.presets.find((p) => p.slug === slug);
+    if (!preset) return;
+    setAddRole(preset.baseRole);
   };
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddError(null);
 
+    const cleanPhone = addPhone.replace(/\D/g, "").slice(-10);
     const cleanEmail = addEmail.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes("@")) {
+
+    if (addBy === "phone") {
+      if (cleanPhone.length < 10) {
+        setAddError("Please enter a valid 10-digit phone number");
+        return;
+      }
+    } else if (!cleanEmail || !cleanEmail.includes("@")) {
       setAddError("Please enter a valid email address");
       return;
     }
 
     if (addRole === "owner" && currentUserRole !== "owner") {
-      setAddError("Only workspace owners can assign the owner role");
+      setAddError("Only owners can add another owner");
       return;
     }
 
     try {
-      await addMutation.mutateAsync({ email: cleanEmail, role: addRole });
+      await addMutation.mutateAsync({
+        ...(addBy === "phone" ? { phone: cleanPhone } : { email: cleanEmail }),
+        role: addRole,
+        jobTitle: addJobTitle.trim() || null,
+        presetId: addPresetId || null,
+      });
       setIsAddModalOpen(false);
     } catch (err) {
       if (err instanceof AxiosError) {
-        setAddError(err.response?.data?.message || "Failed to add workspace member");
+        setAddError(err.response?.data?.message || "Failed to add staff member");
       } else if (err instanceof Error) {
         setAddError(err.message);
       } else {
@@ -264,9 +291,9 @@ export const WorkspaceMembersCard: React.FC = () => {
           </p>
         </div>
         {canAddMembers && (
-          <Button size="sm" variant="primary" onClick={handleOpenAddModal}>
+          <Button size="sm" variant="primary" className="whitespace-nowrap shrink-0" onClick={handleOpenAddModal}>
             <Plus className="h-3.5 w-3.5" />
-            Add Member
+            Add Staff
           </Button>
         )}
       </div>
@@ -403,15 +430,21 @@ export const WorkspaceMembersCard: React.FC = () => {
 
       {/* ADD MEMBER MODAL */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-staff-title"
+        >
           <div className="w-full max-w-md rounded-lg border border-border bg-background p-5 shadow-lg space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
-              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <h3 id="add-staff-title" className="text-sm font-semibold text-foreground flex items-center gap-2">
                 <UserCheck className="h-4 w-4 text-primary" />
-                Add Workspace Member
+                Add Staff Member
               </h3>
               <button
                 type="button"
+                aria-label="Close"
                 className="text-muted-foreground hover:text-foreground text-xs"
                 onClick={() => setIsAddModalOpen(false)}
               >
@@ -421,31 +454,112 @@ export const WorkspaceMembersCard: React.FC = () => {
 
             <form onSubmit={handleAddSubmit} className="space-y-3.5 text-xs">
               <div>
-                <label className="mb-1 block font-medium text-foreground">User Email Address</label>
-                <Input
-                  type="email"
-                  placeholder="member@company.com"
-                  value={addEmail}
-                  onChange={(e) => setAddEmail(e.target.value)}
-                  required
-                />
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="font-medium text-foreground">
+                    {addBy === "phone" ? "Staff Phone Number" : "Staff Email Address"}
+                  </label>
+                  <div className="inline-flex rounded border border-border bg-muted/40 p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddBy("phone");
+                        setAddError(null);
+                      }}
+                      className={`rounded px-2 py-0.5 ${
+                        addBy === "phone"
+                          ? "bg-background font-medium text-foreground shadow-sm"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      Phone
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddBy("email");
+                        setAddError(null);
+                      }}
+                      className={`rounded px-2 py-0.5 ${
+                        addBy === "email"
+                          ? "bg-background font-medium text-foreground shadow-sm"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      Email
+                    </button>
+                  </div>
+                </div>
+                {addBy === "phone" ? (
+                  <Input
+                    type="tel"
+                    placeholder="9876543210"
+                    value={addPhone}
+                    onChange={(e) => setAddPhone(e.target.value)}
+                    required
+                  />
+                ) : (
+                  <Input
+                    type="email"
+                    placeholder="staff@example.com"
+                    value={addEmail}
+                    onChange={(e) => setAddEmail(e.target.value)}
+                    required
+                  />
+                )}
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  The user account must already exist on the NiWa platform.
+                  They need to sign up on NiWa first using this {addBy === "phone" ? "phone number" : "email"}.
                 </p>
               </div>
 
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-medium text-foreground">Job Title (optional)</label>
+                  <Input
+                    placeholder="e.g. Pressman, Delivery Boy"
+                    value={addJobTitle}
+                    onChange={(e) => setAddJobTitle(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                </div>
+                {accessOptions && accessOptions.presets.length > 0 && (
+                  <div>
+                    <label className="mb-1 block font-medium text-foreground">Quick Role Preset</label>
+                    <select
+                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary"
+                      value={addPresetId}
+                      onChange={(e) => handleApplyAddPreset(e.target.value)}
+                    >
+                      <option value="">Choose a role…</option>
+                      {accessOptions.presets.map((p) => (
+                        <option key={p.slug} value={p.slug}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
               <div>
-                <label className="mb-1 block font-medium text-foreground">Workspace Membership Role</label>
+                <label className="mb-1 block font-medium text-foreground">Access Level</label>
                 <select
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary"
                   value={addRole}
-                  onChange={(e) => setAddRole(e.target.value as WorkspaceRole)}
+                  onChange={(e) => {
+                    setAddRole(e.target.value as WorkspaceRole);
+                    setAddPresetId("");
+                  }}
                 >
-                  {currentUserRole === "owner" && <option value="owner">Owner (Full Control & Admin Assignment)</option>}
-                  <option value="admin">Admin (Manage Members & Settings)</option>
-                  <option value="member">Member (Create & Manage Workspace Data)</option>
-                  <option value="viewer">Viewer (Read-Only Access)</option>
+                  {currentUserRole === "owner" && <option value="owner">Owner (Full access)</option>}
+                  <option value="admin">Manager / Admin (Can edit settings &amp; team)</option>
+                  <option value="member">Staff (Daily work &amp; orders)</option>
+                  <option value="viewer">View Only (Cannot edit)</option>
                 </select>
+                {addPresetId && (
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {accessOptions?.presets.find((p) => p.slug === addPresetId)?.description}
+                  </p>
+                )}
               </div>
 
               {addError && (
@@ -469,7 +583,7 @@ export const WorkspaceMembersCard: React.FC = () => {
                   size="sm"
                   disabled={addMutation.isPending}
                 >
-                  {addMutation.isPending ? "Adding..." : "Add Member"}
+                  {addMutation.isPending ? "Adding..." : "Add Staff"}
                 </Button>
               </div>
             </form>

@@ -3,18 +3,35 @@
 import { useEffect, useRef } from "react";
 import JsBarcode from "jsbarcode";
 import { Printer, Tag, X } from "lucide-react";
+import {
+  buildQrSvgPath,
+  formatShortTagDate,
+  normalizeTagFields,
+  resolveTagCodeType,
+  truncateTagText,
+  wrapTagText,
+  type LaundryTagCodeType,
+} from "./laundry-tag-config";
 
 export interface LaundryTagPrintItem {
   garmentId: string;
+  garmentNumber?: string | null;
   orderNumber: string;
   orderCreatedAt?: string | null;
   businessName?: string | null;
+  businessAddress?: string | null;
   customerName: string;
+  customerPhone?: string | null;
+  customerAddress?: string | null;
+  orderNotes?: string | null;
   serviceCode: string;
   sequenceLabel: string;
   description?: string | null;
   barcodeToken: string;
   showBarcode?: boolean;
+  tagCodeType?: LaundryTagCodeType;
+  tagFields?: string[];
+  tagCustomLine?: string | null;
   promisedReturnAt?: string | null;
   timezone?: string;
   returnMethodLabel: string;
@@ -23,15 +40,209 @@ export interface LaundryTagPrintItem {
   paperHeightMm: number;
 }
 
-function formatFullTagDate(value?: string | null, timezone?: string) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString("en-GB", {
-    timeZone: timezone || undefined,
-    day: "numeric",
-    month: "long",
-    year: "numeric",
+interface TagLine {
+  text: string;
+  rightText?: string;
+  bold?: boolean;
+  hero?: boolean;
+  weight?: number;
+  maxFont: number;
+}
+
+function collectTagLines(
+  t: LaundryTagPrintItem,
+  options: { addressLines: number; addressChars: number; lineChars: number },
+): TagLine[] {
+  const fields = normalizeTagFields(t.tagFields);
+  const lines: TagLine[] = [];
+  const returnInitial = t.returnMethodLabel === "Home" ? "H" : "C";
+  const createdDate = formatShortTagDate(t.orderCreatedAt, t.timezone);
+  const dueDate = formatShortTagDate(t.promisedReturnAt, t.timezone);
+  const urgentSuffix = fields.has("URGENT") && t.isUrgent ? " · URGENT" : "";
+  const tokenLabel = t.garmentNumber?.trim() || t.barcodeToken;
+
+  if (fields.has("SHOP_NAME") && t.businessName?.trim()) {
+    lines.push({
+      text: truncateTagText(t.businessName, Math.min(28, options.lineChars)),
+      bold: true,
+      weight: 1,
+      maxFont: 9.5,
+    });
+  }
+
+  if (fields.has("ORDER_HERO")) {
+    const heroSuffix = fields.has("RETURN_METHOD") ? ` ${returnInitial}` : "";
+    lines.push({
+      text: `${t.orderNumber}${heroSuffix}`,
+      bold: true,
+      hero: true,
+      weight: 1.55,
+      maxFont: 15,
+    });
+  }
+
+  if (fields.has("SERVICE_COUNT")) {
+    const parts = t.sequenceLabel.split(/\s+/);
+    const service = parts[0] || t.serviceCode;
+    const count = parts.slice(1).join(" ");
+    lines.push({
+      text: service,
+      rightText: count || undefined,
+      bold: true,
+      weight: 1,
+      maxFont: 9.5,
+    });
+  }
+
+  if (fields.has("CUSTOMER_NAME") && t.customerName?.trim()) {
+    lines.push({
+      text: truncateTagText(t.customerName, options.lineChars),
+      bold: true,
+      weight: 1.15,
+      maxFont: 11.5,
+    });
+  }
+
+  if (fields.has("CUSTOMER_PHONE") && t.customerPhone?.trim()) {
+    lines.push({
+      text: truncateTagText(t.customerPhone, options.lineChars),
+      weight: 0.9,
+      maxFont: 8.5,
+    });
+  }
+
+  if (fields.has("CUSTOMER_ADDRESS") && t.customerAddress?.trim()) {
+    const wrapped = wrapTagText(t.customerAddress, options.addressChars, options.addressLines);
+    for (const part of wrapped) {
+      lines.push({ text: part, weight: 0.9, maxFont: 8.2 });
+    }
+  }
+
+  if (fields.has("ORDER_DATE") && createdDate) {
+    lines.push({
+      text: `${createdDate}${!fields.has("DUE_DATE") ? urgentSuffix : ""}`,
+      weight: 0.95,
+      maxFont: 8.5,
+    });
+  }
+
+  if (fields.has("GARMENT_DESC") && t.description?.trim()) {
+    lines.push({
+      text: truncateTagText(t.description, options.lineChars),
+      weight: 0.95,
+      maxFont: 9,
+    });
+  }
+
+  if (fields.has("DUE_DATE") && dueDate) {
+    lines.push({
+      text: `${dueDate}${urgentSuffix}`,
+      bold: true,
+      weight: 1.05,
+      maxFont: 9.5,
+    });
+  } else if (urgentSuffix && !fields.has("ORDER_DATE")) {
+    lines.push({
+      text: "URGENT",
+      bold: true,
+      weight: 0.95,
+      maxFont: 9,
+    });
+  }
+
+  if (fields.has("ORDER_NOTES") && t.orderNotes?.trim()) {
+    lines.push({
+      text: truncateTagText(t.orderNotes, options.lineChars),
+      weight: 0.85,
+      maxFont: 8,
+    });
+  }
+
+  if (fields.has("SHOP_ADDRESS") && t.businessAddress?.trim()) {
+    lines.push({
+      text: truncateTagText(t.businessAddress, options.addressChars),
+      weight: 0.85,
+      maxFont: 7.8,
+    });
+  }
+
+  if (fields.has("CUSTOM_LINE") && t.tagCustomLine?.trim()) {
+    lines.push({
+      text: truncateTagText(t.tagCustomLine, options.addressChars),
+      weight: 0.85,
+      maxFont: 8,
+    });
+  }
+
+  // Ensure tag is never completely blank even if all fields are unchecked
+  if (lines.length === 0) {
+    lines.push({ text: tokenLabel, bold: true, weight: 1, maxFont: 10 });
+  }
+
+  return lines;
+}
+
+function renderStackedLines(
+  lines: TagLine[],
+  opts: {
+    x: number;
+    yStart: number;
+    width: number;
+    height: number;
+    align: "center" | "left";
+    minFont?: number;
+    scaleBoost?: number;
+  },
+) {
+  const totalWeight = lines.reduce((sum, l) => sum + (l.weight ?? 1), 0) || 1;
+  const minFont = opts.minFont ?? 5.8;
+  const boost = opts.scaleBoost ?? 1;
+  let cursor = opts.yStart;
+
+  return lines.map((line, idx) => {
+    const slotHeight = (opts.height * (line.weight ?? 1)) / totalWeight;
+    const rawSize = Math.min(line.maxFont * boost, slotHeight * (line.hero ? 0.8 : 0.72));
+    const fontSize = Math.max(minFont, rawSize);
+    const baseline = cursor + slotHeight * 0.5 + fontSize * 0.34;
+    cursor += slotHeight;
+
+    if (line.rightText) {
+      return (
+        <g key={idx}>
+          <text
+            x={opts.align === "center" ? opts.x + 6 : opts.x}
+            y={baseline}
+            textAnchor="start"
+            fontSize={fontSize}
+            fontWeight={line.bold ? "bold" : "normal"}
+          >
+            {line.text}
+          </text>
+          <text
+            x={opts.x + opts.width - (opts.align === "center" ? 6 : 0)}
+            y={baseline}
+            textAnchor="end"
+            fontSize={fontSize}
+            fontWeight={line.bold ? "bold" : "normal"}
+          >
+            {line.rightText}
+          </text>
+        </g>
+      );
+    }
+
+    return (
+      <text
+        key={idx}
+        x={opts.align === "center" ? opts.x + opts.width / 2 : opts.x}
+        y={baseline}
+        textAnchor={opts.align === "center" ? "middle" : "start"}
+        fontSize={fontSize}
+        fontWeight={line.bold ? "bold" : "normal"}
+      >
+        {line.text}
+      </text>
+    );
   });
 }
 
@@ -71,41 +282,135 @@ export function LaundryTagPreviewGrid({
   return (
     <div ref={previewRef} className="flex flex-wrap gap-3">
       {tags.map((t) => {
-        const showBarcode = t.showBarcode !== false;
-        const createdDate = formatFullTagDate(t.orderCreatedAt, t.timezone);
+        const codeType = resolveTagCodeType(t);
+        const fields = normalizeTagFields(t.tagFields);
+        const isPortrait = t.paperHeightMm > t.paperWidthMm;
+        const tokenLabel = t.garmentNumber?.trim() || t.barcodeToken;
+        const showTokenText = fields.has("TOKEN_TEXT");
+
+        // QR + Portrait prints upright (matches heat-seal/polybag strip tags).
+        // BARCODE / NONE keep exact existing 90-degree rotation on portrait paper.
+        if (codeType === "QR" && isPortrait) {
+          const qr = buildQrSvgPath(t.barcodeToken);
+          const lines = collectTagLines(t, {
+            addressLines: 2,
+            addressChars: 22,
+            lineChars: 20,
+          });
+          const textStartY = showTokenText ? 94 : 84;
+          return (
+            <svg
+              key={t.garmentId}
+              width={`${t.paperWidthMm}mm`}
+              height={`${t.paperHeightMm}mm`}
+              viewBox="0 0 110 200"
+              preserveAspectRatio="none"
+              className="outline outline-1 outline-gray-300 bg-white rounded-sm"
+              aria-label={t.barcodeToken}
+            >
+              <g fontFamily="Arial, sans-serif" fill="black">
+                <svg x="18" y="6" width="74" height="74" viewBox={`0 0 ${qr.size} ${qr.size}`}>
+                  <path d={qr.path} fill="black" />
+                </svg>
+                {showTokenText ? (
+                  <text x="55" y="90" textAnchor="middle" fontSize="6.8">
+                    {truncateTagText(tokenLabel, 20)}
+                  </text>
+                ) : null}
+                {renderStackedLines(lines, {
+                  x: 4,
+                  yStart: textStartY,
+                  width: 102,
+                  height: 196 - textStartY,
+                  align: "center",
+                  minFont: 6.2,
+                  scaleBoost: 1.05,
+                })}
+              </g>
+            </svg>
+          );
+        }
+
+        if (codeType === "QR") {
+          const qr = buildQrSvgPath(t.barcodeToken);
+          const lines = collectTagLines(t, {
+            addressLines: 2,
+            addressChars: 26,
+            lineChars: 24,
+          });
+          return (
+            <svg
+              key={t.garmentId}
+              width={`${t.paperWidthMm}mm`}
+              height={`${t.paperHeightMm}mm`}
+              viewBox="0 0 200 110"
+              preserveAspectRatio="none"
+              className="outline outline-1 outline-gray-300 bg-white rounded-sm"
+              aria-label={t.barcodeToken}
+            >
+              <g fontFamily="Arial, sans-serif" fill="black">
+                {renderStackedLines(lines, {
+                  x: 6,
+                  yStart: 5,
+                  width: 118,
+                  height: 100,
+                  align: "left",
+                  minFont: 6,
+                  scaleBoost: 1,
+                })}
+                <svg
+                  x="130"
+                  y={showTokenText ? 16 : 22}
+                  width="64"
+                  height="64"
+                  viewBox={`0 0 ${qr.size} ${qr.size}`}
+                >
+                  <path d={qr.path} fill="black" />
+                </svg>
+                {showTokenText ? (
+                  <text x="162" y="91" textAnchor="middle" fontSize="7.2">
+                    {truncateTagText(tokenLabel, 16)}
+                  </text>
+                ) : null}
+              </g>
+            </svg>
+          );
+        }
+
+        const showBarcode = codeType === "BARCODE";
+        const lines = collectTagLines(t, {
+          addressLines: 1,
+          addressChars: 34,
+          lineChars: 28,
+        });
+
         return (
           <svg
             key={t.garmentId}
             width={`${t.paperWidthMm}mm`}
             height={`${t.paperHeightMm}mm`}
-            viewBox={t.paperHeightMm > t.paperWidthMm ? "0 0 110 200" : "0 0 200 110"}
+            viewBox={isPortrait ? "0 0 110 200" : "0 0 200 110"}
             preserveAspectRatio="none"
             className="outline outline-1 outline-gray-300 bg-white rounded-sm"
             aria-label={t.barcodeToken}
           >
             <g
-              transform={t.paperHeightMm > t.paperWidthMm ? "translate(110 0) rotate(90)" : undefined}
+              transform={isPortrait ? "translate(110 0) rotate(90)" : undefined}
               fontFamily="Arial, sans-serif"
               fill="black"
             >
               {showBarcode ? (
                 <>
-                  {t.businessName ? (
-                    <text x="100" y="12" textAnchor="middle" fontSize="9.5" fontWeight="bold">
-                      {t.businessName}
-                    </text>
-                  ) : null}
-                  <text x="100" y="25" textAnchor="middle" fontSize="9.5" fontWeight="bold">
-                    ID: {t.orderNumber} · {t.sequenceLabel}
-                  </text>
-                  <text x="100" y="40" textAnchor="middle" fontSize="11.5" fontWeight="bold">
-                    {t.customerName}
-                  </text>
-                  <text x="100" y="53" textAnchor="middle" fontSize="9">
-                    {createdDate}
-                    {t.isUrgent ? <tspan fontWeight="bold"> · URGENT</tspan> : null}
-                  </text>
-                  <svg y="59" width="200" height="31" viewBox="0 0 200 31">
+                  {renderStackedLines(lines, {
+                    x: 4,
+                    yStart: 3,
+                    width: 192,
+                    height: 55,
+                    align: "center",
+                    minFont: 5.8,
+                    scaleBoost: 0.95,
+                  })}
+                  <svg y="60" width="200" height={showTokenText ? 31 : 40} viewBox="0 0 200 31">
                     <svg
                       ref={(node) => {
                         if (node) {
@@ -125,28 +430,22 @@ export function LaundryTagPreviewGrid({
                       }}
                     />
                   </svg>
-                  <text x="100" y="103" textAnchor="middle" fontSize="9">
-                    {t.barcodeToken}
-                  </text>
-                </>
-              ) : (
-                <>
-                  {t.businessName ? (
-                    <text x="100" y="19" textAnchor="middle" fontSize="11" fontWeight="bold">
-                      {t.businessName}
+                  {showTokenText ? (
+                    <text x="100" y="103" textAnchor="middle" fontSize="8.5">
+                      {truncateTagText(tokenLabel, 30)}
                     </text>
                   ) : null}
-                  <text x="100" y="39" textAnchor="middle" fontSize="11.5" fontWeight="bold">
-                    ID: {t.orderNumber} · {t.sequenceLabel}
-                  </text>
-                  <text x="100" y="64" textAnchor="middle" fontSize="15" fontWeight="bold">
-                    {t.customerName}
-                  </text>
-                  <text x="100" y="86" textAnchor="middle" fontSize="11">
-                    {createdDate}
-                    {t.isUrgent ? <tspan fontWeight="bold"> · URGENT</tspan> : null}
-                  </text>
                 </>
+              ) : (
+                renderStackedLines(lines, {
+                  x: 6,
+                  yStart: 6,
+                  width: 188,
+                  height: 98,
+                  align: "center",
+                  minFont: 7,
+                  scaleBoost: 1.25,
+                })
               )}
             </g>
           </svg>

@@ -160,6 +160,13 @@ export const navigationGroups: NavigationGroup[] = [
         description: "Assign riders and track home pickups and deliveries.",
         moduleKey: "pickup_delivery",
       },
+      {
+        href: "/laundry/settings",
+        icon: Settings,
+        label: "Prices & Settings",
+        description: "Set per-Kg rates, dry clean prices, add-ons, and tag printer.",
+        moduleKey: "laundry",
+      },
     ],
   },
   {

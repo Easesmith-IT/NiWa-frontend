@@ -4,6 +4,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Save, Loader2, Plus, Trash2, Printer, ShieldAlert, Search } from "lucide-react";
 import { LaundryTagPreviewGrid } from "./LaundryTagPrinter";
+import {
+  DEFAULT_LAUNDRY_TAG_FIELDS,
+  LAUNDRY_TAG_FIELD_OPTIONS,
+  LAUNDRY_TAG_PRESETS,
+  QUICK_TAG_SIZES,
+  getActiveTagPresetId,
+  type LaundryTagCodeType,
+  type LaundryTagField,
+} from "./laundry-tag-config";
 import { Card } from "../../components/ui/card";
 import { useLaundrySettings } from "./laundry.queries";
 import { LaundryStageNav } from "./LaundryStageNav";
@@ -37,6 +46,19 @@ function ItemRatesEditorCard({
   const [newGroupName, setNewGroupName] = useState("");
   const [showNewGroupInput, setShowNewGroupInput] = useState(false);
   const [extraGroups, setExtraGroups] = useState<string[]>([]);
+  const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
+  const itemNameRefs = useRef<Record<number, HTMLInputElement | null>>({});
+
+  useEffect(() => {
+    if (pendingFocusIndex === null) return;
+    const input = itemNameRefs.current[pendingFocusIndex];
+    if (input) {
+      input.scrollIntoView({ behavior: "smooth", block: "center" });
+      input.focus();
+      input.select();
+    }
+    setPendingFocusIndex(null);
+  }, [pendingFocusIndex, items.length]);
 
   const groups = useMemo(() => {
     const seen = new Set<string>();
@@ -93,7 +115,9 @@ function ItemRatesEditorCard({
           </button>
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              const nextIdx = items.length;
+              setSearch("");
               onChange((prev) => [
                 ...prev,
                 {
@@ -107,8 +131,9 @@ function ItemRatesEditorCard({
                   ratePerPiece: defaultPrice,
                   isActive: true,
                 },
-              ])
-            }
+              ]);
+              setPendingFocusIndex(nextIdx);
+            }}
             className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
           >
             <Plus className="h-3.5 w-3.5" /> Add Item
@@ -220,13 +245,25 @@ function ItemRatesEditorCard({
           No items in this group yet. Click &ldquo;Add Item&rdquo; to add one.
         </div>
       ) : (
-        filteredRows.map(({ item, idx }) => (
-          <div
-            key={item.itemId || `new-${idx}`}
-            className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center border rounded-xl p-3 text-xs"
-          >
-            <input
-              value={item.label}
+        <>
+          <div className="hidden md:grid md:grid-cols-12 gap-2 px-3 text-[11px] font-medium text-muted-foreground">
+            <span className="md:col-span-3">Item Name</span>
+            <span className="md:col-span-2">Group</span>
+            <span className="md:col-span-2">Price (₹)</span>
+            <span className="md:col-span-2">Priced By</span>
+            <span className="md:col-span-2">Tags Printed</span>
+            <span className="md:col-span-1">Active</span>
+          </div>
+          {filteredRows.map(({ item, idx }) => (
+            <div
+              key={item.itemId || `new-${idx}`}
+              className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center border rounded-xl p-3 text-xs"
+            >
+              <input
+                ref={(el) => {
+                  itemNameRefs.current[idx] = el;
+                }}
+                value={item.label}
               onChange={(e) =>
                 onChange((prev) => prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r)))
               }
@@ -317,6 +354,8 @@ function ItemRatesEditorCard({
             </div>
           </div>
         ))
+        }
+        </>
       )}
     </div>
   );
@@ -361,7 +400,9 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
   const [printTemplateVersion, setPrintTemplateVersion] = useState("1");
   const [tagWidth, setTagWidth] = useState("50");
   const [tagHeight, setTagHeight] = useState("30");
-  const [showBarcodeOnTag, setShowBarcodeOnTag] = useState(true);
+  const [tagCodeType, setTagCodeType] = useState<LaundryTagCodeType>("BARCODE");
+  const [tagFields, setTagFields] = useState<LaundryTagField[]>([...DEFAULT_LAUNDRY_TAG_FIELDS]);
+  const [tagCustomLine, setTagCustomLine] = useState("");
   const [useOrderNumberAsPrimaryBillId, setUseOrderNumberAsPrimaryBillId] = useState(true);
   const [showTagTest, setShowTagTest] = useState(false);
   const testPrintFrame = useRef<HTMLIFrameElement>(null);
@@ -384,7 +425,16 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
     setPrintTemplateVersion(String(settings.policies?.printTemplateVersion ?? 1));
     setTagWidth(String(settings.policies?.tagPaperWidthMm ?? 50));
     setTagHeight(String(settings.policies?.tagPaperHeightMm ?? 30));
-    setShowBarcodeOnTag(settings.policies?.showBarcodeOnTag !== false);
+    const nextCodeType: LaundryTagCodeType =
+      settings.policies?.tagCodeType ??
+      (settings.policies?.showBarcodeOnTag === false ? "NONE" : "BARCODE");
+    setTagCodeType(nextCodeType);
+    setTagFields(
+      Array.isArray(settings.policies?.tagFields) && settings.policies.tagFields.length > 0
+        ? (settings.policies.tagFields as LaundryTagField[])
+        : [...DEFAULT_LAUNDRY_TAG_FIELDS]
+    );
+    setTagCustomLine(settings.policies?.tagCustomLine || "");
     setUseOrderNumberAsPrimaryBillId(settings.policies?.useOrderNumberAsPrimaryBillId !== false);
   }, [settings]);
 
@@ -411,7 +461,10 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
           printTemplateVersion: Number(printTemplateVersion || 1),
           tagPaperWidthMm: Number(tagWidth || 50),
           tagPaperHeightMm: Number(tagHeight || 30),
-          showBarcodeOnTag,
+          showBarcodeOnTag: tagCodeType !== "NONE",
+          tagCodeType,
+          tagFields,
+          tagCustomLine: tagCustomLine.trim().slice(0, 60),
           useOrderNumberAsPrimaryBillId,
         },
       }),
@@ -469,21 +522,34 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
   return (
     <div className={showStageNav ? "p-6 max-w-5xl mx-auto space-y-6" : "space-y-6"}>
       {showStageNav ? <LaundryStageNav /> : null}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="sticky top-0 z-20 -mx-2 flex flex-wrap items-center justify-between gap-4 border-b bg-background/95 px-2 py-3 backdrop-blur">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Laundry Settings &amp; Prices</h1>
           <p className="text-sm text-muted-foreground">
             Set your per-Kg rates, Dry Clean item prices, and Express fees.
           </p>
         </div>
-        <button
-          onClick={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          <Save className="h-4 w-4" />
-          {saveMutation.isPending ? "Saving..." : "Save Changes"}
-        </button>
+        <div className="flex items-center gap-3">
+          {savedNotice && (
+            <span
+              className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                savedNotice.toLowerCase().includes("fail") || savedNotice.toLowerCase().includes("error")
+                  ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300"
+              }`}
+            >
+              {savedNotice}
+            </span>
+          )}
+          <button
+            onClick={() => saveMutation.mutate()}
+            disabled={saveMutation.isPending}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 whitespace-nowrap"
+          >
+            <Save className="h-4 w-4" />
+            {saveMutation.isPending ? "Saving..." : "Save Changes"}
+          </button>
+        </div>
       </div>
 
       {/* Simple 2-Tab Split */}
@@ -507,8 +573,6 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
           Advanced &amp; Hardware
         </button>
       </div>
-
-      {savedNotice && <div className="rounded-lg border bg-muted/50 p-3 text-sm">{savedNotice}</div>}
 
       {tab === "PRICES" ? (
         <div className="space-y-6">
@@ -635,23 +699,39 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
             <div className="flex items-center justify-between">
               <h2 className="font-semibold text-sm">Extra Add-Ons (Starch, Stain Removal, etc.)</h2>
               <button
+                type="button"
                 onClick={() =>
-                  setAddOnRates((prev) => [
-                    ...prev,
-                    {
-                      code: `ADDON_${prev.length + 1}`,
-                      label: "Starch",
-                      billingMode: "PIECE",
-                      rate: 20,
-                      isActive: true,
-                    },
-                  ])
+                  setAddOnRates((prev) => {
+                    const maxNum = prev.reduce((max, item) => {
+                      const match = /^ADDON_(\d+)$/.exec(item.code || "");
+                      return match ? Math.max(max, Number(match[1])) : max;
+                    }, 0);
+                    return [
+                      ...prev,
+                      {
+                        code: `ADDON_${maxNum + 1}`,
+                        label: "Starch",
+                        billingMode: "PIECE",
+                        rate: 20,
+                        isActive: true,
+                      },
+                    ];
+                  })
                 }
                 className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-muted"
               >
                 <Plus className="h-3.5 w-3.5" /> Add Extra
               </button>
             </div>
+            {addOnRates.length > 0 && (
+              <div className="hidden md:grid md:grid-cols-5 gap-2.5 px-3 text-[11px] font-medium text-muted-foreground">
+                <span>Extra Name</span>
+                <span>Priced By</span>
+                <span>Price (₹)</span>
+                <span>Active</span>
+                <span className="justify-self-end">Action</span>
+              </div>
+            )}
             {addOnRates.map((a, idx) => (
               <div key={idx} className="grid grid-cols-1 md:grid-cols-5 gap-2.5 items-center border rounded-xl p-3 text-xs">
                 <input
@@ -798,19 +878,194 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={showBarcodeOnTag}
-                  onChange={(e) => setShowBarcodeOnTag(e.target.checked)}
-                />
-                Show barcode on clothes tags
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
                   checked={useOrderNumberAsPrimaryBillId}
                   onChange={(e) => setUseOrderNumberAsPrimaryBillId(e.target.checked)}
                 />
                 Use Order # (LAU-...) as the main number on bills
               </label>
+            </div>
+            <div className="pt-4 border-t space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-sm">Clothes Tag Setup</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Pick a ready style or choose what prints on each cloth tag.
+                  </p>
+                </div>
+                <span className="text-[11px] rounded-full border bg-muted/40 px-2.5 py-0.5 text-muted-foreground">
+                  {Number(tagHeight || 30) > Number(tagWidth || 50)
+                    ? tagCodeType === "QR"
+                      ? "Vertical tag: QR prints on top"
+                      : "Vertical tag: rotated 90°"
+                    : tagCodeType === "QR"
+                      ? "Wide tag: QR prints on right"
+                      : "Wide tag"}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-muted-foreground">1. Quick Style</div>
+                <div className="flex flex-wrap gap-2">
+                  {LAUNDRY_TAG_PRESETS.map((preset) => {
+                    const active = getActiveTagPresetId(tagCodeType, tagFields) === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setTagCodeType(preset.codeType);
+                          setTagFields([...preset.fields]);
+                          setShowTagTest(true);
+                        }}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                          active
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "bg-background hover:bg-muted"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {(() => {
+                  const activePreset = LAUNDRY_TAG_PRESETS.find(
+                    (p) => p.id === getActiveTagPresetId(tagCodeType, tagFields)
+                  );
+                  if (
+                    activePreset &&
+                    (Number(tagWidth || 50) !== activePreset.widthMm ||
+                      Number(tagHeight || 30) !== activePreset.heightMm)
+                  ) {
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTagWidth(String(activePreset.widthMm));
+                          setTagHeight(String(activePreset.heightMm));
+                        }}
+                        className="text-[11px] text-primary hover:underline"
+                      >
+                        Use suggested paper size ({activePreset.widthMm}×{activePreset.heightMm} mm)
+                      </button>
+                    );
+                  }
+                  return null;
+                })()}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-medium text-muted-foreground">2. Scan Code</div>
+                  <div className="inline-flex rounded-lg border bg-muted/40 p-1 text-xs font-medium">
+                    {(
+                      [
+                        { value: "BARCODE", label: "Barcode" },
+                        { value: "QR", label: "QR Code" },
+                        { value: "NONE", label: "No code" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setTagCodeType(opt.value);
+                        }}
+                        className={`rounded-md px-3 py-1.5 ${
+                          tagCodeType === opt.value
+                            ? "bg-background shadow-sm text-foreground"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="text-xs font-medium text-muted-foreground">Quick Paper Sizes (mm)</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_TAG_SIZES.map((s) => {
+                      const active =
+                        Number(tagWidth || 50) === s.widthMm &&
+                        Number(tagHeight || 30) === s.heightMm;
+                      return (
+                        <button
+                          key={s.label}
+                          type="button"
+                          onClick={() => {
+                            setTagWidth(String(s.widthMm));
+                            setTagHeight(String(s.heightMm));
+                          }}
+                          className={`rounded-md border px-2.5 py-1 text-xs ${
+                            active
+                              ? "border-primary bg-primary/10 text-primary font-semibold"
+                              : "bg-background hover:bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {s.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">3. What to show on the tag</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 text-xs">
+                  {LAUNDRY_TAG_FIELD_OPTIONS.map((opt) => {
+                    const checked = tagFields.includes(opt.key);
+                    return (
+                      <label
+                        key={opt.key}
+                        className="flex items-center gap-2 rounded-lg border px-2.5 py-2 cursor-pointer hover:bg-muted/40"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            setTagFields((prev) =>
+                              e.target.checked
+                                ? prev.includes(opt.key)
+                                  ? prev
+                                  : [...prev, opt.key]
+                                : prev.filter((k) => k !== opt.key)
+                            );
+                          }}
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {tagCodeType === "BARCODE" &&
+                Number(tagHeight || 30) < 35 &&
+                tagFields.filter((f) => f !== "TOKEN_TEXT" && f !== "RETURN_METHOD" && f !== "URGENT").length > 6 ? (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                    Tip: Many lines on a small tag may look tiny. Try a taller paper size or switch to QR Code.
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-muted-foreground">
+                  Custom text line (optional, max 60 chars)
+                </label>
+                <input
+                  value={tagCustomLine}
+                  maxLength={60}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setTagCustomLine(val);
+                    if (val.trim() && !tagFields.includes("CUSTOM_LINE")) {
+                      setTagFields((prev) => [...prev, "CUSTOM_LINE"]);
+                    }
+                  }}
+                  placeholder="e.g. Free pickup · 98765 43210"
+                  className="w-full max-w-md rounded-lg border px-3 py-1.5 text-xs bg-background"
+                />
+              </div>
             </div>
             <div className="pt-2 border-t flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-muted-foreground">
@@ -841,16 +1096,27 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
                   tags={[
                     {
                       garmentId: "sample",
-                      orderNumber: "LAU-SAMPLE",
+                      garmentNumber: "DC-5",
+                      orderNumber: "LAU-1042",
                       orderCreatedAt: new Date().toISOString(),
-                      businessName: "Sample Laundry",
-                      customerName: "Sample Customer",
-                      serviceCode: "WI",
-                      sequenceLabel: "WI 1/5",
+                      promisedReturnAt: new Date(Date.now() + 2 * 86400_000).toISOString(),
+                      businessName: "FreshCare Laundry",
+                      businessAddress: "MG Road, Indiranagar",
+                      customerName: "Rahul Sharma",
+                      customerPhone: "98765 43210",
+                      customerAddress: "Flat 302, Green Park, Indiranagar",
+                      orderNotes: "Handle collar carefully",
+                      serviceCode: "DC",
+                      sequenceLabel: "DC 5/10",
+                      description: "Coat",
                       barcodeToken: "LW-SAMPLE-001",
-                      showBarcode: showBarcodeOnTag,
+                      showBarcode: tagCodeType !== "NONE",
+                      tagCodeType,
+                      tagFields,
+                      tagCustomLine: tagCustomLine.trim() || null,
                       timezone,
                       returnMethodLabel: "Home",
+                      isUrgent: true,
                       paperWidthMm: Number(tagWidth || 50),
                       paperHeightMm: Number(tagHeight || 30),
                     },

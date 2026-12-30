@@ -68,6 +68,9 @@ export interface LaundrySettings {
     tagPaperWidthMm: number;
     tagPaperHeightMm: number;
     showBarcodeOnTag?: boolean;
+    tagCodeType?: "BARCODE" | "QR" | "NONE";
+    tagFields?: string[];
+    tagCustomLine?: string;
     useOrderNumberAsPrimaryBillId?: boolean;
   };
 }
