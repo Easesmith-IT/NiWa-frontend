@@ -106,31 +106,34 @@ function collectTagLines(
   if (fields.has("CUSTOMER_PHONE") && t.customerPhone?.trim()) {
     lines.push({
       text: truncateTagText(t.customerPhone, options.lineChars),
+      bold: true,
       weight: 0.9,
-      maxFont: 8.5,
+      maxFont: 8.8,
     });
   }
 
   if (fields.has("CUSTOMER_ADDRESS") && t.customerAddress?.trim()) {
     const wrapped = wrapTagText(t.customerAddress, options.addressChars, options.addressLines);
     for (const part of wrapped) {
-      lines.push({ text: part, weight: 0.9, maxFont: 8.2 });
+      lines.push({ text: part, bold: true, weight: 0.9, maxFont: 8.5 });
     }
   }
 
   if (fields.has("ORDER_DATE") && createdDate) {
     lines.push({
       text: `${createdDate}${!fields.has("DUE_DATE") ? urgentSuffix : ""}`,
+      bold: true,
       weight: 0.95,
-      maxFont: 8.5,
+      maxFont: 9,
     });
   }
 
   if (fields.has("GARMENT_DESC") && t.description?.trim()) {
     lines.push({
       text: truncateTagText(t.description, options.lineChars),
+      bold: true,
       weight: 0.95,
-      maxFont: 9,
+      maxFont: 9.2,
     });
   }
 
@@ -153,24 +156,27 @@ function collectTagLines(
   if (fields.has("ORDER_NOTES") && t.orderNotes?.trim()) {
     lines.push({
       text: truncateTagText(t.orderNotes, options.lineChars),
+      bold: true,
       weight: 0.85,
-      maxFont: 8,
+      maxFont: 8.2,
     });
   }
 
   if (fields.has("SHOP_ADDRESS") && t.businessAddress?.trim()) {
     lines.push({
       text: truncateTagText(t.businessAddress, options.addressChars),
+      bold: true,
       weight: 0.85,
-      maxFont: 7.8,
+      maxFont: 8,
     });
   }
 
   if (fields.has("CUSTOM_LINE") && t.tagCustomLine?.trim()) {
     lines.push({
       text: truncateTagText(t.tagCustomLine, options.addressChars),
+      bold: true,
       weight: 0.85,
-      maxFont: 8,
+      maxFont: 8.2,
     });
   }
 
@@ -207,27 +213,18 @@ function renderStackedLines(
     cursor += slotHeight;
 
     if (line.rightText) {
+      const combined = `${line.text} · ${line.rightText}`;
       return (
-        <g key={idx}>
-          <text
-            x={opts.align === "center" ? opts.x + 6 : opts.x}
-            y={baseline}
-            textAnchor="start"
-            fontSize={fontSize}
-            fontWeight={line.bold ? "bold" : "normal"}
-          >
-            {line.text}
-          </text>
-          <text
-            x={opts.x + opts.width - (opts.align === "center" ? 6 : 0)}
-            y={baseline}
-            textAnchor="end"
-            fontSize={fontSize}
-            fontWeight={line.bold ? "bold" : "normal"}
-          >
-            {line.rightText}
-          </text>
-        </g>
+        <text
+          key={idx}
+          x={opts.align === "center" ? opts.x + opts.width / 2 : opts.x}
+          y={baseline}
+          textAnchor={opts.align === "center" ? "middle" : "start"}
+          fontSize={fontSize}
+          fontWeight={line.bold ? "bold" : "normal"}
+        >
+          {combined}
+        </text>
       );
     }
 
@@ -309,11 +306,11 @@ export function LaundryTagPreviewGrid({
               aria-label={t.barcodeToken}
             >
               <g fontFamily="Arial, sans-serif" fill="black">
-                <svg x="18" y="6" width="74" height="74" viewBox={`0 0 ${qr.size} ${qr.size}`}>
+                <svg x="18" y="6" width="74" height="74" viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges">
                   <path d={qr.path} fill="black" />
                 </svg>
                 {showTokenText ? (
-                  <text x="55" y="90" textAnchor="middle" fontSize="6.8">
+                  <text x="55" y="90" textAnchor="middle" fontSize="7.2" fontWeight="bold">
                     {truncateTagText(tokenLabel, 20)}
                   </text>
                 ) : null}
@@ -364,11 +361,12 @@ export function LaundryTagPreviewGrid({
                   width="64"
                   height="64"
                   viewBox={`0 0 ${qr.size} ${qr.size}`}
+                  shapeRendering="crispEdges"
                 >
                   <path d={qr.path} fill="black" />
                 </svg>
                 {showTokenText ? (
-                  <text x="162" y="91" textAnchor="middle" fontSize="7.2">
+                  <text x="162" y="91" textAnchor="middle" fontSize="7.5" fontWeight="bold">
                     {truncateTagText(tokenLabel, 16)}
                   </text>
                 ) : null}
@@ -407,10 +405,10 @@ export function LaundryTagPreviewGrid({
                     width: 192,
                     height: 55,
                     align: "center",
-                    minFont: 5.8,
-                    scaleBoost: 0.95,
+                    minFont: 6.5,
+                    scaleBoost: 1,
                   })}
-                  <svg y="60" width="200" height={showTokenText ? 31 : 40} viewBox="0 0 200 31">
+                  <svg y="60" width="200" height={showTokenText ? 31 : 40} viewBox="0 0 200 31" shapeRendering="crispEdges">
                     <svg
                       ref={(node) => {
                         if (node && t.barcodeToken) {
@@ -420,8 +418,8 @@ export function LaundryTagPreviewGrid({
                             width: 1,
                             height: 31,
                             margin: 0,
-                            marginLeft: 10,
-                            marginRight: 10,
+                            marginLeft: 16,
+                            marginRight: 16,
                           });
                           node.setAttribute("width", "100%");
                           node.setAttribute("height", "100%");
@@ -431,7 +429,7 @@ export function LaundryTagPreviewGrid({
                     />
                   </svg>
                   {showTokenText ? (
-                    <text x="100" y="103" textAnchor="middle" fontSize="8.5">
+                    <text x="100" y="103" textAnchor="middle" fontSize="9" fontWeight="bold">
                       {truncateTagText(tokenLabel, 30)}
                     </text>
                   ) : null}
