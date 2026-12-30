@@ -129,12 +129,18 @@ export function formatShortTagDate(value?: string | null, timezone?: string): st
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  const tz = timezone || undefined;
-  const day = date.toLocaleDateString("en-GB", { timeZone: tz, day: "numeric" });
-  const month = date.toLocaleDateString("en-GB", { timeZone: tz, month: "short" });
-  const year = date.toLocaleDateString("en-GB", { timeZone: tz, year: "2-digit" });
-  const weekday = date.toLocaleDateString("en-GB", { timeZone: tz, weekday: "short" });
-  return `${day} ${month} ${year} ${weekday}`;
+  const format = (tz?: string) => {
+    const day = date.toLocaleDateString("en-GB", { timeZone: tz, day: "numeric" });
+    const month = date.toLocaleDateString("en-GB", { timeZone: tz, month: "short" });
+    const year = date.toLocaleDateString("en-GB", { timeZone: tz, year: "2-digit" });
+    const weekday = date.toLocaleDateString("en-GB", { timeZone: tz, weekday: "short" });
+    return `${day} ${month} ${year} ${weekday}`;
+  };
+  try {
+    return format(timezone || undefined);
+  } catch {
+    return format(undefined);
+  }
 }
 
 export function truncateTagText(value: string | null | undefined, maxChars: number): string {
@@ -189,6 +195,8 @@ export function buildQrSvgPath(data: string): { path: string; size: number } {
   const qr = QRCode.create(data || " ", { errorCorrectionLevel: "M" });
   const count = qr.modules.size;
   const cells = qr.modules.data;
+  // ISO/IEC 18004 4-module quiet zone so thermal dot bleed never breaks scanning.
+  const quiet = 4;
   let path = "";
   for (let row = 0; row < count; row += 1) {
     let runStart = -1;
@@ -197,15 +205,15 @@ export function buildQrSvgPath(data: string): { path: string; size: number } {
       if (dark && runStart === -1) {
         runStart = col;
       } else if (!dark && runStart !== -1) {
-        path += `M${runStart},${row}h${col - runStart}v1h-${col - runStart}z`;
+        path += `M${runStart + quiet},${row + quiet}h${col - runStart}v1h-${col - runStart}z`;
         runStart = -1;
       }
     }
     if (runStart !== -1) {
-      path += `M${runStart},${row}h${count - runStart}v1h-${count - runStart}z`;
+      path += `M${runStart + quiet},${row + quiet}h${count - runStart}v1h-${count - runStart}z`;
     }
   }
-  return { path, size: count };
+  return { path, size: count + quiet * 2 };
 }
 
 export function normalizeTagFields(

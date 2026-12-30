@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Save, Loader2, Plus, Trash2, Printer, ShieldAlert, Search } from "lucide-react";
-import { LaundryTagPreviewGrid } from "./LaundryTagPrinter";
+import { LaundryTagPreviewGrid, triggerLaundryTagIframePrint, type LaundryTagPrintItem } from "./LaundryTagPrinter";
 import {
   DEFAULT_LAUNDRY_TAG_FIELDS,
   LAUNDRY_TAG_FIELD_OPTIONS,
@@ -501,22 +501,40 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
     );
   }
 
+  const sampleTags: LaundryTagPrintItem[] = [
+    {
+      garmentId: "sample",
+      garmentNumber: "DC-5",
+      orderNumber: "LAU-1042",
+      orderCreatedAt: new Date().toISOString(),
+      promisedReturnAt: new Date(Date.now() + 2 * 86400_000).toISOString(),
+      businessName: "FreshCare Laundry",
+      businessAddress: "MG Road, Indiranagar",
+      customerName: "Rahul Sharma",
+      customerPhone: "98765 43210",
+      customerAddress: "Flat 302, Green Park, Indiranagar",
+      orderNotes: "Handle collar carefully",
+      serviceCode: "DC",
+      sequenceLabel: "DC 5/10",
+      description: "Coat",
+      barcodeToken: "LW-SAMPLE-001",
+      showBarcode: tagCodeType !== "NONE",
+      tagCodeType,
+      tagFields,
+      tagCustomLine: tagCustomLine.trim() || null,
+      timezone,
+      returnMethodLabel: "Home",
+      isUrgent: true,
+      paperWidthMm: Number(tagWidth || 50),
+      paperHeightMm: Number(tagHeight || 30),
+    },
+  ];
+
   const handleTestTagPrint = () => {
     setShowTagTest(true);
-    requestAnimationFrame(() => {
-      const frame = testPrintFrame.current?.contentWindow;
-      const container = testTagPreview.current;
-      if (!frame || !container) return;
-      const w = Number(tagWidth || 50);
-      const h = Number(tagHeight || 30);
-      const page = frame.document;
-      const style = page.createElement("style");
-      style.textContent = `@page { size: ${w}mm ${h}mm; margin: 0 }
-        body { margin: 0 } body > svg { display: block; break-inside: avoid }`;
-      page.head.replaceChildren(style);
-      page.body.replaceChildren(...Array.from(container.children, (el) => el.cloneNode(true)));
-      frame.print();
-    });
+    window.setTimeout(() => {
+      triggerLaundryTagIframePrint(testPrintFrame.current, testTagPreview.current, sampleTags);
+    }, 60);
   };
 
   return (
@@ -1049,7 +1067,7 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+                <label className="block text-xs font-medium text-muted-foreground">
                   Custom text line (optional, max 60 chars)
                 </label>
                 <input
@@ -1091,37 +1109,7 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
             {showTagTest && (
               <div className="rounded-xl border bg-white text-black p-4 space-y-2">
                 <iframe ref={testPrintFrame} title="Sample laundry tag printer" className="absolute h-0 w-0 border-0" />
-                <LaundryTagPreviewGrid
-                  previewRef={testTagPreview}
-                  tags={[
-                    {
-                      garmentId: "sample",
-                      garmentNumber: "DC-5",
-                      orderNumber: "LAU-1042",
-                      orderCreatedAt: new Date().toISOString(),
-                      promisedReturnAt: new Date(Date.now() + 2 * 86400_000).toISOString(),
-                      businessName: "FreshCare Laundry",
-                      businessAddress: "MG Road, Indiranagar",
-                      customerName: "Rahul Sharma",
-                      customerPhone: "98765 43210",
-                      customerAddress: "Flat 302, Green Park, Indiranagar",
-                      orderNotes: "Handle collar carefully",
-                      serviceCode: "DC",
-                      sequenceLabel: "DC 5/10",
-                      description: "Coat",
-                      barcodeToken: "LW-SAMPLE-001",
-                      showBarcode: tagCodeType !== "NONE",
-                      tagCodeType,
-                      tagFields,
-                      tagCustomLine: tagCustomLine.trim() || null,
-                      timezone,
-                      returnMethodLabel: "Home",
-                      isUrgent: true,
-                      paperWidthMm: Number(tagWidth || 50),
-                      paperHeightMm: Number(tagHeight || 30),
-                    },
-                  ]}
-                />
+                <LaundryTagPreviewGrid previewRef={testTagPreview} tags={sampleTags} />
               </div>
             )}
           </div>

@@ -202,7 +202,7 @@ function renderStackedLines(
   return lines.map((line, idx) => {
     const slotHeight = (opts.height * (line.weight ?? 1)) / totalWeight;
     const rawSize = Math.min(line.maxFont * boost, slotHeight * (line.hero ? 0.8 : 0.72));
-    const fontSize = Math.max(minFont, rawSize);
+    const fontSize = Math.min(slotHeight * 0.88, Math.max(minFont, rawSize));
     const baseline = cursor + slotHeight * 0.5 + fontSize * 0.34;
     cursor += slotHeight;
 
@@ -304,7 +304,7 @@ export function LaundryTagPreviewGrid({
               width={`${t.paperWidthMm}mm`}
               height={`${t.paperHeightMm}mm`}
               viewBox="0 0 110 200"
-              preserveAspectRatio="none"
+              preserveAspectRatio="xMidYMid meet"
               className="outline outline-1 outline-gray-300 bg-white rounded-sm"
               aria-label={t.barcodeToken}
             >
@@ -344,7 +344,7 @@ export function LaundryTagPreviewGrid({
               width={`${t.paperWidthMm}mm`}
               height={`${t.paperHeightMm}mm`}
               viewBox="0 0 200 110"
-              preserveAspectRatio="none"
+              preserveAspectRatio="xMidYMid meet"
               className="outline outline-1 outline-gray-300 bg-white rounded-sm"
               aria-label={t.barcodeToken}
             >
@@ -413,7 +413,7 @@ export function LaundryTagPreviewGrid({
                   <svg y="60" width="200" height={showTokenText ? 31 : 40} viewBox="0 0 200 31">
                     <svg
                       ref={(node) => {
-                        if (node) {
+                        if (node && t.barcodeToken) {
                           JsBarcode(node, t.barcodeToken, {
                             format: "CODE128",
                             displayValue: false,
