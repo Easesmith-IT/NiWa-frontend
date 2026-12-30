@@ -51,7 +51,12 @@ interface TagLine {
 
 function collectTagLines(
   t: LaundryTagPrintItem,
-  options: { addressLines: number; addressChars: number; lineChars: number },
+  options: {
+    addressLines: number;
+    addressChars: number;
+    lineChars: number;
+    combineOrderAndService?: boolean;
+  },
 ): TagLine[] {
   const fields = normalizeTagFields(t.tagFields);
   const lines: TagLine[] = [];
@@ -66,40 +71,54 @@ function collectTagLines(
       text: truncateTagText(t.businessName, Math.min(28, options.lineChars)),
       bold: true,
       weight: 1,
-      maxFont: 9.5,
+      maxFont: 10,
     });
   }
 
-  if (fields.has("ORDER_HERO")) {
-    const heroSuffix = fields.has("RETURN_METHOD") ? ` ${returnInitial}` : "";
-    lines.push({
-      text: `${t.orderNumber}${heroSuffix}`,
-      bold: true,
-      hero: true,
-      weight: 1.55,
-      maxFont: 15,
-    });
-  }
+  const hasHero = fields.has("ORDER_HERO");
+  const hasService = fields.has("SERVICE_COUNT");
+  const heroSuffix = fields.has("RETURN_METHOD") ? ` ${returnInitial}` : "";
+  const orderText = `${t.orderNumber}${heroSuffix}`;
 
-  if (fields.has("SERVICE_COUNT")) {
-    const parts = t.sequenceLabel.split(/\s+/);
-    const service = parts[0] || t.serviceCode;
-    const count = parts.slice(1).join(" ");
+  if (hasHero && hasService && options.combineOrderAndService) {
+    // Match the classic spacious 4-row layout so every line stays big and bold.
     lines.push({
-      text: service,
-      rightText: count || undefined,
+      text: `${orderText} · ${t.sequenceLabel}`,
       bold: true,
-      weight: 1,
-      maxFont: 9.5,
+      weight: 1.08,
+      maxFont: 11,
     });
+  } else {
+    if (hasHero) {
+      lines.push({
+        text: orderText,
+        bold: true,
+        hero: true,
+        weight: 1.35,
+        maxFont: 16,
+      });
+    }
+
+    if (hasService) {
+      const parts = t.sequenceLabel.split(/\s+/);
+      const service = parts[0] || t.serviceCode;
+      const count = parts.slice(1).join(" ");
+      lines.push({
+        text: service,
+        rightText: count || undefined,
+        bold: true,
+        weight: 1,
+        maxFont: 10.5,
+      });
+    }
   }
 
   if (fields.has("CUSTOMER_NAME") && t.customerName?.trim()) {
     lines.push({
       text: truncateTagText(t.customerName, options.lineChars),
       bold: true,
-      weight: 1.15,
-      maxFont: 11.5,
+      weight: 1.25,
+      maxFont: 12.5,
     });
   }
 
@@ -107,15 +126,15 @@ function collectTagLines(
     lines.push({
       text: truncateTagText(t.customerPhone, options.lineChars),
       bold: true,
-      weight: 0.9,
-      maxFont: 8.8,
+      weight: 0.95,
+      maxFont: 9.5,
     });
   }
 
   if (fields.has("CUSTOMER_ADDRESS") && t.customerAddress?.trim()) {
     const wrapped = wrapTagText(t.customerAddress, options.addressChars, options.addressLines);
     for (const part of wrapped) {
-      lines.push({ text: part, bold: true, weight: 0.9, maxFont: 8.5 });
+      lines.push({ text: part, bold: true, weight: 0.95, maxFont: 9 });
     }
   }
 
@@ -123,8 +142,8 @@ function collectTagLines(
     lines.push({
       text: `${createdDate}${!fields.has("DUE_DATE") ? urgentSuffix : ""}`,
       bold: true,
-      weight: 0.95,
-      maxFont: 9,
+      weight: 1,
+      maxFont: 9.5,
     });
   }
 
@@ -132,8 +151,8 @@ function collectTagLines(
     lines.push({
       text: truncateTagText(t.description, options.lineChars),
       bold: true,
-      weight: 0.95,
-      maxFont: 9.2,
+      weight: 1,
+      maxFont: 9.8,
     });
   }
 
@@ -142,14 +161,14 @@ function collectTagLines(
       text: `${dueDate}${urgentSuffix}`,
       bold: true,
       weight: 1.05,
-      maxFont: 9.5,
+      maxFont: 10.2,
     });
   } else if (urgentSuffix && !fields.has("ORDER_DATE")) {
     lines.push({
       text: "URGENT",
       bold: true,
-      weight: 0.95,
-      maxFont: 9,
+      weight: 1,
+      maxFont: 10,
     });
   }
 
@@ -157,8 +176,8 @@ function collectTagLines(
     lines.push({
       text: truncateTagText(t.orderNotes, options.lineChars),
       bold: true,
-      weight: 0.85,
-      maxFont: 8.2,
+      weight: 0.9,
+      maxFont: 8.8,
     });
   }
 
@@ -166,8 +185,8 @@ function collectTagLines(
     lines.push({
       text: truncateTagText(t.businessAddress, options.addressChars),
       bold: true,
-      weight: 0.85,
-      maxFont: 8,
+      weight: 0.9,
+      maxFont: 8.5,
     });
   }
 
@@ -175,14 +194,14 @@ function collectTagLines(
     lines.push({
       text: truncateTagText(t.tagCustomLine, options.addressChars),
       bold: true,
-      weight: 0.85,
-      maxFont: 8.2,
+      weight: 0.9,
+      maxFont: 8.8,
     });
   }
 
   // Ensure tag is never completely blank even if all fields are unchecked
   if (lines.length === 0) {
-    lines.push({ text: tokenLabel, bold: true, weight: 1, maxFont: 10 });
+    lines.push({ text: tokenLabel, bold: true, weight: 1, maxFont: 11 });
   }
 
   return lines;
@@ -207,8 +226,8 @@ function renderStackedLines(
 
   return lines.map((line, idx) => {
     const slotHeight = (opts.height * (line.weight ?? 1)) / totalWeight;
-    const rawSize = Math.min(line.maxFont * boost, slotHeight * (line.hero ? 0.8 : 0.72));
-    const fontSize = Math.min(slotHeight * 0.88, Math.max(minFont, rawSize));
+    const rawSize = Math.min(line.maxFont * boost, slotHeight * (line.hero ? 0.9 : 0.86));
+    const fontSize = Math.min(slotHeight * 0.9, Math.max(minFont, rawSize));
     const baseline = cursor + slotHeight * 0.5 + fontSize * 0.34;
     cursor += slotHeight;
 
@@ -380,6 +399,7 @@ export function LaundryTagPreviewGrid({
           addressLines: 1,
           addressChars: 34,
           lineChars: 28,
+          combineOrderAndService: true,
         });
 
         return (
@@ -401,14 +421,14 @@ export function LaundryTagPreviewGrid({
                 <>
                   {renderStackedLines(lines, {
                     x: 4,
-                    yStart: 3,
+                    yStart: 2,
                     width: 192,
-                    height: 55,
+                    height: 59,
                     align: "center",
-                    minFont: 6.5,
+                    minFont: 7.5,
                     scaleBoost: 1,
                   })}
-                  <svg y="60" width="200" height={showTokenText ? 31 : 40} viewBox="0 0 200 31" shapeRendering="crispEdges">
+                  <svg y="63" width="200" height={showTokenText ? 28 : 37} viewBox="0 0 200 28" shapeRendering="crispEdges">
                     <svg
                       ref={(node) => {
                         if (node && t.barcodeToken) {
@@ -416,7 +436,7 @@ export function LaundryTagPreviewGrid({
                             format: "CODE128",
                             displayValue: false,
                             width: 1,
-                            height: 31,
+                            height: 28,
                             margin: 0,
                             marginLeft: 16,
                             marginRight: 16,
@@ -429,7 +449,7 @@ export function LaundryTagPreviewGrid({
                     />
                   </svg>
                   {showTokenText ? (
-                    <text x="100" y="103" textAnchor="middle" fontSize="9" fontWeight="bold">
+                    <text x="100" y="103" textAnchor="middle" fontSize="9.5" fontWeight="bold">
                       {truncateTagText(tokenLabel, 30)}
                     </text>
                   ) : null}
@@ -437,12 +457,12 @@ export function LaundryTagPreviewGrid({
               ) : (
                 renderStackedLines(lines, {
                   x: 6,
-                  yStart: 6,
+                  yStart: 5,
                   width: 188,
-                  height: 98,
+                  height: 100,
                   align: "center",
-                  minFont: 7,
-                  scaleBoost: 1.25,
+                  minFont: 8.5,
+                  scaleBoost: 1.3,
                 })
               )}
             </g>
