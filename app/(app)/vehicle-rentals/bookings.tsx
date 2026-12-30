@@ -1,6 +1,7 @@
 "use client";
 
 import { Inspection } from "./inspection";
+import { CalendarCheck, CalendarPlus, CircleCheck, CircleX, KeyRound, MessageSquare } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "lib/api/api-client";
@@ -58,6 +59,9 @@ export function Bookings({
   const [day, setDay] = useState(() => local(new Date()).slice(0, 10));
   const [editing, setEditing] = useState<Booking | null>();
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("");
+  const [status, setStatus] = useState("");
+  const [dates, setDates] = useState({start: "", end: ""});
   const [review, setReview] = useState<{ price: Price; payload: object }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -107,10 +111,25 @@ export function Bookings({
     enabled: editing !== undefined,
   });
   const [requested, setRequested] = useState<string>();
+  const available = useQuery({
+    queryKey: ["rental-free", workspace, dates.start, dates.end],
+    enabled: editing === null && !!dates.start && dates.end > dates.start,
+    queryFn: async () => (await apiClient.get<{data: {_id: string; registration: string}[]}>(
+      "/vehicle-rentals/availability", {params: {
+        start: new Date(dates.start).toISOString(), end: new Date(dates.end).toISOString(),
+      }})).data.data,
+  });
+  const rows = calendar.data?.filter(b => (!status || b.status === status) &&
+    [b.registration, b.customer, b.customerPhone].some(value => value?.toLowerCase().includes(filter.trim().toLowerCase())));
+  const priority = (b: Booking) => b.status === "OUT" && Date.parse(b.end) <= Date.now() ? 0
+    : b.requests?.some(r => r.status === "pending") ? 1 : ["CONFIRMED", "OUT"].includes(b.status) ? 2 : 3;
+  const next = (b: Booking) => Date.parse(b.status === "OUT" ? b.end : b.start);
+  rows?.sort((a,b) => priority(a) - priority(b) || next(a) - next(b));
   const proposal = editing?.requests?.find(r => r.requestId === requested);
   const rescheduling = editing?.status === "OUT" && !requested;
   function open(row?: Booking | null, customerRequestId?: string) {
     setRequested(customerRequestId);
+    setDates({start: "", end: ""});
     setEditing(row);
     setReview(undefined);
     setError("");
@@ -186,6 +205,8 @@ export function Bookings({
           : cancel ? { action: "cancel", change, requestId } : review!.payload,
       );
       setDay(local(new Date(saved.data.data.start)).slice(0, 10));
+      setStatus("");
+      setFilter("");
       open();
       onChange();
       await calendar.refetch();
@@ -216,8 +237,16 @@ export function Bookings({
           onChange={(e) => setDay(e.target.value)}
         />
         <button className={button} disabled={busy} onClick={() => open(null)}>
-          New booking
+          <CalendarPlus aria-hidden />New booking
         </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <input className="min-w-0 flex-1 rounded-lg border p-3" type="search" aria-label="Search bookings"
+          placeholder="Name, phone or registration" value={filter} onChange={e => setFilter(e.target.value)} />
+        <select className="rounded-lg border p-3" aria-label="Booking status" value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="">All bookings</option><option value="CONFIRMED">Confirmed</option>
+          <option value="OUT">With customer</option><option value="RETURNED">Returned</option><option value="CANCELLED">Cancelled</option>
+        </select>
       </div>
       {process.env.NODE_ENV !== "production" && <HistoryUpload key={workspace} button={button} />}
       {process.env.NODE_ENV !== "production" && <details onToggle={e => {
@@ -245,9 +274,13 @@ export function Bookings({
       {!calendar.data?.length && calendar.isSuccess && (
         <p>No bookings this day.</p>
       )}
-      {calendar.data?.map((b) => (
+      {!!calendar.data?.length && !rows?.length && <p>No bookings match these filters.</p>}
+      {rows?.map((b) => (
         <article key={b._id} className="rounded-lg border p-3">
-          <strong>
+          {priority(b) === 0 && <p className="font-semibold text-red-700">Return overdue</p>}
+          <strong className="flex items-center gap-2">
+            {b.status === "OUT" ? <KeyRound aria-hidden /> : b.status === "RETURNED" ? <CircleCheck aria-hidden /> :
+              b.status === "CANCELLED" ? <CircleX aria-hidden /> : <CalendarCheck aria-hidden />}
             {b.customer} · {b.registration} ·{" "}
             {b.status === "CANCELLED"
               ? "Cancelled"
@@ -299,9 +332,9 @@ export function Bookings({
           )}
           {b.requests?.filter(r => r.status === "pending").map(r => (
             <div key={r.requestId} className="my-2 rounded-lg bg-amber-50 p-3 text-slate-900">
-              <p>Customer wants to {r.action} · {r.reason}</p>
+              <p className="flex items-center gap-2"><MessageSquare aria-hidden />Customer wants to {r.action} · {r.reason}</p>
               <p>{r.start && when(r.start)} {r.end && "until " + when(r.end)}</p>
-              <button className="mr-4 underline" onClick={() => open({
+              <button className={button + " mr-4 min-h-12"} onClick={() => open({
                 ...b, start: r.start ?? b.start, end: r.end ?? b.end,
               }, r.requestId)}>Review request</button>
               <button className="underline" onClick={async () => {
@@ -339,6 +372,41 @@ export function Bookings({
             <legend>
               {rescheduling ? "Reschedule collection · Price unchanged" : editing ? "Change booking" : "New booking"} · device time
             </legend>
+            {!rescheduling && proposal?.action !== "cancel" && <>
+            {(["start", "end"] as const).map((key) => (
+              <label key={key}>
+                {key === "start" ? "Pickup" : "Return"}
+                <input
+                  required
+                  type="datetime-local"
+                  name={key}
+                  onChange={e => setDates(current => ({ ...current, [key]: e.target.value }))}
+                  readOnly={!!requested}
+                  defaultValue={
+                    editing ? local(new Date(editing[key])) : undefined
+                  }
+                />
+              </label>
+            ))}
+            <label>
+              Vehicle
+              {proposal?.action === "extend" ? <><input type="hidden" name="vehicle" value={editing?.vehicleId} /> {editing?.registration}</> :
+              <select required name="vehicle" defaultValue={editing?.vehicleId}>
+                <option value="">Choose vehicle</option>
+                {(available.data ?? fleet.data)?.map((v) => (
+                  <option key={v._id} value={v._id}>
+                    {v.registration}
+                  </option>
+                ))}
+              </select>}
+            </label>
+            {editing === null && dates.end && dates.start && <p role="status">
+              {dates.end <= dates.start ? "Choose a return after pickup." : available.isFetching ? "Checking available vehicles…"
+                : available.isError ? "Could not check availability. Review price to check again."
+                : available.data?.length ? "Showing available vehicles. Availability is checked again when you confirm."
+                : "No vehicles available. Try another time."}
+            </p>}
+            </>}
             {!editing && (
               <>
                 <label>
@@ -361,33 +429,6 @@ export function Bookings({
                 </label>
               </>
             )}
-            {!rescheduling && proposal?.action !== "cancel" && <>
-            <label>
-              Vehicle
-              <select required name="vehicle" defaultValue={editing?.vehicleId}>
-                <option value="">Choose vehicle</option>
-                {fleet.data?.map((v) => (
-                  <option key={v._id} value={v._id}>
-                    {v.registration}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {(["start", "end"] as const).map((key) => (
-              <label key={key}>
-                {key === "start" ? "Pickup" : "Return"}
-                <input
-                  required
-                  type="datetime-local"
-                  name={key}
-                  readOnly={!!requested}
-                  defaultValue={
-                    editing ? local(new Date(editing[key])) : undefined
-                  }
-                />
-              </label>
-            ))}
-            </>}
             {(["delivery", "returnVisit"] as const).map((key) => {
               if (proposal?.action === "cancel") return null;
               if (editing?.status === "OUT" && key === "delivery") return null;
@@ -398,7 +439,7 @@ export function Bookings({
                     <input
                       type="checkbox"
                       checked={legs[key]}
-                      disabled={rescheduling}
+                      disabled={rescheduling || proposal?.action === "extend"}
                       onChange={(e) =>
                         setLegs({ ...legs, [key]: e.target.checked })
                       }
@@ -479,13 +520,14 @@ export function Bookings({
                   Total {symbol}
                   {review.price.total}
                 </strong>
+                <p>Rental charges {symbol}{review.price.total - review.price.deposit} · Refundable deposit {symbol}{review.price.deposit}</p>
                 <p>{review.price.terms}</p>
                 {review.price.due !== undefined && <p>Rent and fees still due {symbol}{review.price.due}</p>}
               </div>
             )}
             {error && <p role="alert">{error}</p>}
             {proposal?.action !== "cancel" && <button className={button} type="submit">
-              {rescheduling ? "Save collection" : review ? "Confirm booking" : "Review price"}
+              {rescheduling ? "Save collection" : review ? proposal ? "Approve request" : "Confirm booking" : "Review price"}
             </button>}
             {editing && !rescheduling && (!proposal || proposal.action === "cancel") && (
               <button type="submit" value="cancel" className="text-red-700">
@@ -527,7 +569,7 @@ function Settlement({booking, workspace, button}: {booking: Booking; workspace: 
   const {symbol} = useWorkspaceDefaultCurrency();
   const path = endpoint + "/" + booking._id + "/settlement";
   const history = useQuery({
-    queryKey: ["rental-money", workspace, booking._id],
+    queryKey: ["rental-money", workspace, booking._id, booking.status, booking.total],
     enabled: open,
     queryFn: async () => (await apiClient.get<{ data: Receipt[]; bill: number; targets: string[]; canReview: boolean; canInvoice: boolean; totals: {advance: number; deposit: number; pending: number} }>(path)).data,
   });

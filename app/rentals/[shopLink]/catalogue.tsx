@@ -71,6 +71,7 @@ export default function Catalogue({ endpoint }: { endpoint: string }) {
             <p>₹{m.dailyRate} per started 24 hours · ₹{m.deposit} refundable deposit</p>
             {dates && !edited && (m.available ? <>
               <p>Rent ₹{m.rent} · Total with deposit ₹{m.total}</p>
+              <p className="text-sm">Sending a message does not reserve a vehicle. Wait for the shop to confirm.</p>
               <a className="inline-block rounded-lg bg-emerald-800 px-4 py-3 font-medium text-white"
                 href={"https://wa.me/" + shop.whatsappNumber + "?text=" + encodeURIComponent(
                   "I would like to rent " + m.name + " from " + new Date(dates.start).toISOString() + " to " + new Date(dates.end).toISOString() + ". Please confirm availability."

@@ -55,9 +55,21 @@ import { queryKeys } from "../../../lib/api/query-keys";
 import { getInvoices, getPayments, getSalesOrders } from "../../../lib/api/sales-api";
 import { useWorkspaceDefaultCurrency } from "../../../lib/workspace/use-workspace-currency";
 import { useWorkspaceExperience } from "../../../lib/workspace/use-workspace-experience";
+import { RentalToday } from "../vehicle-rentals/rental-today";
 import { useWorkspace } from "../../../lib/workspace/workspace-context";
 
 export default function TodayPage() {
+  const experience = useWorkspaceExperience();
+  if (experience.onboarding?.businessTypeId === "vehicle_rentals") {
+    const id = experience.activeWorkspaceId;
+    if (!id || !experience.modulesConfirmed || !experience.isModuleEnabled("vehicle_rentals"))
+      return <p>Rental work is unavailable.</p>;
+    return <RentalToday key={id} workspace={id} canBook={experience.canBook} />;
+  }
+  return <StandardToday experience={experience} />;
+}
+
+function StandardToday({ experience }: { experience: ReturnType<typeof useWorkspaceExperience> }) {
   const { activeWorkspaceId, activeMembership } = useWorkspace();
   const { symbol } = useWorkspaceDefaultCurrency();
   const {
@@ -78,7 +90,7 @@ export default function TodayPage() {
     primaryActionLabel,
     primaryActionHref,
     unsupportedWorkflow,
-  } = useWorkspaceExperience();
+  } = experience;
 
   const [period, setPeriod] = useState<DashboardPeriod>("month");
   const [customStart, setCustomStart] = useState<string>("");
