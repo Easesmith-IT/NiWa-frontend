@@ -543,6 +543,13 @@ export interface AddCustomerPastDueInput {
   idempotencyKey?: string | null;
 }
 
+export async function getPastDueStatus(): Promise<{ hasWorkspaceOpeningAr: boolean }> {
+  const res = await apiClient.get<{ success: boolean; data: { hasWorkspaceOpeningAr: boolean } }>(
+    "/api/sales/invoices/past-due/status"
+  );
+  return res.data.data;
+}
+
 export async function addCustomerPastDue(data: AddCustomerPastDueInput): Promise<InvoiceItem> {
   const res = await apiClient.post<{ success: boolean; data: InvoiceItem }>(
     "/api/sales/invoices/past-due",

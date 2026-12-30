@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X, Loader2 } from "lucide-react";
 import {
   addCustomerPastDue,
   collectCustomerMoney,
+  getPastDueStatus,
   type PaymentMethod,
 } from "lib/api/sales-api";
 
@@ -34,11 +35,29 @@ export function AddPastDueModal({
   const [showDate, setShowDate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [idempotencyKey] = useState(() =>
+  const [hasOpeningArWarning, setHasOpeningArWarning] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
     typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(36).slice(2)}`
   );
+
+  useEffect(() => {
+    if (!open) return;
+    setAmount("");
+    setReason("");
+    setDueDate("");
+    setShowDate(false);
+    setError(null);
+    setIdempotencyKey(
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
+    getPastDueStatus()
+      .then((res) => setHasOpeningArWarning(Boolean(res?.hasWorkspaceOpeningAr)))
+      .catch(() => setHasOpeningArWarning(false));
+  }, [open]);
 
   if (!open) return null;
 
@@ -147,6 +166,12 @@ export function AddPastDueModal({
             </div>
           )}
 
+          {hasOpeningArWarning && (
+            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+              Note: An opening balance for customers already exists in Finance. Make sure this amount isn&apos;t counted twice.
+            </p>
+          )}
+
           {error && (
             <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-md px-2.5 py-1.5">
               {error}
@@ -197,11 +222,24 @@ export function CollectMoneyModal({
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [idempotencyKey] = useState(() =>
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
     typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(36).slice(2)}`
   );
+
+  useEffect(() => {
+    if (!open) return;
+    setAmount(totalPending > 0 ? String(totalPending) : "");
+    setMethod("CASH");
+    setNotes("");
+    setError(null);
+    setIdempotencyKey(
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
+  }, [open, totalPending]);
 
   if (!open) return null;
 
@@ -247,7 +285,7 @@ export function CollectMoneyModal({
               Collect Money
             </h3>
             <p className="text-xs text-neutral-500">
-              {customerName} · Pending: ₹{totalPending.toLocaleString("en-IN")}
+              {customerName} · Pending: {currency && currency !== "INR" ? `${currency} ` : "₹"}{totalPending.toLocaleString("en-IN")}
             </p>
           </div>
           <button
@@ -292,8 +330,8 @@ export function CollectMoneyModal({
               <option value="CASH">Cash</option>
               <option value="UPI">UPI</option>
               <option value="BANK_TRANSFER">Bank Transfer</option>
-              <option value="CARD">Card</option>
-              <option value="CHEQUE">Cheque</option>
+              <option value="CREDIT_CARD">Credit Card</option>
+              <option value="DEBIT_CARD">Debit Card</option>
               <option value="OTHER">Other</option>
             </select>
           </div>

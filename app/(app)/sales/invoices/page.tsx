@@ -132,6 +132,7 @@ export default function InvoicesPage() {
   const [invoiceDueDate, setInvoiceDueDate] = useState<string>("");
   const [invoiceCurrency, setInvoiceCurrency] = useState<string>("INR");
   const [invoiceNotes, setInvoiceNotes] = useState<string>("");
+  const [invoiceShowPreviousDue, setInvoiceShowPreviousDue] = useState<boolean>(false);
   const [invoiceLines, setInvoiceLines] = useState<
     Array<{
       lineType?: "CATALOG" | "SERVICE";
@@ -363,6 +364,7 @@ export default function InvoicesPage() {
     setInvoiceCurrency(invoiceSettings?.defaultCurrency || "INR");
     setInvoiceNotes("");
     setInvoiceLines([]);
+    setInvoiceShowPreviousDue(false);
     setServiceDesc("");
     setServiceUnit("SERVICE");
     setServiceQty("1");
@@ -736,8 +738,15 @@ export default function InvoicesPage() {
                           </button>
                         )}
                         <button
-                          onClick={(e) => {
+                          onClick={async (e) => {
                             e.stopPropagation();
+                            if (inv.showPreviousDue) {
+                              try {
+                                const full = await getInvoice(inv._id);
+                                setPreviewInvoice(full);
+                                return;
+                              } catch {}
+                            }
                             setPreviewInvoice(inv);
                           }}
                           title="Print / PDF Preview"
@@ -1066,7 +1075,7 @@ export default function InvoicesPage() {
                         onChange={async (e) => {
                           try {
                             await updateInvoiceShowPreviousDue(activeInvoice._id, e.target.checked);
-                            queryClient.invalidateQueries({ queryKey: ["invoice", activeInvoice._id] });
+                            queryClient.invalidateQueries({ queryKey: ["invoices", activeInvoice._id] });
                             queryClient.invalidateQueries({ queryKey: ["invoices"] });
                           } catch (err: any) {
                             setActionError(err?.response?.data?.error?.message || "Failed to update option");
@@ -1553,6 +1562,18 @@ export default function InvoicesPage() {
               </div>
             )}
 
+            <label className="flex items-center justify-between px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800/40 cursor-pointer text-xs">
+              <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                Show old due on this bill
+              </span>
+              <input
+                type="checkbox"
+                checked={invoiceShowPreviousDue}
+                onChange={(e) => setInvoiceShowPreviousDue(e.target.checked)}
+                className="h-4 w-4 accent-emerald-600 rounded"
+              />
+            </label>
+
             <div className="flex justify-end gap-2 pt-2 border-t border-neutral-200 dark:border-neutral-800">
               <button
                 type="button"
@@ -1570,6 +1591,7 @@ export default function InvoicesPage() {
                     customerId: selectedCustomerId,
                     dueDate: invoiceDueDate || null,
                     notes: invoiceNotes || null,
+                    showPreviousDue: invoiceShowPreviousDue,
                     currency: invoiceCurrency,
                     discount: billDiscount && billDiscount.value > 0 ? billDiscount : null,
                     discountReason: billDiscountReason.trim() || null,
@@ -1608,13 +1630,17 @@ export default function InvoicesPage() {
       {isCancelModalOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white dark:bg-neutral-900 rounded-2xl max-w-md w-full p-6 shadow-xl border border-neutral-200 dark:border-neutral-800 space-y-4">
-            <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100">Void Invoice</h3>
+            <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
+              {activeInvoice?.invoiceKind === "OPENING_BALANCE" ? "Remove Old Due" : "Void Invoice"}
+            </h3>
             <p className="text-xs text-neutral-500">
-              Are you sure you want to void this invoice? This will invalidate the billing document.
+              {activeInvoice?.invoiceKind === "OPENING_BALANCE"
+                ? "Are you sure you want to remove this past due? This cannot be undone."
+                : "Are you sure you want to void this invoice? This will invalidate the billing document."}
             </p>
             <div>
               <label className="text-xs font-semibold text-neutral-700 dark:text-neutral-300 block mb-1">
-                Void Reason
+                {activeInvoice?.invoiceKind === "OPENING_BALANCE" ? "Reason (optional)" : "Void Reason"}
               </label>
               <input
                 type="text"
@@ -1640,7 +1666,13 @@ export default function InvoicesPage() {
                 disabled={cancelInvoiceMutation.isPending}
                 className="px-3 py-1.5 text-xs font-medium rounded-lg bg-red-600 hover:bg-red-700 text-white disabled:opacity-50"
               >
-                {cancelInvoiceMutation.isPending ? "Voiding..." : "Confirm Void"}
+                {cancelInvoiceMutation.isPending
+                  ? activeInvoice?.invoiceKind === "OPENING_BALANCE"
+                    ? "Removing..."
+                    : "Voiding..."
+                  : activeInvoice?.invoiceKind === "OPENING_BALANCE"
+                    ? "Confirm Remove"
+                    : "Confirm Void"}
               </button>
             </div>
           </div>
@@ -1825,7 +1857,7 @@ export default function InvoicesPage() {
           setPreviewInvoice(updated);
           queryClient.invalidateQueries({ queryKey: queryKeys.invoices });
           if (selectedInvoiceId) {
-            queryClient.invalidateQueries({ queryKey: ["invoice", selectedInvoiceId] });
+            queryClient.invalidateQueries({ queryKey: ["invoices", selectedInvoiceId] });
           }
         }}
         businessInfo={businessInfo}

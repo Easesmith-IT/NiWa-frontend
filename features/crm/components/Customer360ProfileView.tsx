@@ -521,7 +521,7 @@ export function Customer360ProfileView({
                         return (
                           <div
                             key={inv._id}
-                            onClick={() => onNavigate("/sales/invoices")}
+                            onClick={() => onNavigate(`/sales/invoices?invoiceId=${inv._id}`)}
                             className="cursor-pointer flex items-center justify-between rounded-lg border border-[#E4E4E7] p-3 hover:bg-[#FAFAFA] dark:border-[#282B2E] dark:hover:bg-[#1D2022]"
                           >
                             <div>
@@ -740,6 +740,7 @@ export function Customer360ProfileView({
           customerType={customerTypeUpper}
           customerId={String(record._id)}
           customerName={displayName}
+          currency={(sales?.summary as any)?.currency || "INR"}
         />
       )}
 
@@ -752,6 +753,7 @@ export function Customer360ProfileView({
           customerId={String(record._id)}
           customerName={displayName}
           totalPending={Number(sales?.summary?.balanceDue || 0)}
+          currency={(sales?.summary as any)?.currency || "INR"}
         />
       )}
     </div>
