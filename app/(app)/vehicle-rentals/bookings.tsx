@@ -84,10 +84,10 @@ export function Bookings({
       const end = new Date(start);
       end.setDate(end.getDate() + 1);
       return (
-        await apiClient.get<{ data: Booking[] }>(endpoint, {
+        await apiClient.get<{ data: Booking[]; pilot: boolean; canImportHistory: boolean; canSettle: boolean; canUploadEvidence: boolean }>(endpoint, {
           params: { start: start.toISOString(), end: end.toISOString() },
         })
-      ).data.data;
+      ).data;
     },
   });
   const contacts = useQuery({
@@ -119,7 +119,7 @@ export function Bookings({
         start: new Date(dates.start).toISOString(), end: new Date(dates.end).toISOString(),
       }})).data.data,
   });
-  const rows = calendar.data?.filter(b => (!status || b.status === status) &&
+  const rows = calendar.data?.data.filter(b => (!status || b.status === status) &&
     [b.registration, b.customer, b.customerPhone].some(value => value?.toLowerCase().includes(filter.trim().toLowerCase())));
   const priority = (b: Booking) => b.status === "OUT" && Date.parse(b.end) <= Date.now() ? 0
     : b.requests?.some(r => r.status === "pending") ? 1 : ["CONFIRMED", "OUT"].includes(b.status) ? 2 : 3;
@@ -248,8 +248,8 @@ export function Bookings({
           <option value="OUT">With customer</option><option value="RETURNED">Returned</option><option value="CANCELLED">Cancelled</option>
         </select>
       </div>
-      {process.env.NODE_ENV !== "production" && <HistoryUpload key={workspace} button={button} />}
-      {process.env.NODE_ENV !== "production" && <details onToggle={e => {
+      {calendar.data?.canImportHistory && (process.env.NODE_ENV !== "production" || !calendar.data.pilot) && <HistoryUpload key={workspace} button={button} />}
+      {calendar.data?.canSettle && (process.env.NODE_ENV !== "production" || !calendar.data.pilot) && <details onToggle={e => {
         if (e.currentTarget.open) void close.refetch();
       }}>
         <summary className="cursor-pointer">Day close</summary>
@@ -271,10 +271,10 @@ export function Bookings({
           <button onClick={() => calendar.refetch()}>Try again</button>
         </p>
       )}
-      {!calendar.data?.length && calendar.isSuccess && (
+      {!calendar.data?.data.length && calendar.isSuccess && (
         <p>No bookings this day.</p>
       )}
-      {!!calendar.data?.length && !rows?.length && <p>No bookings match these filters.</p>}
+      {!!calendar.data?.data.length && !rows?.length && <p>No bookings match these filters.</p>}
       {rows?.map((b) => (
         <article key={b._id} className="rounded-lg border p-3">
           {priority(b) === 0 && <p className="font-semibold text-red-700">Return overdue</p>}
@@ -315,7 +315,7 @@ export function Bookings({
               View or change
             </button>
           )}
-          {process.env.NODE_ENV !== "production" && b.customerPhone && (
+          {b.customerPhone && (
             <details>
               <summary className="cursor-pointer">Customer access · {b.confirmedPhone ? "Confirmed" : "Needs review"}</summary>
               <p>Check that {b.customerPhone} belongs to this customer before sharing their rental history.</p>
@@ -347,9 +347,11 @@ export function Bookings({
               }}>Decline</button>
             </div>
           ))}
-          {b.canSettle && <Settlement booking={b} workspace={workspace} button={button} />}
+          {b.canSettle && <Settlement booking={b} workspace={workspace} button={button} pilot={calendar.data?.pilot === true} />}
           {b.status !== "CANCELLED" && (
             <Inspection
+              enabled={calendar.data?.canUploadEvidence === true}
+              pilot={calendar.data?.pilot === true}
               key={b._id + b.status}
               booking={b}
               panel={panel}
@@ -561,7 +563,7 @@ type Receipt = {
   reference?: string;
 };
 
-function Settlement({booking, workspace, button}: {booking: Booking; workspace: string; button: string}) {
+function Settlement({booking, workspace, button, pilot}: {booking: Booking; workspace: string; button: string; pilot: boolean}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -640,7 +642,7 @@ function Settlement({booking, workspace, button}: {booking: Booking; workspace: 
             {history.data.targets.map(target => <option key={target} value={target}>{target === "PERSON" ? "Person" : "Company"}</option>)}
           </select></label>
           <label>Shop tax code<input name="taxCode" /></label>
-          <label><input type="checkbox" name="noTax" /> No tax on this synthetic test bill</label>
+          {pilot && <label><input type="checkbox" name="noTax" /> No tax on this synthetic test bill</label>}
           <label><input type="checkbox" required /> I checked the incident and approve this separate invoice</label>
           <button className={button}>Issue fine invoice</button>
         </form>
@@ -675,7 +677,7 @@ function Settlement({booking, workspace, button}: {booking: Booking; workspace: 
               {history.data.targets.map(target => <option key={target} value={target}>{target === "PERSON" ? "Person" : "Company"}</option>)}
             </select></label>
             <label>Shop tax code<input name="taxCode" /></label>
-            <label><input type="checkbox" name="noTax" /> No tax on this synthetic test bill</label>
+            {pilot && <label><input type="checkbox" name="noTax" /> No tax on this synthetic test bill</label>}
             <label>Deposit to apply<input required type="number" min="0" step="0.01" name="apply" /></label>
             <label><input type="checkbox" required /> I approve applying held funds and issuing this invoice</label>
             <button className={button}>Issue invoice</button>

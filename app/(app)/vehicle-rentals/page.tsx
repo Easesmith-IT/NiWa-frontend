@@ -127,13 +127,15 @@ function Fleet({
     enabled: manage,
     queryFn: async () => {
       const [settings, vehicles, locations, products] = await Promise.all([
-        apiClient.get<{ data: Settings | null }>(base + "/settings"),
+        apiClient.get<{ data: Settings | null; canPublish: boolean; pilot: boolean }>(base + "/settings"),
         apiClient.get<{ data: Vehicle[] }>(base + "/vehicles"),
         activePages(getLocations),
         activePages(productsApi.getProducts),
       ]);
       return {
         settings: settings.data.data,
+        canPublish: settings.data.canPublish,
+        pilot: settings.data.pilot,
         vehicles: vehicles.data.data,
         locations,
         products,
@@ -498,10 +500,10 @@ function Fleet({
             </button>
           </form>
           </>}
-          {settings && process.env.NODE_ENV !== "production" && (
+          {settings && setup.data.canPublish && (
             <details className="rounded-xl border p-4">
               <summary className="cursor-pointer font-semibold">
-                Customer page · {settings.published ? "Visible locally" : "Hidden"}
+                Customer page · {settings.published ? setup.data.pilot ? "Visible locally" : "Published" : "Hidden"}
               </summary>
               <form name="publication" className={panel} onSubmit={submit} key={settings.shopLink}>
                 <label>Shop name<input name="shopName" required defaultValue={settings.shopName} /></label>
@@ -517,7 +519,7 @@ function Fleet({
                       defaultChecked={settings.publishedProductIds?.includes(r.productId)} />{modelName(r.productId)}
                   </label>)}
                 </fieldset>
-                <button disabled={busy} className={button}>{settings.published ? "Update page" : "Publish locally"}</button>
+                <button disabled={busy} className={button}>{settings.published ? "Update page" : setup.data.pilot ? "Publish locally" : "Publish customer page"}</button>
                 {settings.published && <>
                   <a href={"/rentals/" + settings.shopLink} target="_blank" rel="noopener noreferrer" className="underline">View customer page</a>
                   <button disabled={busy} name="hide" formNoValidate className="underline">Hide page</button>

@@ -17,12 +17,15 @@ type Booking = {
 type Evidence = { _id: string; kind: string; mime: string; expiresAt?: string };
 
 export function Inspection({
+  enabled, pilot,
   booking,
   refresh,
   panel,
   button,
 }: {
   booking: Booking;
+  enabled: boolean;
+  pilot: boolean;
   refresh: () => Promise<void>;
   panel: string;
   button: string;
@@ -107,14 +110,14 @@ export function Inspection({
           : "Inspection records"}
       </summary>
       {active &&
-        (doorstep ? (
+        (!enabled ? <p>Inspection uploads are not enabled. Contact the shop owner before transferring the vehicle.</p> : doorstep ? (
           <p>
             The assigned staff member can complete this visit in the NiWa app.
           </p>
         ) : (
           <form onSubmit={submit} className="mt-3">
             <fieldset disabled={busy} className={panel}>
-              <legend>Pilot only · use test files up to 5 MB each</legend>
+              <legend>{pilot ? "Pilot only · use test files up to 5 MB each" : "Use files up to 5 MB each"}</legend>
               {pickup && (
                 <>
                   <label>
