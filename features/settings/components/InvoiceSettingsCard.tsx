@@ -247,6 +247,9 @@ export const InvoiceSettingsCard: React.FC = () => {
     key: K,
     value: InvoiceDesignConfig[K]
   ) => {
+    if (key === "accentColor" && typeof value === "string" && /^#[0-9A-Fa-f]{6}$/.test(value)) {
+      setSaveError((prev) => (prev === "Enter a valid color like #059669" ? null : prev));
+    }
     setFormData((prev) => ({
       ...prev,
       design: { ...DEFAULT_INVOICE_DESIGN, ...(prev.design || {}), [key]: value },
@@ -833,14 +836,14 @@ export const InvoiceSettingsCard: React.FC = () => {
             <div className="space-y-5">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <label className="block text-xs font-medium text-foreground">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <label className="block text-xs font-medium text-foreground whitespace-nowrap">
                       Brand Accent Color
                     </label>
                     <button
                       type="button"
                       onClick={() => updateDesign("accentColor", DEFAULT_INVOICE_DESIGN.accentColor)}
-                      className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline cursor-pointer"
+                      className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline cursor-pointer whitespace-nowrap"
                     >
                       Reset to default
                     </button>
@@ -977,7 +980,7 @@ export const InvoiceSettingsCard: React.FC = () => {
             <span className="font-mono text-[11px]">{designState.paperSize}</span>
           </div>
           <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-950/60 p-3 overflow-hidden">
-            <div className="origin-top-left scale-[0.54] sm:scale-[0.62] xl:scale-[0.52] w-[185%] sm:w-[161%] xl:w-[192%] -mb-[44%] sm:-mb-[36%] xl:-mb-[46%] pointer-events-none select-none">
+            <div className="origin-top-left scale-[0.54] sm:scale-[0.62] xl:scale-[0.42] w-[185%] sm:w-[161%] xl:w-[238%] -mb-[44%] sm:-mb-[36%] xl:-mb-[58%] pointer-events-none select-none">
               <InvoiceDocumentView
                 invoice={previewInvoice}
                 businessInfo={previewProps.businessInfo}
