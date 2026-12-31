@@ -17,13 +17,15 @@ type Booking = {
 type Evidence = { _id: string; kind: string; mime: string; expiresAt?: string };
 
 export function Inspection({
-  enabled, pilot,
+  enabled, pilot, reviewers, defaultReviewerId,
   booking,
   refresh,
   panel,
   button,
 }: {
   booking: Booking;
+  reviewers?: { _id: string; name: string }[];
+  defaultReviewerId?: string;
   enabled: boolean;
   pilot: boolean;
   refresh: () => Promise<void>;
@@ -90,6 +92,7 @@ export function Inspection({
         accessories: form.get("accessories"),
         notes: form.get("notes"),
         safe: form.get("safety") === "safe",
+        ...(!pickup && form.has("reviewerId") && { reviewerId: form.get("reviewerId") }),
         ...(pickup
           ? {
               verified: form.has("verified"),
@@ -185,6 +188,13 @@ export function Inspection({
                   )}
                 </select>
               </label>
+              {!pickup && reviewers && <label>
+                Who will check challans?
+                <select name="reviewerId" required defaultValue={defaultReviewerId ?? ""}>
+                  <option value="">{reviewers.length ? "Choose a manager" : "No eligible manager. Contact the owner."}</option>
+                  {reviewers.map(u => <option key={u._id} value={u._id}>{u.name}</option>)}
+                </select>
+              </label>}
               <button className={button}>
                 {busy
                   ? "Saving..."

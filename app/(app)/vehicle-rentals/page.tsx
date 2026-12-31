@@ -1,5 +1,6 @@
 "use client";
 
+import { activePages } from "./active-pages";
 import { Bookings } from "./bookings";
 import { ArrowLeft, CarFront, Plus, Search, Volume2 } from "lucide-react";
 import { getStoredInterfaceLanguage } from "lib/i18n/ui-copy";
@@ -19,11 +20,6 @@ type Rate = {
 };
 type Settings = {
   bookingsPaused?: boolean;
-  shopLink?: string;
-  shopName?: string;
-  whatsappNumber?: string;
-  published?: boolean;
-  publishedProductIds?: string[];
   locationId: string;
   timezone: string;
   preparationMinutes: number;
@@ -35,6 +31,7 @@ type Settings = {
   rates: Rate[];
 };
 type Vehicle = {
+  unsafe?: boolean;
   registration: string;
   productId: string;
   documents: { name: string; expiresOn: string }[];
@@ -45,16 +42,6 @@ const panel =
   "grid gap-4 rounded-xl border p-5 sm:grid-cols-2 [&_input]:block [&_select]:block [&_input]:w-full [&_select]:w-full [&_input]:rounded [&_select]:rounded [&_input]:border [&_select]:border [&_input]:p-2 [&_select]:p-2";
 const button =
   "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2 font-medium text-white disabled:opacity-50";
-
-async function activePages<T>(read: (params: {status: string; limit: number; page: number}) =>
-  Promise<{data: T[]; pagination: {pages: number}}>) {
-  const rows: T[] = [];
-  for (let page = 1; ; page++) {
-    const result = await read({ status: "ACTIVE", limit: 100, page });
-    rows.push(...result.data);
-    if (!result.data.length || page >= result.pagination.pages) return rows;
-  }
-}
 
 export default function VehiclesPage() {
   const {
@@ -127,7 +114,7 @@ function Fleet({
     enabled: manage,
     queryFn: async () => {
       const [settings, vehicles, locations, products] = await Promise.all([
-        apiClient.get<{ data: Settings | null; canPublish: boolean; pilot: boolean }>(base + "/settings"),
+        apiClient.get<{ data: Settings | null; canPublish: boolean }>(base + "/settings"),
         apiClient.get<{ data: Vehicle[] }>(base + "/vehicles"),
         activePages(getLocations),
         activePages(productsApi.getProducts),
@@ -135,7 +122,6 @@ function Fleet({
       return {
         settings: settings.data.data,
         canPublish: settings.data.canPublish,
-        pilot: settings.data.pilot,
         vehicles: vehicles.data.data,
         locations,
         products,
@@ -171,12 +157,6 @@ function Fleet({
       }
       if (form.name === "pause") {
         await apiClient.put(base + "/settings", { bookingsPaused: !settings?.bookingsPaused });
-      } else if (form.name === "publication") {
-        const hide = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "hide";
-        await apiClient.put(base + "/settings", hide ? { published: false } : {
-          published: true, shopLink: field("shopLink"), shopName: field("shopName"),
-          whatsappNumber: field("whatsappNumber"), publishedProductIds: data.getAll("publishedProductIds"),
-        });
       } else if (form.name === "settings") {
         const rates = (settings?.rates ?? []).filter(
           (item) => item.productId !== product,
@@ -221,6 +201,7 @@ function Fleet({
           registration,
           productId: field("model"),
           serviceBlocks,
+          ...(vehicle?.unsafe && data.has("checkedSafe") && { checkedSafe: true }),
           documents: settings.requiredDocuments
             .map((name, index) => ({
               name,
@@ -235,7 +216,7 @@ function Fleet({
       await setup.refetch();
       setMessage("Saved.");
     } catch (error) {
-      if (form.name === "publication" || adding) {
+      if (adding) {
         const failure = error as { response?: { data?: { message?: string } } };
         setMessage(failure.response?.data?.message ?? "Check the link, phone number and selected models.");
         return;
@@ -348,6 +329,7 @@ function Fleet({
                 setMode("edit");
               }}>
                 <span><strong>{v.registration}</strong> · {modelName(v.productId)}
+                  {v.unsafe && <strong className="block text-red-700">Unsafe · blocked until checked</strong>}
                   {required.map(name => {
                     const expiry = v.documents.find(d => d.name === name)?.expiresOn;
                     return <span key={name} className="block text-sm">{name} · {expiry ? "Expires " + expiry : "Add expiry date"}</span>;
@@ -500,33 +482,7 @@ function Fleet({
             </button>
           </form>
           </>}
-          {settings && setup.data.canPublish && (
-            <details className="rounded-xl border p-4">
-              <summary className="cursor-pointer font-semibold">
-                Customer page · {settings.published ? setup.data.pilot ? "Visible locally" : "Published" : "Hidden"}
-              </summary>
-              <form name="publication" className={panel} onSubmit={submit} key={settings.shopLink}>
-                <label>Shop name<input name="shopName" required defaultValue={settings.shopName} /></label>
-                <label>WhatsApp number<input name="whatsappNumber" type="tel" required defaultValue={settings.whatsappNumber} /></label>
-                <label>Shop link · /rentals/
-                  <input name="shopLink" required pattern="[a-z0-9]+(-[a-z0-9]+)*" readOnly={!!settings.shopLink}
-                    defaultValue={settings.shopLink} placeholder="my-bike-shop" />
-                  This link stays yours when you hide the page.
-                </label>
-                <fieldset><legend>Models to show</legend>
-                  {settings.rates.map(r => <label key={r.productId} className="flex items-center gap-2">
-                    <input type="checkbox" style={{ width: "auto" }} name="publishedProductIds" value={r.productId}
-                      defaultChecked={settings.publishedProductIds?.includes(r.productId)} />{modelName(r.productId)}
-                  </label>)}
-                </fieldset>
-                <button disabled={busy} className={button}>{settings.published ? "Update page" : setup.data.pilot ? "Publish locally" : "Publish customer page"}</button>
-                {settings.published && <>
-                  <a href={"/rentals/" + settings.shopLink} target="_blank" rel="noopener noreferrer" className="underline">View customer page</a>
-                  <button disabled={busy} name="hide" formNoValidate className="underline">Hide page</button>
-                </>}
-              </form>
-            </details>
-          )}
+          {setup.data.canPublish && <Link className="block rounded-xl border p-4 font-semibold" href="/my-website">My Website →</Link>}
           {mode === "edit" && settings && vehicle && (
             <>
               <h2 className="text-xl font-semibold">Edit {registration}</h2>
@@ -588,6 +544,10 @@ function Fleet({
                 <Link className="underline" href="/finance/expenses">
                   Record service expense
                 </Link>
+                {vehicle?.unsafe && <label className="flex items-center gap-2">
+                  <input name="checkedSafe" type="checkbox" style={{ width: "auto" }} />
+                  I checked this vehicle after repair. It is safe to rent.
+                </label>}
                 <button className={button} disabled={busy}>
                   Save vehicle
                 </button>

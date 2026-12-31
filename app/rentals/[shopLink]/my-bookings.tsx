@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 type Visit = { address: string; start: string; end: string };
 type Booking = {
@@ -13,7 +13,16 @@ type Booking = {
 const when = (value: string) => new Date(value).toLocaleString();
 const button = "rounded-lg bg-emerald-800 px-4 py-2 text-white disabled:opacity-50";
 
-export default function MyBookings({ endpoint }: { endpoint: string }) {
+type Choice = { name: string; modelKey: string; start: string; end: string; total?: number };
+export default function MyBookings({ endpoint, choice, clear }: { endpoint: string; choice?: Choice; clear: () => void }) {
+  const panel = useRef<HTMLDetailsElement>(null);
+  const [inquiries, setInquiries] = useState<{ _id: string; modelName: string; start: string; end: string; status: string }[]>([]);
+  useEffect(() => {
+    if (choice && panel.current) {
+      panel.current.open = true;
+      panel.current.scrollIntoView({ block: "start" });
+    }
+  }, [choice]);
   const [phone, setPhone] = useState("");
   const [rows, setRows] = useState<Booking[]>();
   const [busy, setBusy] = useState(false);
@@ -45,6 +54,7 @@ export default function MyBookings({ endpoint }: { endpoint: string }) {
   async function refresh() {
     const result = await call("/bookings");
     setRows(result.data);
+    setInquiries(result.inquiries ?? []);
     setExpires(result.expiresAt);
   }
   function signIn(event: FormEvent<HTMLFormElement>) {
@@ -62,7 +72,7 @@ export default function MyBookings({ endpoint }: { endpoint: string }) {
       }
     });
   }
-  return <details className="rounded-xl border bg-white p-4" onToggle={e => {
+  return <details ref={panel} id="account" className="rounded-xl border bg-white p-4" onToggle={e => {
     if (e.currentTarget.open && !rows && !phone) void run(async () => {
       try { await refresh(); } catch { setRows(undefined); }
     });
@@ -70,6 +80,18 @@ export default function MyBookings({ endpoint }: { endpoint: string }) {
     <summary className="cursor-pointer font-semibold">My bookings</summary>
     <fieldset disabled={busy} className="mt-3 space-y-4 [&_input]:block [&_input]:rounded [&_input]:border [&_input]:p-2">
       {message && <p role="alert">{message}</p>}
+      {choice && <div className="space-y-2 rounded-lg bg-stone-100 p-4">
+        <strong>Counter pickup · {choice.name}</strong>
+        <p>{when(choice.start)} to {when(choice.end)} · ₹{choice.total} with deposit</p>
+        {!rows ? <p>Sign in with your verified number to send this request.</p> :
+          !inquiries.some(i => i.status === "pending") && <button className={button} onClick={() => run(async () => {
+            await call("/bookings/inquiries", { modelKey: choice.modelKey, start: new Date(choice.start).toISOString(), end: new Date(choice.end).toISOString() });
+            clear();
+            setMessage("Request sent. Wait for the shop to confirm.");
+            await refresh();
+          })}>Send booking request</button>}
+        <button className="ml-4 underline" onClick={clear}>Go back</button>
+      </div>}
       {!rows ? <form onSubmit={signIn} className="space-y-3">
         {phone ? <>
           <label>Code sent to {phone}<input key="code" name="code" inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" /></label>
@@ -84,7 +106,8 @@ export default function MyBookings({ endpoint }: { endpoint: string }) {
         <button className="ml-5 underline" onClick={() => run(async () => {
           setRows(undefined); setExpires(0); await call("/sign-out", {});
         })}>Sign out</button>
-        {!rows.length && <p>No bookings found.</p>}
+        {inquiries.map(i => <p key={i._id}>{i.modelName} · {when(i.start)} to {when(i.end)} · {i.status === "pending" ? "Waiting for the shop" : "Declined"}</p>)}
+        {!rows.length && !inquiries.length && <p>No bookings found.</p>}
         {rows.map(row => <article key={row._id} className="space-y-2 border-t py-3">
           <h3 className="font-semibold">{row.status === "OUT" ? "With you" : row.status.toLowerCase()} · {when(row.start)} to {when(row.end)}</h3>
           <p>Rent ₹{row.rent} · Deposit ₹{row.deposit} · Total with fees ₹{row.total}</p>

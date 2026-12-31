@@ -10,6 +10,7 @@ import { listContacts } from "features/contacts/contact.api";
 import { getWorkspaceMembers } from "features/workspace-members/workspace-members.api";
 
 type Leg = { address: string; staffId: string; start: string; end: string };
+type Inquiry = { _id: string; customer: string; contactId: string; start: string; end: string; modelName: string };
 type Price = {
   due?: number;
   total: number;
@@ -84,7 +85,7 @@ export function Bookings({
       const end = new Date(start);
       end.setDate(end.getDate() + 1);
       return (
-        await apiClient.get<{ data: Booking[]; pilot: boolean; canImportHistory: boolean; canSettle: boolean; canUploadEvidence: boolean }>(endpoint, {
+        await apiClient.get<{ data: Booking[]; inquiries?: Inquiry[]; reviewers?: { _id: string; name: string }[]; defaultReviewerId?: string; pilot: boolean; canImportHistory: boolean; canSettle: boolean; canUploadEvidence: boolean }>(endpoint, {
           params: { start: start.toISOString(), end: end.toISOString() },
         })
       ).data;
@@ -224,6 +225,8 @@ export function Bookings({
   }
   return (
     <section className="space-y-3">
+      {calendar.data?.inquiries?.map(item => <WebsiteRequest key={item._id} item={item} button={button}
+        done={() => { onChange(); void calendar.refetch(); }} />)}
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-xl font-semibold">Bookings</h2>
         <button onClick={() => setDay(local(new Date()).slice(0, 10))}>
@@ -350,6 +353,8 @@ export function Bookings({
           {b.canSettle && <Settlement booking={b} workspace={workspace} button={button} pilot={calendar.data?.pilot === true} />}
           {b.status !== "CANCELLED" && (
             <Inspection
+              reviewers={calendar.data?.reviewers}
+              defaultReviewerId={calendar.data?.defaultReviewerId}
               enabled={calendar.data?.canUploadEvidence === true}
               pilot={calendar.data?.pilot === true}
               key={b._id + b.status}
@@ -748,4 +753,45 @@ function HistoryUpload({button}: {button: string}) {
       {summary?.preview ? "Save past rentals" : "Preview past rentals"}
     </button>}
   </details>;
+}
+
+function WebsiteRequest({ item, button, done }: { item: Inquiry; button: string; done: () => void }) {
+  const [choices, setChoices] = useState<{ _id: string; registration: string }[]>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const path = endpoint + "/inquiries/" + item._id;
+  async function decide(vehicleId?: string) {
+    setBusy(true);
+    setMessage("");
+    try {
+      if (!vehicleId) {
+        setChoices((await apiClient.get(path + "/vehicles")).data.data);
+        return;
+      }
+      if (vehicleId === "decline") {
+        if (!window.confirm("Decline this website request?")) return;
+        await apiClient.post(path + "/decline");
+      } else {
+        const { contactId, start, end } = item;
+        const payload = { inquiryId: item._id, schedule: { vehicleId, contactId, start, end } };
+        const quote = (await apiClient.post(endpoint, { ...payload, action: "quote" })).data.data;
+        const plate = choices?.find(v => v._id === vehicleId)?.registration;
+        if (!window.confirm(`Confirm ${plate} for ${item.customer}?\nRent ₹${quote.rent} + deposit ₹${quote.deposit} = ₹${quote.total}\n${quote.terms}`)) return;
+        await apiClient.post(endpoint, { ...payload, action: "confirm", accepted: quote.accepted, requestId: "inquiry-" + item._id });
+      }
+      done();
+    } catch (e) {
+      setMessage((e as { response?: { data?: { message?: string } } }).response?.data?.message || "Refresh bookings to check the request.");
+      setChoices(undefined);
+    } finally { setBusy(false); }
+  }
+  return <fieldset disabled={busy} className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-slate-950">
+    <strong>Website request · {item.modelName} · {item.customer}</strong>
+    <p>Counter pickup · {new Date(item.start).toLocaleString()} to {new Date(item.end).toLocaleString()}</p>
+    {message && <p role="alert">{message}</p>}
+    {!choices ? <button className={button} onClick={() => decide()}>Find a vehicle</button>
+      : !choices.length ? <p>No matching vehicle is free.</p> : choices.map(v =>
+        <button key={v._id} className={button} onClick={() => decide(v._id)}>Review {v.registration}</button>)}
+    <button className="ml-3 p-2 underline" onClick={() => decide("decline")}>Decline request</button>
+  </fieldset>;
 }

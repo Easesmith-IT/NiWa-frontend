@@ -4,6 +4,7 @@ import {
   CalendarClock,
   ContactRound,
   FileJson,
+  Globe,
   ImagePlus,
   Inbox,
   LayoutDashboard,
@@ -497,6 +498,14 @@ export const navigationGroups: NavigationGroup[] = [
         description: "Account, business tools, WhatsApp, team, bills, and module rules.",
       },
       {
+        href: "/my-website",
+        icon: Globe,
+        label: "My Website",
+        description: "Choose vehicles to show and publish or hide your website.",
+        requiresManage: true,
+        moduleKey: "vehicle_rentals",
+      },
+      {
         href: "/settings/modules",
         icon: Boxes,
         label: "Business Tools",
@@ -779,6 +788,7 @@ export interface MemberNavigationAccess {
 
 function resolveNavPermissionTarget(item: NavigationItem, group: NavigationGroup): string | null {
   if (item.href === "/") return null;
+  if (item.href === "/my-website") return "settings";
   if (item.href === "/inbox") return "communication.inbox";
   if (
     item.href === "/tasks" ||

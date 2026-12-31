@@ -190,6 +190,16 @@ describe("Onboarding draft isolation across workspaces", () => {
 });
 
 describe("Permission-aware & WhatsApp-aware navigation", () => {
+  it("shows My Website only for managers with rental tools", () => {
+    const visible = (canManage: boolean, enabledModuleKeys: string[]) =>
+      filterNavigationForExperience(navigationGroups, {
+        canManage, enabledModuleKeys, hasConnectedWhatsApp: false, isWhatsAppStatusKnown: true,
+      }).some(group => group.items.some(item => item.href === "/my-website"));
+    expect(visible(true, ["my_website", "vehicle_rentals"])).toBe(true);
+    expect(visible(false, ["my_website", "vehicle_rentals"])).toBe(false);
+    expect(visible(true, ["my_website", "laundry"])).toBe(false);
+  });
+
   it("hides admin-only and WhatsApp-only routes when unauthorized or disconnected", () => {
     const filtered = filterNavigationForExperience(navigationGroups, {
       enabledModuleKeys: ["crm"],

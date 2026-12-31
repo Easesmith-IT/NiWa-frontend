@@ -227,7 +227,12 @@ function renderStackedLines(
   return lines.map((line, idx) => {
     const slotHeight = (opts.height * (line.weight ?? 1)) / totalWeight;
     const rawSize = Math.min(line.maxFont * boost, slotHeight * (line.hero ? 0.9 : 0.86));
-    const fontSize = Math.min(slotHeight * 0.9, Math.max(minFont, rawSize));
+    const displayText = line.rightText ? `${line.text} · ${line.rightText}` : line.text;
+    const maxByWidth =
+      line.hero || line.rightText
+        ? opts.width / Math.max(1, displayText.length * 0.62)
+        : Infinity;
+    const fontSize = Math.min(slotHeight * 0.9, Math.max(minFont, Math.min(rawSize, maxByWidth)));
     const baseline = cursor + slotHeight * 0.5 + fontSize * 0.34;
     cursor += slotHeight;
 

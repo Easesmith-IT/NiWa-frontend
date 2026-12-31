@@ -14,6 +14,7 @@ import {
   type LaundryTagField,
 } from "./laundry-tag-config";
 import { Card } from "../../components/ui/card";
+import { ConfirmDialog } from "../../components/shared/ConfirmDialog";
 import { useLaundrySettings } from "./laundry.queries";
 import { LaundryStageNav } from "./LaundryStageNav";
 import {
@@ -404,10 +405,12 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
   const [tagFields, setTagFields] = useState<LaundryTagField[]>([...DEFAULT_LAUNDRY_TAG_FIELDS]);
   const [tagCustomLine, setTagCustomLine] = useState("");
   const [useOrderNumberAsPrimaryBillId, setUseOrderNumberAsPrimaryBillId] = useState(true);
+  const [orderNumberPrefix, setOrderNumberPrefix] = useState("LAU");
+  const [confirmPrefixOpen, setConfirmPrefixOpen] = useState(false);
   const [showTagTest, setShowTagTest] = useState(false);
   const testPrintFrame = useRef<HTMLIFrameElement>(null);
   const testTagPreview = useRef<HTMLDivElement>(null);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<{ text: string; isError?: boolean } | null>(null);
 
   useEffect(() => {
     if (!settings) return;
@@ -436,7 +439,13 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
     );
     setTagCustomLine(settings.policies?.tagCustomLine || "");
     setUseOrderNumberAsPrimaryBillId(settings.policies?.useOrderNumberAsPrimaryBillId !== false);
+    setOrderNumberPrefix((settings.policies?.orderNumberPrefix || "LAU").toUpperCase());
   }, [settings]);
+
+  const savedOrderPrefix = (settings?.policies?.orderNumberPrefix || "LAU").toUpperCase();
+  const normalizedOrderPrefix = orderNumberPrefix.trim().toUpperCase();
+  const isOrderPrefixValid = /^[A-Z]{2,5}$/.test(normalizedOrderPrefix);
+  const previewOrderPrefix = isOrderPrefixValid ? normalizedOrderPrefix : savedOrderPrefix;
 
   const saveMutation = useMutation({
     mutationFn: () =>
@@ -466,16 +475,36 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
           tagFields,
           tagCustomLine: tagCustomLine.trim().slice(0, 60),
           useOrderNumberAsPrimaryBillId,
+          orderNumberPrefix: normalizedOrderPrefix,
         },
       }),
     onSuccess: () => {
-      setSavedNotice("Settings saved!");
+      setSavedNotice({ text: "Settings saved!" });
       qc.invalidateQueries({ queryKey: ["laundry", workspaceId] });
     },
     onError: (err: any) => {
-      setSavedNotice(err?.response?.data?.message || err?.message || "Failed to save settings");
+      setSavedNotice({
+        text: err?.response?.data?.message || err?.message || "Failed to save settings",
+        isError: true,
+      });
     },
   });
+
+  const handleSaveClick = () => {
+    if (!isOrderPrefixValid) {
+      setTab("ADVANCED");
+      setSavedNotice({
+        text: "Enter 2 to 5 English letters for Order ID (e.g. LAU).",
+        isError: true,
+      });
+      return;
+    }
+    if (normalizedOrderPrefix !== savedOrderPrefix) {
+      setConfirmPrefixOpen(true);
+      return;
+    }
+    saveMutation.mutate();
+  };
 
   if (!canEditLaundry) {
     return (
@@ -505,7 +534,7 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
     {
       garmentId: "sample",
       garmentNumber: "DC-5",
-      orderNumber: "LAU-1042",
+      orderNumber: `${previewOrderPrefix}-1042`,
       orderCreatedAt: new Date().toISOString(),
       promisedReturnAt: new Date(Date.now() + 2 * 86400_000).toISOString(),
       businessName: "FreshCare Laundry",
@@ -551,16 +580,16 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
           {savedNotice && (
             <span
               className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
-                savedNotice.toLowerCase().includes("fail") || savedNotice.toLowerCase().includes("error")
+                savedNotice.isError
                   ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300"
                   : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300"
               }`}
             >
-              {savedNotice}
+              {savedNotice.text}
             </span>
           )}
           <button
-            onClick={() => saveMutation.mutate()}
+            onClick={handleSaveClick}
             disabled={saveMutation.isPending}
             className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 whitespace-nowrap"
           >
@@ -899,8 +928,41 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
                   checked={useOrderNumberAsPrimaryBillId}
                   onChange={(e) => setUseOrderNumberAsPrimaryBillId(e.target.checked)}
                 />
-                Use Order # (LAU-...) as the main number on bills
+                Use Order # ({previewOrderPrefix}-...) as the main number on bills
               </label>
+            </div>
+            <div className="pt-4 border-t space-y-2">
+              <label className="block text-sm font-medium" htmlFor="laundry-order-prefix">
+                Order ID letters
+              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  id="laundry-order-prefix"
+                  type="text"
+                  maxLength={5}
+                  autoCapitalize="characters"
+                  value={orderNumberPrefix}
+                  onChange={(e) =>
+                    setOrderNumberPrefix(e.target.value.replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 5))
+                  }
+                  placeholder="LAU"
+                  className={`w-32 rounded-lg border px-3 py-1.5 text-sm font-semibold uppercase tracking-wide ${
+                    !isOrderPrefixValid ? "border-rose-500 focus:outline-rose-500" : ""
+                  }`}
+                />
+                <span className="rounded-md border bg-muted/40 px-2.5 py-1 text-xs font-medium text-foreground">
+                  Example: {previewOrderPrefix}-000001
+                </span>
+              </div>
+              {!isOrderPrefixValid ? (
+                <p className="text-xs text-rose-600 dark:text-rose-400">
+                  Enter 2 to 5 English letters (A–Z only, e.g. LAU, LAX, LC).
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  2 to 5 English letters. Default is LAU. Applies to new orders only — old orders keep their number.
+                </p>
+              )}
             </div>
             <div className="pt-4 border-t space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1115,6 +1177,14 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmPrefixOpen}
+        onOpenChange={setConfirmPrefixOpen}
+        title="Change Order ID letters?"
+        description={`New orders will start with ${normalizedOrderPrefix}- (for example, ${normalizedOrderPrefix}-000001). Old orders will keep their old number (${savedOrderPrefix}-...).`}
+        confirmLabel="Yes, Change"
+        onConfirm={() => saveMutation.mutate()}
+      />
     </div>
   );
 }

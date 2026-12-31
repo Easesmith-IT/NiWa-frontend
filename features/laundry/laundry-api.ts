@@ -72,6 +72,7 @@ export interface LaundrySettings {
     tagFields?: string[];
     tagCustomLine?: string;
     useOrderNumberAsPrimaryBillId?: boolean;
+    orderNumberPrefix?: string;
   };
 }
 

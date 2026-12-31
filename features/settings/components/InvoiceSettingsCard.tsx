@@ -272,6 +272,12 @@ export const InvoiceSettingsCard: React.FC = () => {
     e.preventDefault();
     setSaveSuccess(null);
     setSaveError(null);
+    const rawAccent = formData.design?.accentColor ?? DEFAULT_INVOICE_DESIGN.accentColor;
+    if (!/^#[0-9A-Fa-f]{6}$/.test(rawAccent)) {
+      setActiveTab("design");
+      setSaveError("Enter a valid color like #059669");
+      return;
+    }
     mutation.mutate(formData);
   };
 
@@ -827,9 +833,18 @@ export const InvoiceSettingsCard: React.FC = () => {
             <div className="space-y-5">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-2 block text-xs font-medium text-foreground">
-                    Brand Accent Color
-                  </label>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-medium text-foreground">
+                      Brand Accent Color
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => updateDesign("accentColor", DEFAULT_INVOICE_DESIGN.accentColor)}
+                      className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline cursor-pointer"
+                    >
+                      Reset to default
+                    </button>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {ACCENT_SWATCHES.map((swatch) => (
                       <button
@@ -845,6 +860,18 @@ export const InvoiceSettingsCard: React.FC = () => {
                         }`}
                       />
                     ))}
+                    <input
+                      type="color"
+                      aria-label="Pick brand accent color"
+                      title="Pick custom color"
+                      value={
+                        /^#[0-9A-Fa-f]{6}$/.test(designState.accentColor)
+                          ? designState.accentColor
+                          : DEFAULT_INVOICE_DESIGN.accentColor
+                      }
+                      onChange={(e) => updateDesign("accentColor", e.target.value)}
+                      className="w-8 h-8 rounded border border-neutral-200 dark:border-neutral-700 bg-transparent p-0.5 cursor-pointer"
+                    />
                     <Input
                       aria-label="Custom Hex Color"
                       maxLength={7}
@@ -853,6 +880,11 @@ export const InvoiceSettingsCard: React.FC = () => {
                       className="w-24 h-8 text-xs font-mono"
                     />
                   </div>
+                  {!/^#[0-9A-Fa-f]{6}$/.test(designState.accentColor) && (
+                    <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                      Enter a valid color like #059669
+                    </p>
+                  )}
                 </div>
 
                 <div>

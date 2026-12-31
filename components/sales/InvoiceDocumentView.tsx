@@ -257,15 +257,22 @@ export function InvoiceDocumentView({
       {/* Header Row: Business Details & Document Title */}
       <div className="flex flex-col sm:flex-row justify-between items-start gap-6 border-b border-neutral-200 pb-8">
         <div className="space-y-1.5 max-w-sm">
-          <div className="flex items-center gap-2.5">
-            {businessInfo?.logoUrl ? (
+          {businessInfo?.logoUrl ? (
+            <div className="flex flex-col items-start gap-1.5">
               <img
                 src={businessInfo.logoUrl}
                 alt={businessInfo.name || "Business logo"}
                 crossOrigin="anonymous"
-                className="h-11 max-w-[150px] object-contain"
+                className="h-16 max-w-[220px] sm:max-w-[240px] object-contain object-left"
               />
-            ) : (
+              {businessInfo?.name && (
+                <h1 className="text-sm font-bold tracking-tight text-neutral-900">
+                  {businessInfo.name}
+                </h1>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2.5">
               <div
                 style={{ backgroundColor: accentColor }}
                 className="w-8 h-8 rounded-lg text-white font-bold flex items-center justify-center text-sm shadow-sm shrink-0"
@@ -275,13 +282,13 @@ export function InvoiceDocumentView({
                     ? businessInfo.name.substring(0, 2).toUpperCase()
                     : "NW")}
               </div>
-            )}
-            {businessInfo?.name && (
-              <h1 className="text-xl font-bold tracking-tight text-neutral-900">
-                {businessInfo.name}
-              </h1>
-            )}
-          </div>
+              {businessInfo?.name && (
+                <h1 className="text-xl font-bold tracking-tight text-neutral-900">
+                  {businessInfo.name}
+                </h1>
+              )}
+            </div>
+          )}
           {businessInfo?.address && (
             <p className="text-xs text-neutral-500 leading-relaxed whitespace-pre-line">
               {businessInfo.address}
@@ -436,7 +443,10 @@ export function InvoiceDocumentView({
       <div className="py-6">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
-            <tr className="bg-neutral-50 border-y border-neutral-300 text-neutral-600 uppercase tracking-wider text-[11px]">
+            <tr
+              style={{ borderBottomColor: accentColor }}
+              className="bg-neutral-50 border-t border-neutral-300 border-b-2 text-neutral-600 uppercase tracking-wider text-[11px]"
+            >
               <th className="py-2.5 px-2 w-8 text-center">#</th>
               <th className="py-2.5 px-3">Item Description</th>
               <th className="py-2.5 px-2 text-right w-16">Qty</th>
@@ -743,7 +753,10 @@ export function InvoiceDocumentView({
                 className="h-10 max-w-[140px] object-contain mb-1"
               />
             ) : (
-              <div className="w-48 border-b border-neutral-400 pb-1 mb-1 text-center" />
+              <div
+                style={{ borderBottomColor: accentColor }}
+                className="w-48 border-b border-neutral-400 pb-1 mb-1 text-center"
+              />
             )}
             <p className="font-semibold text-neutral-800 text-[11px]">{signatoryLabel}</p>
             <p className="text-neutral-400 text-[10px]">{businessInfo?.name || ""}</p>
@@ -781,6 +794,8 @@ export function InvoiceDocumentView({
             box-shadow: none !important;
             background: white !important;
             color: black !important;
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
           }
           @page {
             size: ${paperSize};
