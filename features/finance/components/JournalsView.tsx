@@ -159,8 +159,8 @@ export function JournalsView() {
     });
   };
 
-  const items = journalsRes?.items || [];
-  const total = journalsRes?.total || 0;
+  const items = journalsRes?.data || [];
+  const total = journalsRes?.pagination?.total || 0;
   const totalPages = Math.ceil(total / limit);
 
   return (

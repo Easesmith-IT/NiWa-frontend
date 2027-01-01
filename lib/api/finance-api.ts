@@ -541,7 +541,7 @@ export const financeApi = {
   },
 
   // Journals
-  getJournals: async (params?: Record<string, any>): Promise<{ success: boolean; items: JournalEntry[]; total: number }> => {
+  getJournals: async (params?: Record<string, any>): Promise<{ data: JournalEntry[]; pagination: { page: number; limit: number; total: number; pages: number } }> => {
     const res = await apiClient.get("/finance/journal", { params });
     return res.data;
   },
