@@ -1079,7 +1079,7 @@ export function buildSalonDashboardModel(input: SalonDashboardInputs) {
 
   const svcTotals = new Map<string, { amount: number; count: number }>();
   for (const a of periodAppts) {
-    if (a.status === "CANCELLED" || a.status === "NO_SHOW") continue;
+    if (a.status !== "COMPLETED") continue;
     for (const line of a.services || []) {
       if (line.lineStatus === "REMOVED") continue;
       const key = line.variantName ? `${line.name} (${line.variantName})` : line.name;

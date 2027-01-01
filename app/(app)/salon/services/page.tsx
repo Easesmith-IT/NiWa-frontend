@@ -329,7 +329,7 @@ export default function SalonServicesPage() {
                     className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold ${
                       s.isActive
                         ? "border-warning-border bg-warning-soft text-warning"
-                        : "border-success-border bg-success-soft text-success"
+                        : "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-500"
                     }`}
                   >
                     {s.isActive ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}

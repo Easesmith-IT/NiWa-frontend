@@ -18,15 +18,18 @@ import {
   Receipt,
   RotateCcw,
   Scissors,
+  Share2,
   Smartphone,
   UserCheck,
   UserPlus,
   Wallet,
   X,
   XCircle,
+  Download,
 } from "lucide-react";
 import { ConfirmDialog } from "../../../components/shared/ConfirmDialog";
 import { CustomerAvatar } from "../../../components/ui/customer-avatar";
+import { apiClient } from "../../../lib/api/api-client";
 import {
   salonApi,
   type SalonAppointment,
@@ -70,12 +73,21 @@ export default function SalonAppointmentsPage() {
   const [mode, setMode] = useState<"later" | "walkin">("walkin");
   const [showMoreNote, setShowMoreNote] = useState(false);
   const [checkoutVisit, setCheckoutVisit] = useState<SalonAppointment | null>(null);
+  const [rescheduleVisit, setRescheduleVisit] = useState<SalonAppointment | null>(null);
+  const [reschedDate, setReschedDate] = useState(todayIso);
+  const [reschedSlot, setReschedSlot] = useState("");
   const [showTipBox, setShowTipBox] = useState(false);
+  const [splitPay, setSplitPay] = useState(false);
+  const [secondMethod, setSecondMethod] = useState<SalonPaymentMethod>("CASH");
+  const [secondAmount, setSecondAmount] = useState("");
   const [paidSuccess, setPaidSuccess] = useState<{
     name: string;
+    phone: string;
+    servicesText: string;
     paid: number;
     tip: number;
     invoiceId: string | null;
+    apptNumber: string;
   } | null>(null);
   const [feedback, setFeedback] = useState<SalonFeedback | null>(null);
   const [confirmState, setConfirmState] = useState<PendingConfirm | null>(null);
@@ -136,6 +148,53 @@ export default function SalonAppointmentsPage() {
     enabled: Boolean(checkoutVisit),
     queryFn: () => salonApi.checkout(checkoutVisit!._id, { preview: true }),
   });
+
+  const reschedSvcParam = rescheduleVisit
+    ? rescheduleVisit.services
+        .filter((s) => s.lineStatus !== "REMOVED")
+        .map((s) => (s.variantKey ? `${s.serviceId}:${s.variantKey}` : s.serviceId))
+        .join(",")
+    : "";
+  const reschedSlotsQ = useQuery({
+    queryKey: ["salon-resched-slots", activeWorkspaceId, reschedDate, reschedSvcParam, rescheduleVisit?.assignedProfileId],
+    enabled: Boolean(rescheduleVisit && reschedSvcParam),
+    queryFn: () => salonApi.getAvailability(reschedDate, reschedSvcParam, rescheduleVisit?.assignedProfileId || undefined),
+  });
+  const reschedFutureSlots = useMemo(
+    () => (reschedSlotsQ.data ?? []).filter((slot) => new Date(slot.startAt).getTime() >= Date.now()),
+    [reschedSlotsQ.data],
+  );
+
+  const shopName = settingsQ.data?.settings?.publicBooking?.shopName || "our salon";
+
+  async function downloadBillPdf(invoiceId: string, label: string) {
+    try {
+      const { data } = await apiClient.get(`/invoices/${invoiceId}/pdf`, { responseType: "blob" });
+      const url = window.URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${label.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      setFeedback({ text: "Bill PDF downloaded!", tone: "success" });
+    } catch {
+      setFeedback({ text: "Could not download PDF. Try opening See Bill.", tone: "error" });
+    }
+  }
+
+  function buildWhatsAppBillUrl(phoneStr: string, custName: string, servicesText: string, amount: number, tip = 0, ref = "") {
+    const digits = phoneStr.replace(/\D/g, "");
+    const lines = [
+      `Hello ${custName}, thank you for visiting ${shopName}!`,
+      ref ? `Visit: #${ref}` : "",
+      servicesText ? `Service: ${servicesText}` : "",
+      `Amount Paid: ₹${amount}${tip > 0 ? ` (+ ₹${tip} tip)` : ""}`,
+      "See you again soon!",
+    ].filter(Boolean);
+    return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join("\n"))}`;
+  }
 
   const refreshAll = () => {
     qc.invalidateQueries({ queryKey: ["salon-appts", activeWorkspaceId] });
@@ -219,11 +278,16 @@ export default function SalonAppointmentsPage() {
     mutationFn: async () => {
       const visit = checkoutVisit!;
       const due = previewQ.data?.grandTotal ?? 0;
-      const amt = payAmount !== "" ? Number(payAmount) : due;
       const tip = Number(tipAmount || 0);
+      const amt2 = splitPay ? Number(secondAmount || 0) : 0;
+      const amt1 = payAmount !== "" ? Number(payAmount) : Math.max(0, due - amt2);
+      const payments = [
+        ...(amt1 > 0 ? [{ amount: amt1, paymentMethod: payMethod }] : []),
+        ...(splitPay && amt2 > 0 ? [{ amount: amt2, paymentMethod: secondMethod }] : []),
+      ];
       return salonApi.checkout(visit._id, {
         expectedRevision: visit.revision,
-        payments: amt > 0 ? [{ amount: amt, paymentMethod: payMethod }] : [],
+        payments,
         tipAmount: tip > 0 ? tip : undefined,
         tipMethod: tip > 0 ? tipMethod : undefined,
       });
@@ -231,17 +295,23 @@ export default function SalonAppointmentsPage() {
     onSuccess: (res) => {
       const visit = checkoutVisit!;
       const due = previewQ.data?.grandTotal ?? 0;
-      const amt = payAmount !== "" ? Number(payAmount) : due;
+      const amt2 = splitPay ? Number(secondAmount || 0) : 0;
+      const amt1 = payAmount !== "" ? Number(payAmount) : Math.max(0, due - amt2);
       const tip = Number(tipAmount || 0);
       setCheckoutVisit(null);
       setPayAmount("");
+      setSecondAmount("");
+      setSplitPay(false);
       setTipAmount("");
       setShowTipBox(false);
       setPaidSuccess({
         name: visit.attendeeName || visit.customerName,
-        paid: amt,
+        phone: visit.customerPhone,
+        servicesText: visit.services.filter((s) => s.lineStatus !== "REMOVED").map((s) => s.name).join(", "),
+        paid: amt1 + amt2,
         tip,
         invoiceId: res?.invoice?._id || res?.appointment?.invoiceId || null,
+        apptNumber: visit.appointmentNumber,
       });
       refreshAll();
     },
@@ -293,7 +363,7 @@ export default function SalonAppointmentsPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
       {/* Friendly Colorful Header */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-violet-border bg-gradient-to-r from-violet-soft via-surface to-surface p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-2xl border border-violet-border bg-gradient-to-r from-violet-soft via-surface to-surface p-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Appointments &amp; Queue</h1>
           <p className="mt-1 text-sm text-foreground-secondary">
@@ -536,12 +606,36 @@ export default function SalonAppointmentsPage() {
                           {meta.label}
                         </span>
                         {a.invoiceId && (
-                          <Link
-                            href={`/sales/invoices?invoiceId=${a.invoiceId}`}
-                            className="inline-flex items-center gap-1 rounded-full border border-success-border bg-success-soft px-2.5 py-0.5 text-xs font-bold text-success underline"
-                          >
-                            <Receipt className="h-3.5 w-3.5" /> Paid ✓ · View Bill
-                          </Link>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              href={`/sales/invoices?invoiceId=${a.invoiceId}`}
+                              className="inline-flex items-center gap-1 rounded-full border border-success-border bg-success-soft px-2.5 py-0.5 text-xs font-bold text-success underline"
+                            >
+                              <Receipt className="h-3.5 w-3.5" /> View Bill
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => void downloadBillPdf(a.invoiceId!, a.appointmentNumber)}
+                              className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-bold text-foreground hover:bg-surface-hover"
+                            >
+                              <Download className="h-3 w-3" /> PDF
+                            </button>
+                            <a
+                              href={buildWhatsAppBillUrl(
+                                a.customerPhone,
+                                a.attendeeName || a.customerName,
+                                activeLines.map((s) => s.name).join(", "),
+                                billTotal,
+                                a.tipReversedAt ? 0 : a.tipAmount || 0,
+                                a.appointmentNumber,
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-full bg-[#25D366] px-2.5 py-0.5 text-xs font-bold text-slate-950"
+                            >
+                              <Share2 className="h-3 w-3" /> WhatsApp
+                            </a>
+                          </div>
                         )}
                       </div>
                       <p className="text-sm text-foreground-secondary">
@@ -575,6 +669,20 @@ export default function SalonAppointmentsPage() {
                       </select>
                     )}
 
+                    {(a.status === "CONFIRMED" || a.status === "CHECKED_IN") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRescheduleVisit(a);
+                          setReschedDate(date);
+                          setReschedSlot("");
+                        }}
+                        className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-info-border bg-info-soft px-3 text-xs font-bold text-info"
+                      >
+                        <CalendarDays className="h-3.5 w-3.5" /> Move Time
+                      </button>
+                    )}
+
                     {a.status === "CONFIRMED" && (
                       <>
                         <button
@@ -590,26 +698,28 @@ export default function SalonAppointmentsPage() {
                         >
                           <UserCheck className="h-4 w-4" /> Customer Came
                         </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConfirmState({
-                              title: `Mark ${a.customerName} as did not come?`,
-                              description: "Their time slot will become free again.",
-                              confirmLabel: "Yes, Did Not Come",
-                              variant: "destructive",
-                              action: () =>
-                                statusMut.mutate({
-                                  id: a._id,
-                                  payload: { action: "no-show", expectedRevision: a.revision },
-                                  okMsg: `Marked ${a.customerName} as did not come.`,
-                                }),
-                            })
-                          }
-                          className="min-h-11 rounded-xl border border-warning-border bg-warning-soft px-3 text-xs font-bold text-warning"
-                        >
-                          Didn&apos;t Come
-                        </button>
+                        {(!a.startAt || new Date(a.startAt).getTime() <= Date.now()) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmState({
+                                title: `Mark ${a.customerName} as did not come?`,
+                                description: "Their time slot will become free again.",
+                                confirmLabel: "Yes, Did Not Come",
+                                variant: "destructive",
+                                action: () =>
+                                  statusMut.mutate({
+                                    id: a._id,
+                                    payload: { action: "no-show", expectedRevision: a.revision },
+                                    okMsg: `Marked ${a.customerName} as did not come.`,
+                                  }),
+                              })
+                            }
+                            className="min-h-11 rounded-xl border border-warning-border bg-warning-soft px-3 text-xs font-bold text-warning"
+                          >
+                            Didn&apos;t Come
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -996,13 +1106,65 @@ export default function SalonAppointmentsPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowTipBox((v) => !v)}
-              className="text-xs font-bold text-primary underline"
-            >
-              {showTipBox ? "Hide tip box" : "+ Customer gave a tip? (optional)"}
-            </button>
+            <div className="flex flex-wrap gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setSplitPay((v) => {
+                    if (!v && previewQ.data?.grandTotal) {
+                      const half = Math.floor(previewQ.data.grandTotal / 2);
+                      setPayAmount(String(previewQ.data.grandTotal - half));
+                      setSecondAmount(String(half));
+                    } else {
+                      setPayAmount("");
+                      setSecondAmount("");
+                    }
+                    return !v;
+                  });
+                }}
+                className="text-xs font-bold text-primary underline"
+              >
+                {splitPay ? "Single payment only" : "+ Split payment (Cash + UPI)"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTipBox((v) => !v)}
+                className="text-xs font-bold text-primary underline"
+              >
+                {showTipBox ? "Hide tip box" : "+ Customer gave a tip?"}
+              </button>
+            </div>
+            {splitPay && (
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-surface-secondary p-3">
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder={`${payMethod} ₹`}
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  className="min-h-11 rounded-lg border border-input bg-surface px-3 text-sm text-foreground"
+                />
+                <select
+                  value={secondMethod}
+                  onChange={(e) => setSecondMethod(e.target.value as SalonPaymentMethod)}
+                  className="min-h-11 rounded-lg border border-input bg-surface px-3 text-sm text-foreground"
+                >
+                  <option value="CASH">2nd: Cash</option>
+                  <option value="UPI">2nd: UPI</option>
+                  <option value="CREDIT_CARD">2nd: Card</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="2nd amount ₹"
+                  value={secondAmount}
+                  onChange={(e) => setSecondAmount(e.target.value)}
+                  className="col-span-2 min-h-11 rounded-lg border border-input bg-surface px-3 text-sm text-foreground"
+                />
+              </div>
+            )}
             {showTipBox && (
               <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-surface-secondary p-3">
                 <input
@@ -1035,7 +1197,7 @@ export default function SalonAppointmentsPage() {
               <CheckCircle2 className="h-5 w-5" />
               {checkoutMut.isPending
                 ? "Saving…"
-                : `Done! Collect ₹${payAmount !== "" ? payAmount : (previewQ.data?.grandTotal ?? 0)}`}
+                : `Done! Collect ₹${splitPay ? (Number(payAmount || 0) + Number(secondAmount || 0)) : (payAmount !== "" ? payAmount : (previewQ.data?.grandTotal ?? 0))}`}
             </button>
           </div>
         </div>
@@ -1060,12 +1222,36 @@ export default function SalonAppointmentsPage() {
             </div>
             <div className="flex flex-col gap-2">
               {paidSuccess.invoiceId && (
-                <Link
-                  href={`/sales/invoices?invoiceId=${paidSuccess.invoiceId}`}
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-primary-border bg-primary-soft text-sm font-bold text-primary"
-                >
-                  <Receipt className="h-4 w-4" /> See Bill
-                </Link>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void downloadBillPdf(paidSuccess.invoiceId!, paidSuccess.apptNumber)}
+                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-surface-secondary text-sm font-bold text-foreground hover:bg-surface-hover"
+                  >
+                    <Download className="h-4 w-4" /> Download Bill PDF
+                  </button>
+                  <a
+                    href={buildWhatsAppBillUrl(
+                      paidSuccess.phone,
+                      paidSuccess.name,
+                      paidSuccess.servicesText,
+                      paidSuccess.paid,
+                      paidSuccess.tip,
+                      paidSuccess.apptNumber,
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#25D366] text-sm font-bold text-slate-950"
+                  >
+                    <Share2 className="h-4 w-4" /> Send Bill on WhatsApp
+                  </a>
+                  <Link
+                    href={`/sales/invoices?invoiceId=${paidSuccess.invoiceId}`}
+                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-primary-border bg-primary-soft text-sm font-bold text-primary"
+                  >
+                    <Receipt className="h-4 w-4" /> See Full Bill
+                  </Link>
+                </>
               )}
               <button
                 type="button"
@@ -1075,6 +1261,77 @@ export default function SalonAppointmentsPage() {
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reschedule / Move Time Popup */}
+      {rescheduleVisit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-surface p-5 text-foreground shadow-modal">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-foreground">Move Booking Time</h2>
+                <p className="text-xs text-muted-foreground">{rescheduleVisit.attendeeName || rescheduleVisit.customerName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRescheduleVisit(null)}
+                aria-label="Close move time"
+                className="rounded-xl border border-border bg-surface-secondary p-2 text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <label className="block text-sm font-semibold text-foreground">
+              New date
+              <input
+                type="date"
+                value={reschedDate}
+                onChange={(e) => { setReschedDate(e.target.value); setReschedSlot(""); }}
+                className="mt-1 min-h-12 w-full rounded-xl border border-input bg-surface-secondary px-3 text-foreground"
+              />
+            </label>
+            <div className="grid max-h-48 grid-cols-3 gap-2 overflow-y-auto">
+              {reschedFutureSlots.map((slot) => (
+                <button
+                  key={`${slot.startAt}-${slot.stylistProfileId}`}
+                  type="button"
+                  onClick={() => setReschedSlot(slot.startAt)}
+                  className={`min-h-12 rounded-xl border-2 p-2 text-xs font-bold ${
+                    reschedSlot === slot.startAt
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-surface-secondary text-foreground hover:bg-surface-hover"
+                  }`}
+                >
+                  {fmtTime(slot.startAt)}
+                </button>
+              ))}
+            </div>
+            {!reschedSlotsQ.isLoading && reschedFutureSlots.length === 0 && (
+              <p className="rounded-xl bg-warning-soft p-2.5 text-xs font-semibold text-warning">
+                No free times on this day. Pick another date.
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={!reschedSlot || statusMut.isPending}
+              onClick={() => {
+                statusMut.mutate({
+                  id: rescheduleVisit._id,
+                  payload: {
+                    action: "reschedule",
+                    expectedRevision: rescheduleVisit.revision,
+                    startAt: reschedSlot,
+                  },
+                  okMsg: `Moved ${rescheduleVisit.customerName} to ${fmtTime(reschedSlot)}!`,
+                });
+                setRescheduleVisit(null);
+              }}
+              className="min-h-12 w-full rounded-xl bg-primary text-sm font-bold text-primary-foreground disabled:opacity-50"
+            >
+              Save New Time
+            </button>
           </div>
         </div>
       )}

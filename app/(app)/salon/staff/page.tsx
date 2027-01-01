@@ -270,7 +270,7 @@ export default function SalonStaffPage() {
                       <button
                         type="button"
                         onClick={() => reactivateMut.mutate(s)}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-success-border bg-success-soft px-3.5 text-xs font-bold text-success"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-500"
                       >
                         <RotateCcw className="h-3.5 w-3.5" /> Bring Back
                       </button>

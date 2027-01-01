@@ -13,6 +13,7 @@ export const buildSecurityHeaders = (isProduction = process.env.NODE_ENV === "pr
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
+    "frame-src 'self' blob:",
     "connect-src 'self' http://localhost:4000 ws://localhost:4000 https://api-niwa.easesmith.com wss://api-niwa.easesmith.com https://graph.facebook.com https://*.facebook.com",
   ].join("; ");
 

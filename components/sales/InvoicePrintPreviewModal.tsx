@@ -394,7 +394,21 @@ export function InvoicePrintPreviewModal({
             {discountError && <p className="text-xs text-rose-600">{discountError}</p>}
           </div>
         )}
-        {whatsappFeedback && <p role="status" className="px-4 py-2 text-sm no-print">{whatsappFeedback}</p>}
+        {whatsappFeedback && (
+          <div role="status" className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 dark:border-neutral-800 px-4 py-2 text-sm text-neutral-800 dark:text-neutral-200">
+            <span>{whatsappFeedback}</span>
+            {activeInv.customer?.phone && whatsappFeedback.toLowerCase().includes("salon") && (
+              <a
+                href={`https://wa.me/${activeInv.customer.phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Hello ${activeInv.customer.displayName || ""}, here is your bill ${getInvoicePrimaryId(activeInv)} for ${activeInv.currency || "INR"} ${activeInv.grandTotal}. Thank you for visiting!`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-1 text-xs font-bold text-slate-950"
+              >
+                Share on WhatsApp
+              </a>
+            )}
+          </div>
+        )}
         <div className="relative overflow-hidden p-3 sm:p-4 bg-neutral-100/60 dark:bg-neutral-950/50 flex-1 flex flex-col min-h-[60vh]">
           {isLoadingPdf && !pdfBlobUrl ? (
             <div className="flex-1 flex items-center justify-center text-sm text-neutral-600 dark:text-neutral-300">

@@ -213,10 +213,18 @@ export default function SalonSettingsPage() {
                   navigator.clipboard?.writeText(fullUrl);
                   setFeedback({ text: "Booking link copied!", tone: "success" });
                 }}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-surface px-3 text-xs font-bold text-foreground border border-border"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-bold text-foreground"
               >
                 <Copy className="h-3.5 w-3.5" /> Copy
               </button>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`Book your appointment at ${pub.shopName || shopName || "our salon"}: ${fullUrl}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#25D366] px-3 text-xs font-bold text-slate-950"
+              >
+                WhatsApp
+              </a>
               {pub.published && (
                 <Link
                   href={`/book/${pub.shopLink}`}
