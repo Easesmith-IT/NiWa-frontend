@@ -102,4 +102,25 @@ describe("Pickup Delivery Domain Utils", () => {
       search: "Riya",
     });
   });
+
+  it("estimates Regular Ironing (RI) and Steam Iron (SI) using their own item rate lists", () => {
+    const settings = {
+      serviceMappings: [],
+      dcItemRates: [],
+      siItemRates: [{ itemId: "si_shirt", ratePerPiece: 18, billingUnit: "PC", isActive: true }],
+      riItemRates: [{ itemId: "ri_shirt", ratePerPiece: 10, billingUnit: "PC", isActive: true }],
+      urgentFeePolicy: { mode: "FLAT", value: 0 },
+    } as any;
+
+    const estimate = computeOrderEstimate(
+      [
+        { code: "SI", dcItems: [{ itemId: "si_shirt", pieces: 2 }] },
+        { code: "RI", dcItems: [{ itemId: "ri_shirt", pieces: 3 }] },
+      ],
+      settings,
+      false,
+      0,
+    );
+    expect(estimate).toEqual({ subtotal: 66, urgentFee: 0, taxAmount: 0, total: 66 });
+  });
 });

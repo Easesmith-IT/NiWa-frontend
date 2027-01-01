@@ -18,7 +18,7 @@
  * Copyright (c) 2025 Evaldas L.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BillDiscountInput,
   InvoiceDesignConfig,
@@ -27,9 +27,9 @@ import {
   reviseInvoiceDiscount,
   updateInvoice,
 } from "lib/api/sales-api";
-import { InvoiceDocumentView, BusinessInfo, PaymentInstructions } from "./InvoiceDocumentView";
+import type { BusinessInfo, PaymentInstructions } from "./InvoiceDocumentView";
 import { BillDiscountControl } from "./BillDiscountControl";
-import { Printer, X, CreditCard, CheckCircle2, Download, Tag } from "lucide-react";
+import { Printer, X, CreditCard, CheckCircle2, Download, Tag, ExternalLink, RefreshCw } from "lucide-react";
 import { apiClient } from "lib/api/api-client";
 
 export interface InvoicePrintPreviewModalProps {
@@ -53,11 +53,13 @@ export function InvoicePrintPreviewModal({
   onRecordPayment,
   onInvoiceUpdated,
   isIssuing = false,
-  businessInfo,
-  paymentInstructions,
-  design,
 }: InvoicePrintPreviewModalProps) {
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [isLoadingPdf, setIsLoadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState("");
+  const pdfIframeRef = useRef<HTMLIFrameElement>(null);
+  const activeBlobUrlRef = useRef<string | null>(null);
   const [whatsappFeedback, setWhatsappFeedback] = useState("");
   const [isSendingWhatsApp, setIsSendingWhatsApp] = useState(false);
   const [localInvoice, setLocalInvoice] = useState<InvoiceItem | null>(invoice);
@@ -95,6 +97,62 @@ export function InvoicePrintPreviewModal({
     const timer = window.setInterval(refresh, 5000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [isOpen, localInvoice?._id, localInvoice?.status]);
+  const loadPdfPreview = useCallback(async (invoiceId: string, signal?: AbortSignal) => {
+    setIsLoadingPdf(true);
+    setPdfError("");
+    try {
+      const { data } = await apiClient.get(`/invoices/${invoiceId}/pdf`, {
+        responseType: "blob",
+        signal,
+      });
+      if (signal?.aborted) return;
+      const nextUrl = window.URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+      if (activeBlobUrlRef.current) window.URL.revokeObjectURL(activeBlobUrlRef.current);
+      activeBlobUrlRef.current = nextUrl;
+      setPdfBlobUrl(nextUrl);
+    } catch (err: any) {
+      if (signal?.aborted || err?.code === "ERR_CANCELED") return;
+      setPdfError("Could not load this bill PDF. Please try again.");
+    } finally {
+      if (!signal?.aborted) setIsLoadingPdf(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || !localInvoice?._id) {
+      if (activeBlobUrlRef.current) {
+        window.URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
+      }
+      setPdfBlobUrl(null);
+      setPdfError("");
+      setIsLoadingPdf(false);
+      return;
+    }
+    const controller = new AbortController();
+    void loadPdfPreview(localInvoice._id, controller.signal);
+    return () => controller.abort();
+  }, [
+    isOpen,
+    localInvoice?._id,
+    localInvoice?.updatedAt,
+    localInvoice?.status,
+    localInvoice?.paymentStatus,
+    localInvoice?.grandTotal,
+    localInvoice?.balanceDue,
+    localInvoice?.showPreviousDue,
+    loadPdfPreview,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (activeBlobUrlRef.current) {
+        window.URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -145,18 +203,19 @@ export function InvoicePrintPreviewModal({
   };
 
   const handlePrint = () => {
-    if (typeof window !== "undefined") {
-      const previousTitle = document.title;
-      document.title = getInvoicePrimaryId(activeInv);
-      window.addEventListener(
-        "afterprint",
-        () => {
-          document.title = previousTitle;
-        },
-        { once: true }
-      );
-      window.print();
+    if (typeof window === "undefined") return;
+    if (!pdfBlobUrl) return;
+    try {
+      const frameWindow = pdfIframeRef.current?.contentWindow;
+      if (frameWindow) {
+        frameWindow.focus();
+        frameWindow.print();
+        return;
+      }
+    } catch {
+      // Fallback below for browsers that restrict printing embedded PDFs.
     }
+    window.open(pdfBlobUrl, "_blank", "noopener,noreferrer");
   };
 
   const sendInvoice = async () => {
@@ -169,20 +228,29 @@ export function InvoicePrintPreviewModal({
     } finally { setIsSendingWhatsApp(false); }
   };
 
+  const triggerPdfDownload = (url: string, filename: string) => {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
   const handleDownloadPdf = async () => {
     if (!activeInv || isDownloadingPdf) return;
+    const filename = `${getInvoicePrimaryId(activeInv)}.pdf`;
+    if (pdfBlobUrl) {
+      triggerPdfDownload(pdfBlobUrl, filename);
+      return;
+    }
     setIsDownloadingPdf(true);
     try {
       const { data } = await apiClient.get(`/invoices/${activeInv._id}/pdf`, {
         responseType: "blob",
       });
       const blobUrl = window.URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
-      const link = document.createElement("a");
-      link.href = blobUrl;
-      link.download = `${getInvoicePrimaryId(activeInv)}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      triggerPdfDownload(blobUrl, filename);
       window.URL.revokeObjectURL(blobUrl);
     } finally {
       setIsDownloadingPdf(false);
@@ -289,8 +357,9 @@ export function InvoicePrintPreviewModal({
             <button
               type="button"
               onClick={handlePrint}
-              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-neutral-100 dark:hover:bg-neutral-200 dark:text-neutral-900 shadow-sm transition flex items-center gap-1.5 cursor-pointer"
-              title="Print document via browser print dialog"
+              disabled={!pdfBlobUrl || isLoadingPdf}
+              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-neutral-100 dark:hover:bg-neutral-200 dark:text-neutral-900 shadow-sm transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              title="Print this PDF bill"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Print</span>
@@ -326,13 +395,49 @@ export function InvoicePrintPreviewModal({
           </div>
         )}
         {whatsappFeedback && <p role="status" className="px-4 py-2 text-sm no-print">{whatsappFeedback}</p>}
-        <div className="overflow-y-auto p-4 sm:p-8 bg-neutral-100/60 dark:bg-neutral-950/50 flex-1 print:p-0 print:bg-white print:overflow-visible">
-          <InvoiceDocumentView
-            invoice={activeInv}
-            businessInfo={businessInfo}
-            paymentInstructions={paymentInstructions}
-            design={design}
-          />
+        <div className="relative overflow-hidden p-3 sm:p-4 bg-neutral-100/60 dark:bg-neutral-950/50 flex-1 flex flex-col min-h-[60vh]">
+          {isLoadingPdf && !pdfBlobUrl ? (
+            <div className="flex-1 flex items-center justify-center text-sm text-neutral-600 dark:text-neutral-300">
+              Loading bill PDF...
+            </div>
+          ) : pdfError ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center px-4">
+              <p className="text-sm text-neutral-700 dark:text-neutral-300">{pdfError}</p>
+              <button
+                type="button"
+                onClick={() => void loadPdfPreview(activeInv._id)}
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Try Again
+              </button>
+            </div>
+          ) : pdfBlobUrl ? (
+            <>
+              {isLoadingPdf && (
+                <div className="absolute top-5 right-6 z-10 px-2.5 py-1 rounded-md bg-neutral-900/80 text-white text-[11px] font-medium">
+                  Updating PDF...
+                </div>
+              )}
+              <iframe
+                ref={pdfIframeRef}
+                src={pdfBlobUrl}
+                title={`Invoice PDF ${getInvoicePrimaryId(activeInv)}`}
+                className="w-full flex-1 min-h-[65vh] rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white"
+              />
+              <div className="pt-2 flex justify-end sm:hidden">
+                <a
+                  href={pdfBlobUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Open PDF
+                </a>
+              </div>
+            </>
+          ) : null}
         </div>
       </div>
     </div>

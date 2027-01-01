@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Calendar, Check, ChevronDown, ChevronUp, FileText, Minus, Plus, Printer, Search, Store, Tag, Trash2, Truck, UserPlus, X, Zap } from "lucide-react";
 import {
@@ -13,6 +14,7 @@ import {
 import {
   defaultReadyByInput,
   formatHumanDate,
+  getAvailableServiceCodes,
   getServiceLabel,
   isItemizedService,
   sanitizeOneDecimal,
@@ -35,8 +37,6 @@ import { BillDiscountControl, computeBillDiscountPreview } from "../../component
 import { queryKeys } from "../../lib/api/query-keys";
 import type { CrmAddress } from "../../lib/api/api-types";
 import { formatCustomerAddress, parseCoordinatesFromInput } from "../../lib/utils/google-maps-link";
-
-const SERVICE_CODES: LaundryServiceCode[] = ["WI", "WF", "SI", "PL", "DC"];
 
 const QUICK_WEIGHTS = ["1", "2", "3", "5"];
 
@@ -203,6 +203,8 @@ export function CreateLaundryOrderModal({
   const [orderDiscount, setOrderDiscount] = useState<BillDiscountInput | null>(null);
   const [orderDiscountReason, setOrderDiscountReason] = useState("");
 
+  const availableServiceCodes = getAvailableServiceCodes(settings);
+
   // Service groups
   const [draftGroups, setDraftGroups] = useState<DraftGroupRow[]>(() => [
     {
@@ -216,6 +218,40 @@ export function CreateLaundryOrderModal({
       overrideReason: "",
     },
   ]);
+
+  useEffect(() => {
+    if (!settings) return;
+    if (availableServiceCodes.length === 0) {
+      setDraftGroups((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    setDraftGroups((prev) => {
+      if (prev.length === 0) {
+        return [
+          {
+            code: availableServiceCodes[0],
+            weight: "",
+            garmentCount: "",
+            garmentNote: "",
+            dcItems: [],
+            isUrgent: false,
+            customRate: "",
+            overrideReason: "",
+          },
+        ];
+      }
+      if (
+        prev.length === 1 &&
+        !availableServiceCodes.includes(prev[0].code) &&
+        !prev[0].weight &&
+        !prev[0].garmentCount &&
+        prev[0].dcItems.length === 0
+      ) {
+        return [{ ...prev[0], code: availableServiceCodes[0] }];
+      }
+      return prev;
+    });
+  }, [settings, availableServiceCodes.join(",")]);
 
   const [showOptionalExtras, setShowOptionalExtras] = useState(false);
   const [showAdvancedSource, setShowAdvancedSource] = useState(false);
@@ -274,6 +310,12 @@ export function CreateLaundryOrderModal({
 
   const missingRequirements: string[] = [];
   if (!selectedCustomer) missingRequirements.push("First, pick or add a customer at the top");
+  if (settings && availableServiceCodes.length === 0) {
+    missingRequirements.push("Turn on at least one service in Laundry Settings");
+  }
+  if (draftGroups.length === 0 && availableServiceCodes.length > 0) {
+    missingRequirements.push("Add at least one service");
+  }
   if (arrivalMethod === "HOME_PICKUP" && !pickupAddress.trim()) {
     missingRequirements.push("Enter pickup address");
   }
@@ -422,7 +464,7 @@ export function CreateLaundryOrderModal({
   });
 
   const usedCodes = new Set(draftGroups.map((g) => g.code));
-  const nextUnusedCode = SERVICE_CODES.find((c) => !usedCodes.has(c));
+  const nextUnusedCode = availableServiceCodes.find((c) => !usedCodes.has(c));
 
   const priceEstimate = (() => {
     let baseSubtotal = 0;
@@ -495,11 +537,13 @@ export function CreateLaundryOrderModal({
   const isWalkIn = arrivalMethod === "COUNTER_DROP_OFF" && returnMethod === "COUNTER_COLLECTION";
   const step1Done = Boolean(selectedCustomer);
   const step2Done = Boolean(promisedReturnAt) && (isWalkIn || Boolean(pickupAddress.trim()));
-  const step3Done = draftGroups.every((g) =>
-    isItemizedService(g.code, settings)
-      ? g.dcItems.some((it) => it.dcVariantId && Number(it.dcPieces) > 0)
-      : Number(g.weight) > 0 && Number(g.garmentCount) > 0
-  );
+  const step3Done =
+    draftGroups.length > 0 &&
+    draftGroups.every((g) =>
+      isItemizedService(g.code, settings)
+        ? g.dcItems.some((it) => it.dcVariantId && Number(it.dcPieces) > 0)
+        : Number(g.weight) > 0 && Number(g.garmentCount) > 0
+    );
 
   if (createdOrder) {
     return (
@@ -1100,6 +1144,16 @@ export function CreateLaundryOrderModal({
               </button>
             </div>
 
+            {settings && availableServiceCodes.length === 0 && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                No services are turned on for this shop yet.{" "}
+                <Link href="/laundry/settings" className="font-semibold underline">
+                  Open Laundry Settings
+                </Link>{" "}
+                to turn on the services you offer.
+              </div>
+            )}
+
             {draftGroups.map((g, idx) => {
               const weightNum = Number(g.weight || 0);
               const clothCountNum = Number(g.garmentCount || 0);
@@ -1109,7 +1163,7 @@ export function CreateLaundryOrderModal({
                   {/* Service Picker */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 flex-1">
-                      {SERVICE_CODES.map((code) => {
+                      {availableServiceCodes.map((code) => {
                         const m = settings?.serviceMappings.find((x) => x.code === code);
                         const isItemized = isItemizedService(code, settings);
                         const priceHint = isItemized

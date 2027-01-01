@@ -57,6 +57,7 @@ import { useWorkspaceDefaultCurrency } from "../../../lib/workspace/use-workspac
 import { useWorkspaceExperience } from "../../../lib/workspace/use-workspace-experience";
 import { RentalToday } from "../vehicle-rentals/rental-today";
 import { useWorkspace } from "../../../lib/workspace/workspace-context";
+import SalonTodayPage from "../salon/page";
 
 export default function TodayPage() {
   const experience = useWorkspaceExperience();
@@ -65,6 +66,12 @@ export default function TodayPage() {
     if (!id || !experience.modulesConfirmed || !experience.isModuleEnabled("vehicle_rentals"))
       return <p>Rental work is unavailable.</p>;
     return <RentalToday key={id} workspace={id} canBook={experience.canBook} />;
+  }
+  if (experience.onboarding?.businessTypeId === "salon") {
+    if (!experience.activeWorkspaceId || !experience.modulesConfirmed || !experience.isModuleEnabled("salon")) {
+      return <p>Salon work is unavailable.</p>;
+    }
+    return <SalonTodayPage />;
   }
   return <StandardToday experience={experience} />;
 }

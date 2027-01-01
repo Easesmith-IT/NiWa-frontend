@@ -69,7 +69,7 @@ function getNextStepForOrder(pendingGarments: LaundryGarment[]): {
     if (pendingGarments.every((g) => g.serviceCode === "DC")) {
       return { label: "Start Dry Cleaning", action: "START", stage: "DRY_CLEANING" };
     }
-    if (pendingGarments.every((g) => g.serviceCode === "SI")) {
+    if (pendingGarments.every((g) => g.serviceCode === "SI" || g.serviceCode === "RI")) {
       return { label: "Start Ironing", action: "START", stage: "IRONING" };
     }
     return { label: "Start Washing", action: "START", stage: "WASHING" };
@@ -546,7 +546,11 @@ export default function LaundryProcessingPage() {
                           pendingGarments.length > 0 &&
                           pendingGarments.every((g) => g.serviceCode === "DC")
                             ? "DRY_CLEANING"
-                            : s.key;
+                            : s.key === "WASHING" &&
+                                pendingGarments.length > 0 &&
+                                pendingGarments.every((g) => g.serviceCode === "SI" || g.serviceCode === "RI")
+                              ? "IRONING"
+                              : s.key;
                         return (
                           <button
                             key={s.key}

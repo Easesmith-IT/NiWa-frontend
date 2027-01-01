@@ -1,6 +1,6 @@
 import { apiClient } from "../../lib/api/api-client";
 
-export type LaundryServiceCode = "PL" | "DC" | "WI" | "WF" | "SI";
+export type LaundryServiceCode = "PL" | "DC" | "WI" | "WF" | "SI" | "RI" | "WG";
 export type LaundryOrderLifecycle =
   | "REQUESTED"
   | "COLLECTED"
@@ -18,6 +18,7 @@ export interface LaundryServiceMapping {
   productVariantId?: string | null;
   ratePerUnit: number | null;
   minimumBillingWeightKg: number | null;
+  isProvided?: boolean;
   isActive: boolean;
 }
 
@@ -42,6 +43,7 @@ export interface LaundrySettings {
   serviceMappings: LaundryServiceMapping[];
   dcItemRates: LaundryItemRate[];
   siItemRates?: LaundryItemRate[];
+  riItemRates?: LaundryItemRate[];
   addOnRates: Array<{
     code: string;
     label: string;

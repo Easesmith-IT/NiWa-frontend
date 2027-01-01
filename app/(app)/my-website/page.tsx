@@ -28,6 +28,15 @@ const button =
 export default function MyWebsitePage() {
   const { activeWorkspaceId, onboarding, canManage, isModuleEnabled, modulesLoading, onboardingLoading } = useWorkspaceExperience();
   if (modulesLoading || onboardingLoading) return <p>Loading…</p>;
+  if (activeWorkspaceId && canManage && onboarding?.businessTypeId === "salon" && isModuleEnabled("salon")) {
+    return (
+      <div className="rounded-xl border p-6 space-y-3">
+        <h1 className="text-lg font-semibold">Online Booking Page</h1>
+        <p className="text-sm text-muted-foreground">Manage your salon booking link, branding, and publish status in Salon Settings.</p>
+        <Link href="/salon/settings" className={button}>Open Salon Settings</Link>
+      </div>
+    );
+  }
   if (!activeWorkspaceId || !canManage || onboarding?.businessTypeId !== "vehicle_rentals" || !isModuleEnabled("vehicle_rentals")) {
     return <p>Website settings are unavailable in this workspace.</p>;
   }

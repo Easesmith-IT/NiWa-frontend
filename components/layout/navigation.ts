@@ -489,6 +489,48 @@ export const navigationGroups: NavigationGroup[] = [
     ],
   },
   {
+    label: "Salon",
+    moduleKey: "salon",
+    items: [
+      {
+        href: "/salon",
+        icon: CalendarDays,
+        label: "Today & Calendar",
+        description: "Appointments, chairs in use, walk-in queue, and checkout.",
+        moduleKey: "salon",
+      },
+      {
+        href: "/salon/services",
+        icon: Tag,
+        label: "Services",
+        description: "Salon service list, prices, times, and variants.",
+        moduleKey: "salon",
+      },
+      {
+        href: "/salon/staff",
+        icon: Users,
+        label: "Stylists",
+        description: "Stylists, working hours, time off, and commission rules.",
+        moduleKey: "salon",
+      },
+      {
+        href: "/salon/reports",
+        icon: TrendingUp,
+        label: "Payouts & Reports",
+        description: "Daily summary, stylist payouts, tips, and top services.",
+        moduleKey: "salon",
+      },
+      {
+        href: "/salon/settings",
+        icon: Settings,
+        label: "Salon Settings",
+        description: "Hours, chairs, closures, reminders, and online booking link.",
+        moduleKey: "salon",
+        requiresManage: true,
+      },
+    ],
+  },
+  {
     label: "Settings",
     items: [
       {
@@ -808,6 +850,17 @@ function resolveNavPermissionTarget(item: NavigationItem, group: NavigationGroup
   if (item.href.startsWith("/laundry") || group.moduleKey === "laundry") {
     return "laundry.orders";
   }
+  if (item.href === "/salon/services") return "salon.services";
+  if (item.href === "/salon/staff") return "salon.staff";
+  if (item.href === "/salon/reports") return "salon.reports";
+  if (item.href === "/salon/settings") return "salon.settings";
+  if (item.href.startsWith("/salon") || group.moduleKey === "salon") {
+    return "salon.appointments";
+  }
+  if (item.href.startsWith("/sales/invoices")) return "sales.invoices";
+  if (item.href.startsWith("/sales/payments")) return "sales.payments";
+  if (item.href.startsWith("/sales/refunds")) return "sales.refunds";
+  if (item.href === "/sales") return null;
   if (item.href.startsWith("/sales") || group.moduleKey === "sales") return "sales.billing";
   if (item.href.startsWith("/products") || group.moduleKey === "products") return "products.catalog";
   if (item.href.startsWith("/inventory") || group.moduleKey === "inventory") return "inventory.stock";
@@ -827,7 +880,11 @@ function hasNavPermission(
     return true;
   }
   const perms = access.permissions || {};
-  const level = perms[target] ?? perms[`${target.split(".")[0]}.*`];
+  const domain = target.split(".")[0];
+  const level =
+    perms[target] ??
+    perms[`${domain}.*`] ??
+    (domain === "sales" ? perms["sales.billing"] : undefined);
   return level === "READ" || level === "WRITE";
 }
 

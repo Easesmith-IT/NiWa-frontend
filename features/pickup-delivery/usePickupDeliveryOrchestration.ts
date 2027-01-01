@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../lib/api/api-client";
 import type { BillDiscountInput, PaymentMethod } from "../../lib/api/sales-api";
@@ -17,7 +17,7 @@ import {
   recordVisitAttempt,
   reschedulePickupDeliveryVisit,
 } from "../laundry/laundry-api";
-import { defaultReadyByInput, isItemizedService } from "../laundry/laundry-labels";
+import { defaultReadyByInput, getAvailableServiceCodes, isItemizedService } from "../laundry/laundry-labels";
 import {
   useLaundryOrders,
   useLaundrySettings,
@@ -111,6 +111,23 @@ export function usePickupDeliveryOrchestration() {
   const [rescheduleDate, setRescheduleDate] = useState(() => defaultReadyByInput(24));
 
   const { data: settings } = useLaundrySettings(!canReadAllOrders);
+  const availableServiceCodes = getAvailableServiceCodes(settings);
+
+  useEffect(() => {
+    if (!settings || availableServiceCodes.length === 0) return;
+    setCollectGroups((prev) => {
+      if (
+        prev.length === 1 &&
+        !availableServiceCodes.includes(prev[0].service) &&
+        !prev[0].weight &&
+        !prev[0].clothes &&
+        prev[0].dcItems.length === 0
+      ) {
+        return [{ ...prev[0], service: availableServiceCodes[0] }];
+      }
+      return prev;
+    });
+  }, [settings, availableServiceCodes.join(",")]);
   const taxRatePercent =
     (settings as any)?.defaultTax?.enabled && ((settings as any)?.defaultTax?.ratePercent ?? 0) > 0
       ? Number((settings as any).defaultTax.ratePercent)
@@ -309,7 +326,7 @@ export function usePickupDeliveryOrchestration() {
     onSuccess: () => {
       setCollectVisit(null);
       setCollectCommandId(null);
-      setCollectGroups([{ service: "WI", weight: "", clothes: "", dcItems: [] }]);
+      setCollectGroups([{ service: availableServiceCodes[0] || "WI", weight: "", clothes: "", dcItems: [] }]);
       setShowCollectDiscount(false);
       setCollectDiscount(null);
       setCollectDiscountReason("");

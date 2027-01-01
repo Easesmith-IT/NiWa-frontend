@@ -1,6 +1,7 @@
 "use client";
 
 import type { Dispatch, SetStateAction } from "react";
+import Link from "next/link";
 import { Plus, Trash2 } from "lucide-react";
 import {
   BillDiscountControl,
@@ -10,6 +11,7 @@ import type { BillDiscountInput } from "../../../lib/api/sales-api";
 import { DcItemsEditor, createDefaultDcItem, toDcItemPayloads } from "../../laundry/DcItemsEditor";
 import type { LaundryServiceCode, LaundrySettings } from "../../laundry/laundry-api";
 import {
+  getAvailableServiceCodes,
   getServiceLabel,
   isItemizedService,
   sanitizeOneDecimal,
@@ -65,6 +67,7 @@ export function PickupDeliveryCollectForm({
   onCancel,
   onSubmit,
 }: PickupDeliveryCollectFormProps) {
+  const availableCodes = getAvailableServiceCodes(settings);
   const est = computeOrderEstimate(
     buildCollectGroupsForEstimate(collectGroups, settings),
     settings,
@@ -106,12 +109,10 @@ export function PickupDeliveryCollectForm({
         </div>
         <button
           type="button"
-          disabled={collectGroups.length >= 5}
+          disabled={collectGroups.length >= availableCodes.length || availableCodes.length === 0}
           onClick={() => {
             const used = new Set(collectGroups.map((g) => g.service));
-            const nextCode = (["WI", "PL", "WF", "SI", "DC"] as LaundryServiceCode[]).find(
-              (c) => !used.has(c),
-            );
+            const nextCode = availableCodes.find((c) => !used.has(c));
             if (!nextCode) return;
             setCollectGroups((prev) => [
               ...prev,
@@ -131,9 +132,21 @@ export function PickupDeliveryCollectForm({
         </button>
       </div>
 
+      {settings && availableCodes.length === 0 ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900">
+          No services are turned on yet.{" "}
+          <Link href="/laundry/settings" className="font-semibold underline">
+            Open Laundry Settings
+          </Link>{" "}
+          to turn on the services you offer.
+        </div>
+      ) : (
       <div className="space-y-2">
         {collectGroups.map((cg, idx) => {
           const usedCodes = new Set(collectGroups.map((g) => g.service));
+          const rowCodes = availableCodes.includes(cg.service)
+            ? availableCodes
+            : [cg.service, ...availableCodes];
           return (
             <div key={idx} className="grid grid-cols-1 md:grid-cols-4 gap-2 items-start">
               <select
@@ -158,7 +171,7 @@ export function PickupDeliveryCollectForm({
                 }}
                 className="h-10 rounded-lg border px-2.5 bg-background"
               >
-                {(["WI", "PL", "WF", "SI", "DC"] as LaundryServiceCode[]).map((code) => {
+                {rowCodes.map((code) => {
                   const mapping = settings?.serviceMappings?.find((m) => m.code === code);
                   const rateHint =
                     !isItemizedService(code, settings) && mapping?.ratePerUnit != null
@@ -250,6 +263,7 @@ export function PickupDeliveryCollectForm({
           );
         })}
       </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div className="flex flex-wrap items-center gap-3">
@@ -288,6 +302,7 @@ export function PickupDeliveryCollectForm({
             type="button"
             disabled={
               isSubmitting ||
+              availableCodes.length === 0 ||
               collectGroups.some(
                 (cg) => !isItemizedService(cg.service, settings) && (!cg.weight || Number(cg.weight) <= 0),
               )

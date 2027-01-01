@@ -23,7 +23,7 @@ import {
   type LaundryServiceMapping,
   type LaundrySettings,
 } from "./laundry-api";
-import { getServiceLabel } from "./laundry-labels";
+import { getServiceLabel, isServiceOffered } from "./laundry-labels";
 import { useWorkspaceExperience } from "../../lib/workspace/use-workspace-experience";
 import { useWorkspace } from "../../lib/workspace/workspace-context";
 
@@ -391,6 +391,8 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
   const [mappings, setMappings] = useState<LaundryServiceMapping[]>([]);
   const [dcItemRates, setDcItemRates] = useState<LaundryItemRate[]>([]);
   const [siItemRates, setSiItemRates] = useState<LaundryItemRate[]>([]);
+  const [riItemRates, setRiItemRates] = useState<LaundryItemRate[]>([]);
+  const [showUnoffered, setShowUnoffered] = useState(false);
   const [addOnRates, setAddOnRates] = useState<LaundrySettings["addOnRates"]>([]);
   const [urgentMode, setUrgentMode] = useState<"FLAT" | "PERCENT" | "PER_UNIT">("FLAT");
   const [urgentValue, setUrgentValue] = useState("0");
@@ -418,6 +420,7 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
     setMappings(settings.serviceMappings || []);
     setDcItemRates(settings.dcItemRates || []);
     setSiItemRates(settings.siItemRates || []);
+    setRiItemRates(settings.riItemRates || []);
     setAddOnRates(settings.addOnRates || []);
     setUrgentMode(settings.urgentFeePolicy?.mode || "FLAT");
     setUrgentValue(String(settings.urgentFeePolicy?.value ?? 0));
@@ -455,6 +458,7 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
         serviceMappings: mappings,
         dcItemRates,
         siItemRates,
+        riItemRates,
         addOnRates,
         urgentFeePolicy: {
           mode: urgentMode,
@@ -625,93 +629,191 @@ export function LaundrySettingsView({ showStageNav = true }: LaundrySettingsView
         <div className="space-y-6">
           {/* Basic Service Rates */}
           <div className="rounded-xl border bg-card p-5 space-y-4">
-            <h2 className="font-semibold text-sm">Service Prices (Per Kg)</h2>
-            <div className="space-y-2.5">
-              {mappings.map((m, idx) => (
-                <div
-                  key={m.code}
-                  className="grid grid-cols-1 md:grid-cols-4 gap-3 items-center border rounded-xl p-3 text-sm"
-                >
-                  <div>
-                    <label className="text-xs text-muted-foreground">Service Name</label>
-                    <input
-                      value={m.label}
-                      onChange={(e) =>
-                        setMappings((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row))
-                        )
-                      }
-                      placeholder={getServiceLabel(m.code, settings)}
-                      className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm font-medium"
-                    />
-                    <div className="text-[11px] text-muted-foreground mt-0.5">
-                      {m.code} · {m.billingMode === "PIECE" ? "Priced per item below" : "Priced by weight (Kg)"}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-xs text-muted-foreground">Price (₹ / Kg)</label>
-                    <input
-                      type="number"
-                      disabled={m.billingMode === "PIECE"}
-                      value={m.ratePerUnit ?? ""}
-                      onChange={(e) => {
-                        const val = e.target.value === "" ? null : Number(e.target.value);
-                        setMappings((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, ratePerUnit: val } : row))
-                        );
-                      }}
-                      className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm disabled:opacity-50"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-muted-foreground">Minimum Weight (Kg)</label>
-                    <input
-                      type="number"
-                      disabled={m.billingMode !== "KG"}
-                      value={m.minimumBillingWeightKg ?? ""}
-                      onChange={(e) => {
-                        const val = e.target.value === "" ? null : Number(e.target.value);
-                        setMappings((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, minimumBillingWeightKg: val } : row))
-                        );
-                      }}
-                      className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm disabled:opacity-50"
-                    />
-                  </div>
-                  <label className="flex items-center gap-2 text-xs pt-4 md:pt-0">
-                    <input
-                      type="checkbox"
-                      checked={m.isActive}
-                      onChange={(e) =>
-                        setMappings((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, isActive: e.target.checked } : row))
-                        )
-                      }
-                    />
-                    Offer this service
-                  </label>
-                </div>
-              ))}
+            <div>
+              <h2 className="font-semibold text-sm">Services Your Shop Offers</h2>
+              <p className="text-xs text-muted-foreground">
+                Turn on the services you take orders for. Hide any service your shop does not do — saved prices stay safe if you add it back later.
+              </p>
             </div>
+            {(() => {
+              const providedRows = mappings
+                .map((m, idx) => ({ m, idx }))
+                .filter(({ m }) => m.isProvided !== false);
+              const unofferedRows = mappings
+                .map((m, idx) => ({ m, idx }))
+                .filter(({ m }) => m.isProvided === false);
+              const activeCount = providedRows.filter(({ m }) => m.isActive).length;
+              return (
+                <div className="space-y-3">
+                  {activeCount === 0 && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                      No services are turned on yet. Turn on at least one service so staff can create orders.
+                    </div>
+                  )}
+                  {providedRows.length === 0 ? (
+                    <div className="rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">
+                      All services are hidden right now. Click &ldquo;Show unoffered services&rdquo; below to add one back.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {providedRows.map(({ m, idx }) => (
+                        <div
+                          key={m.code}
+                          className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center border rounded-xl p-3 text-sm"
+                        >
+                          <div className="md:col-span-4">
+                            <label className="text-xs text-muted-foreground">Service Name</label>
+                            <input
+                              value={m.label}
+                              onChange={(e) =>
+                                setMappings((prev) =>
+                                  prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row))
+                                )
+                              }
+                              placeholder={getServiceLabel(m.code, settings)}
+                              className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm font-medium"
+                            />
+                            <div className="text-[11px] text-muted-foreground mt-0.5">
+                              {m.code} · {m.billingMode === "PIECE" ? "Priced per piece below" : "Priced by weight (Kg)"}
+                            </div>
+                          </div>
+                          <div className="md:col-span-2">
+                            <label className="text-xs text-muted-foreground">Price (₹ / Kg)</label>
+                            <input
+                              type="number"
+                              disabled={m.billingMode === "PIECE"}
+                              value={m.ratePerUnit ?? ""}
+                              onChange={(e) => {
+                                const val = e.target.value === "" ? null : Number(e.target.value);
+                                setMappings((prev) =>
+                                  prev.map((row, i) => (i === idx ? { ...row, ratePerUnit: val } : row))
+                                );
+                              }}
+                              className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm disabled:opacity-50"
+                            />
+                          </div>
+                          <div className="md:col-span-2">
+                            <label className="text-xs text-muted-foreground">Minimum Weight (Kg)</label>
+                            <input
+                              type="number"
+                              disabled={m.billingMode !== "KG"}
+                              value={m.minimumBillingWeightKg ?? ""}
+                              onChange={(e) => {
+                                const val = e.target.value === "" ? null : Number(e.target.value);
+                                setMappings((prev) =>
+                                  prev.map((row, i) => (i === idx ? { ...row, minimumBillingWeightKg: val } : row))
+                                );
+                              }}
+                              className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm disabled:opacity-50"
+                            />
+                          </div>
+                          <label className="md:col-span-2 flex items-center gap-2 text-xs pt-2 md:pt-0">
+                            <input
+                              type="checkbox"
+                              checked={m.isActive}
+                              onChange={(e) =>
+                                setMappings((prev) =>
+                                  prev.map((row, i) => (i === idx ? { ...row, isActive: e.target.checked } : row))
+                                )
+                              }
+                            />
+                            {m.isActive ? "Active" : "Paused"}
+                          </label>
+                          <div className="md:col-span-2 flex md:justify-end">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMappings((prev) =>
+                                  prev.map((row, i) => (i === idx ? { ...row, isProvided: false } : row))
+                                )
+                              }
+                              className="rounded-lg border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                            >
+                              Not offered
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {unofferedRows.length > 0 && (
+                    <div className="pt-1 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowUnoffered((v) => !v)}
+                        className="text-xs font-medium text-primary hover:underline"
+                      >
+                        {showUnoffered
+                          ? "Hide unoffered services"
+                          : `Show unoffered services (${unofferedRows.length})`}
+                      </button>
+                      {showUnoffered && (
+                        <div className="space-y-2 rounded-xl border border-dashed bg-muted/20 p-3">
+                          {unofferedRows.map(({ m, idx }) => (
+                            <div
+                              key={m.code}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 text-xs"
+                            >
+                              <div>
+                                <span className="font-semibold text-foreground">{m.label || getServiceLabel(m.code, settings)}</span>
+                                <span className="ml-2 text-muted-foreground">
+                                  {m.code} · {m.billingMode === "PIECE" ? "By piece" : "By weight (Kg)"}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setMappings((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, isProvided: true } : row))
+                                  )
+                                }
+                                className="rounded-lg border border-primary/40 px-3 py-1 font-medium text-primary hover:bg-primary/5"
+                              >
+                                Add back
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
-          {/* Dry Clean & Steam Iron Item Rates */}
-          <ItemRatesEditorCard
-            title="Dry Clean Item Prices"
-            subtitle="Organize items into groups (e.g. Women, Men, Household) and set unit prices."
-            searchPlaceholder="Search dry clean items..."
-            defaultPrice={70}
-            items={dcItemRates}
-            onChange={setDcItemRates}
-          />
-          <ItemRatesEditorCard
-            title="Steam Iron Item Prices"
-            subtitle="Set per-piece Steam & Iron prices per garment type (e.g. Shirt, Pant, Saree)."
-            searchPlaceholder="Search steam iron items..."
-            defaultPrice={18}
-            items={siItemRates}
-            onChange={setSiItemRates}
-          />
+          {/* Piece-based Item Rates (shown only when service is provided & active) */}
+          {isServiceOffered(mappings.find((m) => m.code === "DC")) && (
+            <ItemRatesEditorCard
+              title="Dry Clean Item Prices"
+              subtitle="Organize items into groups (e.g. Women, Men, Household) and set unit prices."
+              searchPlaceholder="Search dry clean items..."
+              defaultPrice={70}
+              items={dcItemRates}
+              onChange={setDcItemRates}
+            />
+          )}
+          {isServiceOffered(mappings.find((m) => m.code === "SI")) && (
+            <ItemRatesEditorCard
+              title="Steam Iron Item Prices"
+              subtitle="Set per-piece Steam & Iron prices per garment type (e.g. Shirt, Pant, Saree)."
+              searchPlaceholder="Search steam iron items..."
+              defaultPrice={18}
+              items={siItemRates}
+              onChange={setSiItemRates}
+            />
+          )}
+          {isServiceOffered(mappings.find((m) => m.code === "RI")) && (
+            <ItemRatesEditorCard
+              title="Regular Ironing Item Prices"
+              subtitle="Set per-piece Regular Ironing prices per garment type (e.g. Shirt, Pant, Saree)."
+              searchPlaceholder="Search regular ironing items..."
+              defaultPrice={10}
+              items={riItemRates}
+              onChange={setRiItemRates}
+            />
+          )}
 
           {/* Express / Urgent Fee */}
           <div className="rounded-xl border bg-card p-5 space-y-3">

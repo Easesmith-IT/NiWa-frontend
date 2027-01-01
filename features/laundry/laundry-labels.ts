@@ -4,9 +4,23 @@ export const SERVICE_NAMES: Record<LaundryServiceCode, string> = {
   WI: "Wash & Iron",
   WF: "Wash & Fold",
   SI: "Steam Iron",
+  RI: "Regular Ironing",
   PL: "Premium Laundry",
   DC: "Dry Clean",
+  WG: "Woolen Garments",
 };
+
+export const PIECE_SERVICE_CODES: ReadonlySet<LaundryServiceCode> = new Set(["DC", "SI", "RI"]);
+
+export function isServiceOffered(
+  mapping?: { isProvided?: boolean; isActive?: boolean } | null,
+): boolean {
+  return Boolean(mapping && mapping.isProvided !== false && mapping.isActive !== false);
+}
+
+export function getAvailableServiceCodes(settings?: LaundrySettings): LaundryServiceCode[] {
+  return (settings?.serviceMappings ?? []).filter(isServiceOffered).map((m) => m.code);
+}
 
 export function getServiceLabel(code: LaundryServiceCode, settings?: LaundrySettings): string {
   const mapped = settings?.serviceMappings?.find((m) => m.code === code)?.label;
@@ -14,7 +28,7 @@ export function getServiceLabel(code: LaundryServiceCode, settings?: LaundrySett
 }
 
 export function isItemizedService(code: LaundryServiceCode, settings?: LaundrySettings): boolean {
-  if (code === "DC" || code === "SI") return true;
+  if (PIECE_SERVICE_CODES.has(code)) return true;
   return settings?.serviceMappings?.find((m) => m.code === code)?.billingMode === "PIECE";
 }
 
@@ -22,7 +36,7 @@ export function isItemizedOrderGroup(group: {
   code: LaundryServiceCode;
   billingMode?: "KG" | "PIECE";
 }): boolean {
-  return group.billingMode === "PIECE" || group.code === "DC";
+  return group.billingMode === "PIECE" || (group.billingMode !== "KG" && PIECE_SERVICE_CODES.has(group.code));
 }
 
 export function getNextProcessingStartStage(
@@ -31,7 +45,7 @@ export function getNextProcessingStartStage(
   if (garments.length > 0 && garments.every((g) => g.serviceCode === "DC")) {
     return "DRY_CLEANING";
   }
-  if (garments.length > 0 && garments.every((g) => g.serviceCode === "SI")) {
+  if (garments.length > 0 && garments.every((g) => g.serviceCode === "SI" || g.serviceCode === "RI")) {
     return "IRONING";
   }
   return "WASHING";

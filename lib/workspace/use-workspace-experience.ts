@@ -112,6 +112,21 @@ export function resolveBusinessExperience(params: {
     };
   }
 
+  if (businessTypeId === "salon" && enabledSet.has("salon")) {
+    return {
+      thirdDestination: {
+        href: "/salon",
+        label: "Appointments",
+        icon: Briefcase,
+        primaryActionLabel: "New appointment",
+        primaryActionHref: "/salon?action=create",
+      },
+      primaryActionLabel: "New appointment",
+      primaryActionHref: "/salon?action=create",
+      unsupportedWorkflow: null,
+    };
+  }
+
   if (
     businessTypeId === "services_bookings" ||
     businessTypeId === "travel_agents"

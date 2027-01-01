@@ -5,7 +5,12 @@ import Link from "next/link";
 import { Boxes, Globe, Wrench } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
-import { useApplyOnboardingMutation } from "../../../features/onboarding/onboarding.queries";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  onboardingKeys,
+  useApplyOnboardingMutation,
+} from "../../../features/onboarding/onboarding.queries";
+import { classifyOnboardingSaveError } from "../../../features/onboarding/onboarding.logic";
 import type { InterfaceLanguage } from "../../../features/onboarding/onboarding.types";
 import { setStoredInterfaceLanguage } from "../../../lib/i18n/ui-copy";
 import { useWorkspaceExperience } from "../../../lib/workspace/use-workspace-experience";
@@ -21,6 +26,7 @@ export const BusinessSettingsCard: React.FC = () => {
     interfaceLanguage,
     copy,
   } = useWorkspaceExperience();
+  const queryClient = useQueryClient();
   const applyMutation = useApplyOnboardingMutation();
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
@@ -41,7 +47,14 @@ export const BusinessSettingsCard: React.FC = () => {
           moduleKeys: currentOptionalKeys,
         });
         setSavedNotice("Interface language updated.");
-      } catch {
+      } catch (err) {
+        if (classifyOnboardingSaveError(err).kind === "stale_catalog") {
+          await queryClient.invalidateQueries({
+            queryKey: onboardingKeys.onboarding(activeWorkspaceId),
+          });
+          setSavedNotice("Setup options updated. Please try changing language again.");
+          return;
+        }
         setSavedNotice("Saved language preference for this browser.");
       }
     } else {

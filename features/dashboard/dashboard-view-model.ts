@@ -8,7 +8,7 @@ import type { InvoiceItem, PaymentItem, SalesOrderItem } from "../../lib/api/sal
 
 export type DashboardPeriod = "today" | "week" | "month" | "custom";
 
-export type DashboardKind = "laundry" | "retail" | "crm" | "operations";
+export type DashboardKind = "laundry" | "salon" | "retail" | "crm" | "operations";
 
 export interface DateRangeWindow {
   period: DashboardPeriod;
@@ -181,6 +181,10 @@ export function resolveDashboardKind(params: {
 
   if (isConfirmed && businessTypeId === "laundry" && enabled.has("laundry")) {
     return "laundry";
+  }
+
+  if (isConfirmed && businessTypeId === "salon" && enabled.has("salon")) {
+    return "salon";
   }
 
   if (

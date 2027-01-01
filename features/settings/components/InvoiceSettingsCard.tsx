@@ -921,7 +921,7 @@ export const InvoiceSettingsCard: React.FC = () => {
                     { key: "showUpiQr" as const, label: "Show Scannable UPI QR on Unpaid Invoices" },
                     { key: "showPaymentInstructions" as const, label: "Show Bank / Payment Instructions" },
                     { key: "showAmountInWords" as const, label: "Show Amount in Words" },
-                    { key: "showWatermark" as const, label: "Show PAID / VOID Watermark" },
+                    { key: "showWatermark" as const, label: "Show Paid / Unpaid / Draft / Void Watermark" },
                     { key: "showSignatory" as const, label: "Show Authorized Signatory" },
                     { key: "showSku" as const, label: "Show Item SKU" },
                   ].map((toggle) => (

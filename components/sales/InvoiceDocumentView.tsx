@@ -135,6 +135,14 @@ function formatInvoiceDate(dateStr?: string | null): string {
   });
 }
 
+export function getInvoiceWatermarkLabel(invoice: Pick<InvoiceItem, "status" | "paymentStatus">): "VOID" | "PAID" | "DRAFT" | "UNPAID" | null {
+  if (invoice.status === "VOID") return "VOID";
+  if (invoice.paymentStatus === "PAID") return "PAID";
+  if (invoice.status === "DRAFT") return "DRAFT";
+  if (invoice.paymentStatus === "UNPAID") return "UNPAID";
+  return null;
+}
+
 export function InvoiceDocumentView({
   invoice,
   businessInfo,
@@ -154,6 +162,15 @@ export function InvoiceDocumentView({
     : "#059669";
   const paperSize = design?.paperSize === "LETTER" ? "letter" : "A4";
   const effectiveWatermark = (design?.showWatermark ?? true) && showWatermark;
+  const watermarkLabel = effectiveWatermark ? getInvoiceWatermarkLabel(invoice) : null;
+  const watermarkStyle =
+    watermarkLabel === "VOID"
+      ? "border-rose-600/30 text-rose-600/30 print:border-rose-700/40 print:text-rose-700/40"
+      : watermarkLabel === "PAID"
+      ? "border-emerald-600/30 text-emerald-600/30 print:border-emerald-700/40 print:text-emerald-700/40"
+      : watermarkLabel === "UNPAID"
+      ? "border-amber-600/30 text-amber-600/30 print:border-amber-700/40 print:text-amber-700/40"
+      : "border-neutral-500/30 text-neutral-500/30 print:border-neutral-600/40 print:text-neutral-600/40";
   const showAmountInWords = design?.showAmountInWords ?? true;
   const showPaymentInstructions = design?.showPaymentInstructions ?? true;
   const showSignatory = design?.showSignatory ?? true;
@@ -236,21 +253,16 @@ export function InvoiceDocumentView({
       className={`relative bg-white text-neutral-900 font-sans p-8 sm:p-12 max-w-4xl mx-auto shadow-lg border border-neutral-200 border-t-4 print:shadow-none print:border-x-0 print:border-b-0 print:border-t-4 print:p-0 print:m-0 print:max-w-none print:w-full print:bg-white print:text-black ${className}`}
     >
       {/* Dynamic Watermark Stamp (Adapted from WatermarkPaidInfo.tsx) */}
-      {effectiveWatermark && (isPaid || isVoid) && (
+      {watermarkLabel && (
         <div
           aria-hidden="true"
           className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden z-10 print:z-10"
         >
-          {isPaid && (
-            <div className="transform -rotate-25 border-8 border-emerald-600/30 text-emerald-600/30 font-black text-7xl sm:text-8xl tracking-widest px-12 py-4 rounded-3xl uppercase font-mono print:border-emerald-700/40 print:text-emerald-700/40">
-              PAID
-            </div>
-          )}
-          {isVoid && (
-            <div className="transform -rotate-25 border-8 border-rose-600/30 text-rose-600/30 font-black text-7xl sm:text-8xl tracking-widest px-12 py-4 rounded-3xl uppercase font-mono print:border-rose-700/40 print:text-rose-700/40">
-              VOID
-            </div>
-          )}
+          <div
+            className={`transform -rotate-12 border-8 font-black text-7xl sm:text-8xl tracking-widest px-12 py-4 rounded-3xl uppercase font-mono ${watermarkStyle}`}
+          >
+            {watermarkLabel}
+          </div>
         </div>
       )}
 

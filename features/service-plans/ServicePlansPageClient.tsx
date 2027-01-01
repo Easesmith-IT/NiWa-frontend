@@ -92,7 +92,7 @@ export function ServicePlansPageClient() {
             allowedUnits: Array<"PCS" | "KG" | "COUNT" | "AMOUNT" | "UNLIMITED">;
             defaultUnit: "PCS" | "KG" | "COUNT" | "AMOUNT" | "UNLIMITED";
           }> = lnd.serviceMappings
-            .filter((m: any) => m.isActive !== false)
+            .filter((m: any) => m.isProvided !== false && m.isActive !== false)
             .map((m: any) => ({
               entitlementKey: `laundry:${m.code}`,
               label: m.label,

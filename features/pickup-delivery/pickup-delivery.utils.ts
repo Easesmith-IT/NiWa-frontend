@@ -1,7 +1,7 @@
 import type { DcDraftItem } from "../laundry/DcItemsEditor";
-import { findDcRate } from "../laundry/DcItemsEditor";
+import { findDcRate, getItemRatesForService } from "../laundry/DcItemsEditor";
 import type { LaundryServiceCode, LaundrySettings } from "../laundry/laundry-api";
-import { getLocalDayRange, isItemizedService } from "../laundry/laundry-labels";
+import { getLocalDayRange, isItemizedOrderGroup, isItemizedService } from "../laundry/laundry-labels";
 
 export type VisitStatusTab = "ACTIVE" | "NEEDS_SCHEDULING" | "COMPLETED";
 export type VisitDayFilter = "ALL" | "TODAY" | "TOMORROW" | "YESTERDAY" | "DATE";
@@ -153,8 +153,8 @@ export function computeOrderEstimate(
   let base = 0;
   let units = 0;
   for (const g of groups) {
-    if (g.billingMode === "PIECE" || g.code === "DC") {
-      const rates = g.code === "SI" ? settings.siItemRates : settings.dcItemRates;
+    if (isItemizedOrderGroup(g)) {
+      const rates = getItemRatesForService(settings, g.code);
       for (const item of g.dcItems || []) {
         const dcRate = rates?.find(
           (r: any) =>

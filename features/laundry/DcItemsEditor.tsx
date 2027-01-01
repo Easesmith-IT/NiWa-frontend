@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Minus, Plus, Search, Trash2, X } from "lucide-react";
 import type { DcBillingUnit, LaundryItemRate, LaundryOrder, LaundryServiceCode, LaundrySettings } from "./laundry-api";
+import { getServiceLabel } from "./laundry-labels";
 
 export interface DcDraftItem {
   dcVariantId: string;
@@ -21,6 +22,7 @@ export function getItemRatesForService(
   serviceCode: LaundryServiceCode = "DC"
 ): DcRateEntry[] {
   if (serviceCode === "SI") return settings?.siItemRates || [];
+  if (serviceCode === "RI") return settings?.riItemRates || [];
   return settings?.dcItemRates || [];
 }
 
@@ -221,7 +223,7 @@ export function DcItemsEditor({
   allowPriceOverride?: boolean;
   compact?: boolean;
 }) {
-  const serviceName = serviceCode === "SI" ? "Steam Iron" : "Dry Clean";
+  const serviceName = getServiceLabel(serviceCode, settings);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("__ALL__");
   const [searchOpen, setSearchOpen] = useState(false);

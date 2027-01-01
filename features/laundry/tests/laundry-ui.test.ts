@@ -5,7 +5,9 @@ import {
 } from "../../../components/layout/navigation";
 import { filterDcRates, findDcRate, pickDcItem, toDcItemPayloads } from "../DcItemsEditor";
 import {
+  getAvailableServiceCodes,
   getNextProcessingStartStage,
+  getServiceLabel,
   isItemizedOrderGroup,
   isItemizedService,
   sanitizeOneDecimal,
@@ -175,6 +177,32 @@ describe("Dry Clean search and item picking", () => {
     expect(getNextProcessingStartStage([{ serviceCode: "SI" } as any])).toBe("IRONING");
     expect(getNextProcessingStartStage([{ serviceCode: "DC" } as any])).toBe("DRY_CLEANING");
     expect(getNextProcessingStartStage([{ serviceCode: "SI" } as any, { serviceCode: "WI" } as any])).toBe("WASHING");
+  });
+
+  it("filters services by isProvided and isActive and supports Regular Ironing (RI) and Woolen Garments (WG)", () => {
+    const settings = {
+      serviceMappings: [
+        { code: "WI", label: "Wash & Iron", billingMode: "KG", ratePerUnit: 100, minimumBillingWeightKg: 3, isProvided: false, isActive: true },
+        { code: "WF", label: "Wash & Fold", billingMode: "KG", ratePerUnit: 80, minimumBillingWeightKg: 3, isProvided: true, isActive: false },
+        { code: "WG", label: "Woolen Garments", billingMode: "KG", ratePerUnit: 180, minimumBillingWeightKg: 1, isProvided: true, isActive: true },
+        { code: "SI", label: "Steam Iron", billingMode: "PIECE", ratePerUnit: null, minimumBillingWeightKg: null, isProvided: true, isActive: true },
+        { code: "RI", label: "Regular Ironing", billingMode: "PIECE", ratePerUnit: null, minimumBillingWeightKg: null, isProvided: true, isActive: true },
+      ],
+      dcItemRates: [],
+      siItemRates: [{ itemId: "si_shirt", label: "Steam Shirt", ratePerPiece: 18, isActive: true }],
+      riItemRates: [{ itemId: "ri_shirt", label: "Regular Shirt", ratePerPiece: 10, isActive: true }],
+    } as any;
+
+    expect(getAvailableServiceCodes(settings)).toEqual(["WG", "SI", "RI"]);
+    expect(getServiceLabel("WG")).toBe("Woolen Garments");
+    expect(getServiceLabel("RI")).toBe("Regular Ironing");
+    expect(isItemizedService("RI", settings)).toBe(true);
+    expect(isItemizedOrderGroup({ code: "RI" })).toBe(true);
+    expect(isItemizedOrderGroup({ code: "SI" })).toBe(true);
+    expect(findDcRate(settings, "ri_shirt", "RI")?.label).toBe("Regular Shirt");
+    expect(findDcRate(settings, "ri_shirt", "SI")).toBeUndefined();
+    expect(getNextProcessingStartStage([{ serviceCode: "RI" } as any])).toBe("IRONING");
+    expect(getNextProcessingStartStage([{ serviceCode: "SI" } as any, { serviceCode: "RI" } as any])).toBe("IRONING");
   });
 });
 

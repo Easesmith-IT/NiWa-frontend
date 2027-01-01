@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { getDueDateStatus } from "../utils/due-date-helper";
 import { InvoiceStatus, PaymentStatus, getLaundryLineClothCount, type CreateOrderLineInput, type LaundryClothSummary, type ReturnableLineQuantity } from "lib/api/sales-api";
+import { getInvoiceWatermarkLabel } from "components/sales/InvoiceDocumentView";
 
 describe("Invoice Document Presentation & Due Date Tests", () => {
   describe("getDueDateStatus", () => {
@@ -170,25 +171,20 @@ describe("Invoice Document Presentation & Due Date Tests", () => {
   });
 
   describe("Watermark and Stamp Visibility Logic", () => {
-    function getWatermarkType(invoice: { status: InvoiceStatus; paymentStatus: PaymentStatus }): "PAID" | "VOID" | null {
-      if (invoice.status === "VOID") return "VOID";
-      if (invoice.paymentStatus === "PAID") return "PAID";
-      return null;
-    }
-
     it("renders PAID watermark when paymentStatus is PAID", () => {
-      expect(getWatermarkType({ status: "ISSUED", paymentStatus: "PAID" })).toBe("PAID");
-      expect(getWatermarkType({ status: "DRAFT", paymentStatus: "PAID" })).toBe("PAID");
+      expect(getInvoiceWatermarkLabel({ status: "ISSUED", paymentStatus: "PAID" })).toBe("PAID");
+      expect(getInvoiceWatermarkLabel({ status: "DRAFT", paymentStatus: "PAID" })).toBe("PAID");
     });
 
-    it("renders VOID watermark when status is VOID", () => {
-      expect(getWatermarkType({ status: "VOID", paymentStatus: "UNPAID" })).toBe("VOID");
+    it("renders VOID watermark when status is VOID (takes precedence over paymentStatus)", () => {
+      expect(getInvoiceWatermarkLabel({ status: "VOID", paymentStatus: "UNPAID" })).toBe("VOID");
+      expect(getInvoiceWatermarkLabel({ status: "VOID", paymentStatus: "PAID" })).toBe("VOID");
     });
 
-    it("renders no watermark for active unpaid invoices", () => {
-      expect(getWatermarkType({ status: "DRAFT", paymentStatus: "UNPAID" })).toBeNull();
-      expect(getWatermarkType({ status: "ISSUED", paymentStatus: "UNPAID" })).toBeNull();
-      expect(getWatermarkType({ status: "ISSUED", paymentStatus: "PARTIAL" })).toBeNull();
+    it("renders DRAFT for draft unpaid, UNPAID for issued unpaid, and nothing for partial", () => {
+      expect(getInvoiceWatermarkLabel({ status: "ISSUED", paymentStatus: "UNPAID" })).toBe("UNPAID");
+      expect(getInvoiceWatermarkLabel({ status: "DRAFT", paymentStatus: "UNPAID" })).toBe("DRAFT");
+      expect(getInvoiceWatermarkLabel({ status: "ISSUED", paymentStatus: "PARTIAL" })).toBeNull();
     });
   });
 

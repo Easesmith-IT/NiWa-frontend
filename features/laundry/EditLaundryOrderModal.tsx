@@ -9,18 +9,17 @@ import {
   type LaundryServiceCode,
   type LaundrySettings,
 } from "./laundry-api";
-import { getServiceLabel, isItemizedOrderGroup, isItemizedService, sanitizeOneDecimal, trimTrailingDecimal } from "./laundry-labels";
+import { getAvailableServiceCodes, getServiceLabel, isItemizedOrderGroup, isItemizedService, sanitizeOneDecimal, trimTrailingDecimal } from "./laundry-labels";
 import {
   DcItemsEditor,
   createDefaultDcItem,
   createInitialDcItems,
+  getItemRatesForService,
   toDcItemPayloads,
   type DcDraftItem,
 } from "./DcItemsEditor";
 import { BillDiscountControl } from "../../components/sales/BillDiscountControl";
 import type { BillDiscountInput } from "../../lib/api/sales-api";
-
-const SERVICE_CODES: LaundryServiceCode[] = ["WI", "WF", "SI", "PL", "DC"];
 
 function toDateTimeLocal(iso?: string | null): string {
   if (!iso) return "";
@@ -118,17 +117,14 @@ export function EditLaundryOrderModal({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
-  const availableCodes = useMemo(() => {
-    const active = settings?.serviceMappings?.filter((m) => m.isActive).map((m) => m.code);
-    return active?.length ? active : SERVICE_CODES;
-  }, [settings]);
+  const availableCodes = useMemo(() => getAvailableServiceCodes(settings), [settings]);
 
   const estimatedBase = useMemo(() => {
     if (!settings) return Number(order.billTotal || 0);
     let total = 0;
     for (const r of rows) {
       if (isItemizedOrderGroup(r)) {
-        const rates = r.code === "SI" ? settings.siItemRates : settings.dcItemRates;
+        const rates = getItemRatesForService(settings, r.code);
         for (const item of r.dcItems) {
           const cfg = rates?.find(
             (d) => (d.itemId || d.productVariantId) === item.dcVariantId,
