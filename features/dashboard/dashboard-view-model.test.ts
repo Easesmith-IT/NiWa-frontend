@@ -4,6 +4,7 @@ import {
   buildDateRangeWindow,
   buildLaundryDashboardModel,
   buildRetailDashboardModel,
+  buildSalonDashboardModel,
   resolveDashboardKind,
 } from "./dashboard-view-model";
 
@@ -191,5 +192,74 @@ describe("dashboard-view-model", () => {
     expect(model.kpis[1]?.value).toBe("1");
     expect(model.workTabs.map((t) => t.key)).toEqual(["leads", "deals"]);
     expect(model.topBreakdown[0]?.name).toBe("WhatsApp");
+  });
+
+  it("builds salon dashboard model with waiting/active tabs and tips KPI", () => {
+    const win = buildDateRangeWindow("month", fixedNow);
+    const model = buildSalonDashboardModel({
+      window: win,
+      symbol: "₹",
+      summary: undefined,
+      invoices: [],
+      payments: [
+        {
+          _id: "pay1",
+          paymentId: "PAY-1",
+          amount: 300,
+          currency: "INR",
+          paymentMethod: "CASH",
+          paymentDate: "2026-12-10T08:00:00.000Z",
+          status: "COMPLETED",
+          createdAt: "2026-12-10T08:00:00.000Z",
+        } as any,
+      ],
+      appointments: [
+        {
+          _id: "a1",
+          appointmentNumber: "APT-1",
+          contactId: "c1",
+          customerName: "Riya",
+          customerPhone: "+919000000001",
+          attendeeName: null,
+          services: [
+            {
+              lineRef: "l1",
+              serviceId: "s1",
+              name: "Haircut",
+              variantKey: null,
+              variantName: null,
+              durationMinutes: 30,
+              bufferMinutes: 0,
+              cataloguePrice: 300,
+              unitPrice: 300,
+              discount: null,
+              lineStatus: "COMPLETED",
+            },
+          ],
+          assignedProfileId: "st1",
+          assignedMemberName: "Asha",
+          startAt: "2026-12-10T08:00:00.000Z",
+          endAt: "2026-12-10T08:30:00.000Z",
+          blockedUntil: "2026-12-10T08:30:00.000Z",
+          estimatedFinishAt: null,
+          source: "WALK_IN",
+          status: "COMPLETED",
+          queuePosition: null,
+          notes: "",
+          invoiceId: "inv1",
+          tipAmount: 50,
+          tipMethod: "CASH",
+          tipPaidOutAt: null,
+          tipReversedAt: null,
+          revision: 2,
+        },
+      ],
+      hasConnectedWhatsApp: true,
+    });
+
+    expect(model.kpis[0]?.value).toBe("₹300");
+    expect(model.kpis[3]?.value).toBe("₹50");
+    expect(model.workTabs.map((t) => t.key)).toEqual(["waiting", "active"]);
+    expect(model.topBreakdown[0]?.name).toBe("Haircut (1)");
   });
 });

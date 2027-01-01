@@ -1,5 +1,6 @@
 import type { BusinessTypeId } from "../onboarding/onboarding.types";
 import type { LaundryOrder, PickupDeliveryVisit } from "../laundry/laundry-api";
+import type { SalonAppointment, SalonReadiness } from "../salon/salon-api";
 import type { LeadRecord } from "../leads/lead.types";
 import type { DealRecord } from "../deals/deal.types";
 import type { DashboardSummaryResponse } from "../search/search.types";
@@ -527,6 +528,7 @@ export function buildLaundryDashboardModel(input: LaundryDashboardInputs) {
   };
 }
 
+
 export interface RetailDashboardInputs {
   window: DateRangeWindow;
   symbol: string;
@@ -743,6 +745,7 @@ export function buildRetailDashboardModel(input: RetailDashboardInputs) {
   };
 }
 
+
 export function buildCrmDashboardModel(input: {
   window: DateRangeWindow;
   symbol: string;
@@ -898,6 +901,232 @@ export function buildCrmDashboardModel(input: {
     statusStrip,
     topBreakdownTitle: "Lead sources",
     topBreakdownTotalLabel: `${periodLeads.length} leads`,
+    topBreakdown,
+    recentOrdersRows,
+  };
+}
+
+export interface SalonDashboardInputs {
+  window: DateRangeWindow;
+  symbol: string;
+  summary: DashboardSummaryResponse["data"] | undefined;
+  invoices: InvoiceItem[];
+  payments: PaymentItem[];
+  appointments: SalonAppointment[];
+  readiness?: SalonReadiness | null;
+  hasConnectedWhatsApp: boolean;
+}
+
+export function buildSalonDashboardModel(input: SalonDashboardInputs) {
+  const { window, symbol, summary, invoices, payments, appointments, readiness, hasConnectedWhatsApp } = input;
+
+  const apptDate = (a: SalonAppointment) => a.startAt || a.createdAt;
+  const periodAppts = appointments.filter((a) => isWithinWindow(apptDate(a), window.start, window.end));
+  const prevAppts = appointments.filter((a) => isWithinWindow(apptDate(a), window.prevStart, window.prevEnd));
+
+  const periodPayments = payments.filter((p) => p.status !== "VOIDED" && isWithinWindow(p.paymentDate || p.createdAt, window.start, window.end));
+  const prevPayments = payments.filter((p) => p.status !== "VOIDED" && isWithinWindow(p.paymentDate || p.createdAt, window.prevStart, window.prevEnd));
+  const periodPaymentsTotal = periodPayments.reduce((acc, p) => acc + (p.amount || 0), 0);
+  const prevPaymentsTotal = prevPayments.reduce((acc, p) => acc + (p.amount || 0), 0);
+
+  const periodInvoices = invoices.filter((inv) => inv.status !== "VOID" && isWithinWindow(inv.issuedAt || inv.createdAt, window.start, window.end));
+  const unpaidInvoices = invoices.filter((inv) => inv.status !== "VOID" && inv.paymentStatus !== "PAID" && inv.balanceDue > 0);
+  const outstandingTotal = unpaidInvoices.reduce((acc, inv) => acc + (inv.balanceDue || 0), 0);
+
+  const periodTipsTotal = periodAppts
+    .filter((a) => !a.tipReversedAt && (a.tipAmount || 0) > 0)
+    .reduce((acc, a) => acc + (a.tipAmount || 0), 0);
+  const unpaidTipsCount = appointments.filter((a) => !a.tipReversedAt && (a.tipAmount || 0) > 0 && !a.tipPaidOutAt).length;
+
+  const paymentsDelta = formatDeltaPercent(periodPaymentsTotal, prevPaymentsTotal, "vs prev");
+  const visitDiff = periodAppts.length - prevAppts.length;
+  const completedCount = periodAppts.filter((a) => a.status === "COMPLETED").length;
+
+  const kpis: KpiCardData[] = [
+    {
+      id: "salon-money",
+      label: "Money collected",
+      value: formatCurrencyValue(periodPaymentsTotal, symbol),
+      subtitle: "Cash, UPI & card",
+      badgeText: paymentsDelta.text,
+      badgeTone: paymentsDelta.tone,
+      icon: "currency",
+      href: "/salon/reports",
+    },
+    {
+      id: "salon-visits",
+      label: "Visits & bookings",
+      value: String(periodAppts.length),
+      subtitle: `${completedCount} done in period`,
+      badgeText: `${visitDiff >= 0 ? "+" : ""}${visitDiff} vs prev`,
+      badgeTone: visitDiff >= 0 ? "success" : "warning",
+      icon: "orders",
+      href: "/salon",
+    },
+    {
+      id: "salon-unpaid",
+      label: "Pending bills",
+      value: formatCurrencyValue(outstandingTotal, symbol),
+      subtitle: "Unpaid customer bills",
+      badgeText: `${unpaidInvoices.length} unpaid`,
+      badgeTone: unpaidInvoices.length > 0 ? "warning" : "success",
+      icon: "balance",
+      href: "/sales/invoices",
+    },
+    {
+      id: "salon-tips",
+      label: "Tips for staff",
+      value: formatCurrencyValue(periodTipsTotal, symbol),
+      subtitle: unpaidTipsCount > 0 ? `${unpaidTipsCount} not paid to staff` : "All tips settled",
+      badgeText: unpaidTipsCount > 0 ? "Pay staff" : "All clear",
+      badgeTone: unpaidTipsCount > 0 ? "warning" : "success",
+      icon: "payments",
+      href: "/salon/reports",
+    },
+  ];
+
+  const salesTrend = bucketSeriesByDate(
+    periodPayments.length > 0 ? periodPayments : periodInvoices,
+    window.buckets,
+    (x: PaymentItem | InvoiceItem) => ("paymentDate" in x ? x.paymentDate || x.createdAt : x.issuedAt || x.createdAt),
+    (x: PaymentItem | InvoiceItem) => ("grandTotal" in x ? x.grandTotal || 0 : x.amount || 0),
+  );
+  const ordersTrend = bucketSeriesByDate(periodAppts, window.buckets, apptDate, () => 1);
+
+  const waitingAppts = appointments.filter((a) => a.status === "WAITING");
+  const awaitingReply = summary?.inbox.awaitingBusinessReply ?? 0;
+
+  const attentionItems: AttentionItem[] = [
+    ...(readiness && !readiness.readyForCounter
+      ? [
+          {
+            id: "salon-setup",
+            title: "Finish salon setup",
+            subtitle: readiness.missingForCounter[0] || "Add services & stylists to start",
+            actionLabel: "Setup now",
+            href: "/salon/settings",
+            tone: "danger" as const,
+            icon: "inventory" as const,
+          },
+        ]
+      : []),
+    {
+      id: "salon-waiting",
+      title: `${waitingAppts.length} waiting right now`,
+      subtitle: waitingAppts.length > 0 ? "Walk-in customers need a chair" : "No one is waiting right now",
+      actionLabel: "Open queue",
+      href: "/salon",
+      tone: waitingAppts.length > 0 ? "warning" : "info",
+      icon: "schedule",
+    },
+    {
+      id: "salon-unpaid-bills",
+      title: `${unpaidInvoices.length} unpaid bills`,
+      subtitle: `${formatCurrencyValue(outstandingTotal, symbol)} to collect`,
+      actionLabel: "Collect",
+      href: "/sales/invoices",
+      tone: unpaidInvoices.length > 0 ? "warning" : "info",
+      icon: "receipt",
+    },
+    {
+      id: "salon-chats",
+      title: `${awaitingReply} customer messages`,
+      subtitle: hasConnectedWhatsApp ? "Waiting for your reply" : "Connect WhatsApp for auto-reminders",
+      actionLabel: "Reply",
+      href: "/inbox",
+      tone: awaitingReply > 0 ? "warning" : "info",
+      icon: "chat",
+    },
+  ];
+
+  const salonStatusLabel = (status: SalonAppointment["status"]): { label: string; tone: WorkRow["statusTone"] } => {
+    if (status === "WAITING") return { label: "Waiting", tone: "warning" };
+    if (status === "CONFIRMED") return { label: "Booked", tone: "info" };
+    if (status === "CHECKED_IN") return { label: "In Chair", tone: "warning" };
+    if (status === "IN_SERVICE") return { label: "Working", tone: "success" };
+    if (status === "COMPLETED") return { label: "Done", tone: "neutral" };
+    if (status === "CANCELLED") return { label: "Cancelled", tone: "danger" };
+    return { label: "Did Not Come", tone: "danger" };
+  };
+
+  const toWorkRow = (a: SalonAppointment, actionLabel: string): WorkRow => {
+    const st = salonStatusLabel(a.status);
+    return {
+      id: a._id,
+      customer: a.attendeeName || a.customerName,
+      code: a.assignedMemberName || "Any stylist",
+      timeLabel: a.startAt ? formatTimeShort(a.startAt) : "Walk-in",
+      statusLabel: st.label,
+      statusTone: st.tone,
+      actionLabel,
+      href: "/salon",
+    };
+  };
+
+  const waitingRows = waitingAppts.slice(0, 6).map((a) => toWorkRow(a, "Seat now"));
+  const upcomingRows = appointments
+    .filter((a) => ["CONFIRMED", "CHECKED_IN", "IN_SERVICE"].includes(a.status))
+    .slice(0, 6)
+    .map((a) => toWorkRow(a, a.status === "CONFIRMED" ? "Mark arrived" : a.status === "CHECKED_IN" ? "Start work" : "Finish"));
+
+  const statusStrip: StatusStripItem[] = [
+    { label: "Waiting", count: periodAppts.filter((a) => a.status === "WAITING").length, tone: "warning" },
+    { label: "Booked", count: periodAppts.filter((a) => a.status === "CONFIRMED").length, tone: "info" },
+    { label: "Working", count: periodAppts.filter((a) => a.status === "CHECKED_IN" || a.status === "IN_SERVICE").length, tone: "success" },
+    { label: "Done", count: completedCount, tone: "neutral" },
+    { label: "Cancelled", count: periodAppts.filter((a) => a.status === "CANCELLED" || a.status === "NO_SHOW").length, tone: "danger" },
+  ];
+
+  const svcTotals = new Map<string, { amount: number; count: number }>();
+  for (const a of periodAppts) {
+    if (a.status === "CANCELLED" || a.status === "NO_SHOW") continue;
+    for (const line of a.services || []) {
+      if (line.lineStatus === "REMOVED") continue;
+      const key = line.variantName ? `${line.name} (${line.variantName})` : line.name;
+      const cur = svcTotals.get(key) ?? { amount: 0, count: 0 };
+      cur.amount += line.unitPrice || 0;
+      cur.count += 1;
+      svcTotals.set(key, cur);
+    }
+  }
+  const sortedSvcs = Array.from(svcTotals.entries()).sort((a, b) => b[1].amount - a[1].amount).slice(0, 5);
+  const maxSvc = sortedSvcs[0]?.[1].amount || 1;
+  const topBreakdown: TopBreakdownItem[] = sortedSvcs.map(([name, v], idx) => ({
+    name: `${name} (${v.count})`,
+    valueLabel: formatCurrencyValue(v.amount, symbol),
+    percent: Math.max(10, Math.round((v.amount / maxSvc) * 100)),
+    tone: idx < 2 ? "primary" : "secondary",
+  }));
+
+  const recentOrdersRows = appointments.slice(0, 6).map((a) => {
+    const st = salonStatusLabel(a.status);
+    const activeLines = (a.services || []).filter((l) => l.lineStatus !== "REMOVED");
+    const total = activeLines.reduce((sum, l) => sum + (l.unitPrice || 0), 0);
+    return {
+      id: a._id,
+      code: `#${a.appointmentNumber}`,
+      customer: a.attendeeName || a.customerName,
+      detail: activeLines.map((l) => l.name).join(", ") || "Service",
+      statusLabel: st.label,
+      statusTone: st.tone,
+      amountLabel: total > 0 ? formatCurrencyValue(total, symbol) : "—",
+    };
+  });
+
+  return {
+    kpis,
+    salesTrend,
+    ordersTrend,
+    salesTotal: periodPaymentsTotal,
+    ordersTotal: periodAppts.length,
+    attentionItems,
+    workTabs: [
+      { key: "waiting", label: `Waiting queue (${waitingRows.length})`, rows: waitingRows },
+      { key: "active", label: `Booked & in chair (${upcomingRows.length})`, rows: upcomingRows },
+    ],
+    statusStrip,
+    topBreakdownTitle: "Most popular services",
+    topBreakdownTotalLabel: `${formatCurrencyValue(periodPaymentsTotal, symbol)} earned`,
     topBreakdown,
     recentOrdersRows,
   };

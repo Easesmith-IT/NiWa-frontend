@@ -130,6 +130,7 @@ export interface SalonAppointment {
   tipPaidOutAt: string | null;
   tipReversedAt: string | null;
   revision: number;
+  createdAt?: string;
 }
 
 export interface SalonSlot {
@@ -185,6 +186,8 @@ export const salonApi = {
     apiClient.patch<{ success: boolean; data: SalonStaffProfile }>(`/salon/staff/${id}`, payload).then((r) => r.data.data),
   deactivateStaff: (id: string, payload: { confirmOverlap?: boolean; reason?: string; status?: "INACTIVE" | "DEACTIVATED" }) =>
     apiClient.post<{ success: boolean; data: SalonStaffProfile }>(`/salon/staff/${id}/deactivate`, payload).then((r) => r.data.data),
+  reactivateStaff: (id: string) =>
+    apiClient.post<{ success: boolean; data: SalonStaffProfile }>(`/salon/staff/${id}/reactivate`, {}).then((r) => r.data.data),
 
   getAvailability: (date: string, services: string, stylistId?: string) =>
     apiClient.get<{ success: boolean; data: SalonSlot[] }>("/salon/availability", { params: { date, services, stylistId: stylistId || undefined } }).then((r) => r.data.data),

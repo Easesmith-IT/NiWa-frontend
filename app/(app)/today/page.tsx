@@ -35,6 +35,7 @@ import {
   buildDateRangeWindow,
   buildLaundryDashboardModel,
   buildRetailDashboardModel,
+  buildSalonDashboardModel,
   formatCurrencyValue,
   resolveDashboardKind,
   type DashboardPeriod,
@@ -57,7 +58,7 @@ import { useWorkspaceDefaultCurrency } from "../../../lib/workspace/use-workspac
 import { useWorkspaceExperience } from "../../../lib/workspace/use-workspace-experience";
 import { RentalToday } from "../vehicle-rentals/rental-today";
 import { useWorkspace } from "../../../lib/workspace/workspace-context";
-import SalonTodayPage from "../salon/page";
+import { salonApi } from "../../../features/salon/salon-api";
 
 export default function TodayPage() {
   const experience = useWorkspaceExperience();
@@ -66,12 +67,6 @@ export default function TodayPage() {
     if (!id || !experience.modulesConfirmed || !experience.isModuleEnabled("vehicle_rentals"))
       return <p>Rental work is unavailable.</p>;
     return <RentalToday key={id} workspace={id} canBook={experience.canBook} />;
-  }
-  if (experience.onboarding?.businessTypeId === "salon") {
-    if (!experience.activeWorkspaceId || !experience.modulesConfirmed || !experience.isModuleEnabled("salon")) {
-      return <p>Salon work is unavailable.</p>;
-    }
-    return <SalonTodayPage />;
   }
   return <StandardToday experience={experience} />;
 }
@@ -118,6 +113,7 @@ function StandardToday({ experience }: { experience: ReturnType<typeof useWorksp
   const hasFinance = modulesConfirmed && isModuleEnabled("finance");
   const hasInventory = modulesConfirmed && isModuleEnabled("inventory");
   const hasLaundry = modulesConfirmed && isModuleEnabled("laundry");
+  const hasSalon = modulesConfirmed && isModuleEnabled("salon");
   const hasCrm = modulesConfirmed && isModuleEnabled("crm");
 
   const canViewBilling =
@@ -149,13 +145,25 @@ function StandardToday({ experience }: { experience: ReturnType<typeof useWorksp
   const invoicesQuery = useQuery({
     queryKey: ["dashboard", activeWorkspaceId, "invoices"],
     queryFn: () => getInvoices({ limit: 100 }),
-    enabled: Boolean(activeWorkspaceId && canViewBilling && hasSales && (dashboardKind === "retail" || dashboardKind === "laundry")),
+    enabled: Boolean(activeWorkspaceId && canViewBilling && hasSales && (dashboardKind === "retail" || dashboardKind === "laundry" || dashboardKind === "salon")),
   });
 
   const paymentsQuery = useQuery({
     queryKey: ["dashboard", activeWorkspaceId, "payments"],
     queryFn: () => getPayments({ limit: 100 }),
-    enabled: Boolean(activeWorkspaceId && canViewBilling && hasSales && (dashboardKind === "retail" || dashboardKind === "laundry")),
+    enabled: Boolean(activeWorkspaceId && canViewBilling && hasSales && (dashboardKind === "retail" || dashboardKind === "laundry" || dashboardKind === "salon")),
+  });
+
+  const salonApptsQuery = useQuery({
+    queryKey: ["dashboard", activeWorkspaceId, "salonAppts"],
+    queryFn: () => salonApi.listAppointments({ limit: 100 }),
+    enabled: Boolean(activeWorkspaceId && dashboardKind === "salon" && hasSalon),
+  });
+
+  const salonSettingsQuery = useQuery({
+    queryKey: ["dashboard", activeWorkspaceId, "salonSettings"],
+    queryFn: salonApi.getSettings,
+    enabled: Boolean(activeWorkspaceId && dashboardKind === "salon" && hasSalon),
   });
 
   const inventoryLevelsQuery = useQuery({
@@ -282,7 +290,21 @@ function StandardToday({ experience }: { experience: ReturnType<typeof useWorksp
         })
       : null;
 
-  const activeModel = laundryModel ?? retailModel ?? crmModel;
+  const salonModel =
+    dashboardKind === "salon"
+      ? buildSalonDashboardModel({
+          window: dateWindow,
+          symbol,
+          summary: data,
+          invoices,
+          payments,
+          appointments: salonApptsQuery.data?.items ?? [],
+          readiness: salonSettingsQuery.data?.readiness ?? null,
+          hasConnectedWhatsApp,
+        })
+      : null;
+
+  const activeModel = laundryModel ?? salonModel ?? retailModel ?? crmModel;
   const daysInWindow = Math.max(1, dateWindow.buckets.length);
 
   const operationsKpis: KpiCardData[] = [
@@ -503,10 +525,12 @@ function StandardToday({ experience }: { experience: ReturnType<typeof useWorksp
             subtitle={
               dashboardKind === "crm"
                 ? `Pipeline value in ${symbol} (${dateWindow.rangeLabel})`
-                : `Daily invoiced sales in ${symbol} (${dateWindow.rangeLabel})`
+                : dashboardKind === "salon"
+                  ? `Daily money collected in ${symbol} (${dateWindow.rangeLabel})`
+                  : `Daily invoiced sales in ${symbol} (${dateWindow.rangeLabel})`
             }
             symbol={symbol}
-            title={dashboardKind === "crm" ? "Pipeline trend" : "Sales trend"}
+            title={dashboardKind === "crm" ? "Pipeline trend" : dashboardKind === "salon" ? "Money collected" : "Sales trend"}
             totalLabel={formatCurrencyValue(activeModel.salesTotal, symbol)}
           />
           <OrdersTrendChart
@@ -515,10 +539,12 @@ function StandardToday({ experience }: { experience: ReturnType<typeof useWorksp
             subtitle={
               dashboardKind === "crm"
                 ? `Daily new leads (${dateWindow.rangeLabel})`
-                : `Daily order count (${dateWindow.rangeLabel})`
+                : dashboardKind === "salon"
+                  ? `Daily visits & bookings (${dateWindow.rangeLabel})`
+                  : `Daily order count (${dateWindow.rangeLabel})`
             }
-            title={dashboardKind === "crm" ? "Leads trend" : "Orders trend"}
-            totalLabel={`${activeModel.ordersTotal} ${dashboardKind === "crm" ? "leads" : "orders"}`}
+            title={dashboardKind === "crm" ? "Leads trend" : dashboardKind === "salon" ? "Visits trend" : "Orders trend"}
+            totalLabel={`${activeModel.ordersTotal} ${dashboardKind === "crm" ? "leads" : dashboardKind === "salon" ? "visits" : "orders"}`}
           />
         </section>
       ) : null}
@@ -531,15 +557,17 @@ function StandardToday({ experience }: { experience: ReturnType<typeof useWorksp
             activeTabKey={resolvedWorkTab}
             firstColumnLabel={dashboardKind === "crm" ? "Lead / Deal" : "Customer"}
             onSelectTab={setActiveWorkTab}
-            secondColumnLabel={dashboardKind === "crm" ? "Source / Value" : "Order"}
+            secondColumnLabel={dashboardKind === "crm" ? "Source / Value" : dashboardKind === "salon" ? "Stylist" : "Order"}
             statusStrip={activeModel.statusStrip}
             stripLabel={
               dashboardKind === "crm"
                 ? `Leads created (${dateWindow.rangeLabel})`
-                : `Orders created (${dateWindow.rangeLabel})`
+                : dashboardKind === "salon"
+                  ? `Visits (${dateWindow.rangeLabel})`
+                  : `Orders created (${dateWindow.rangeLabel})`
             }
             tabs={activeModel.workTabs}
-            thirdColumnLabel={dashboardKind === "crm" ? "Created" : "Due time"}
+            thirdColumnLabel={dashboardKind === "crm" ? "Created" : dashboardKind === "salon" ? "Time" : "Due time"}
           />
         </section>
       ) : null}
@@ -559,16 +587,20 @@ function StandardToday({ experience }: { experience: ReturnType<typeof useWorksp
               columns={
                 dashboardKind === "crm"
                   ? ["Source", "Lead", "Detail", "Status", "Value"]
-                  : ["Order", "Customer", "Service", "Status", "Amount"]
+                  : dashboardKind === "salon"
+                    ? ["Visit", "Customer", "Service", "Status", "Amount"]
+                    : ["Order", "Customer", "Service", "Status", "Amount"]
               }
               rows={activeModel.recentOrdersRows}
-              title={dashboardKind === "crm" ? "Recent leads" : "Recent orders"}
+              title={dashboardKind === "crm" ? "Recent leads" : dashboardKind === "salon" ? "Recent visits" : "Recent orders"}
               viewAllHref={
                 dashboardKind === "laundry"
                   ? "/laundry/orders"
-                  : dashboardKind === "crm"
-                    ? "/leads"
-                    : "/sales/orders"
+                  : dashboardKind === "salon"
+                    ? "/salon"
+                    : dashboardKind === "crm"
+                      ? "/leads"
+                      : "/sales/orders"
               }
             />
           )}
