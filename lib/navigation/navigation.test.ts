@@ -112,6 +112,7 @@ describe("Frontend Navigation Module Filtering", () => {
       "Finance",
       "Attendance",
       "Automate",
+      "Salon",
       "Settings",
     ]);
 
